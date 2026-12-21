@@ -175,7 +175,7 @@ export function installPalette(app) {
       { head: 'File' }, { cmd: 'studio.file.new' }, { cmd: 'studio.file.open' }, { cmd: 'studio.file.save' }, { cmd: 'studio.file.close' },
       ...(recent.length ? [{ head: 'Recent' }, ...recent.map(r => ({ label: r.title || r.name, sub: r.name, icon: 'job', run: () => app.openJob(r.name, r.title) }))] : []),
       { head: 'Edit' }, { cmd: 'studio.edit.undo' }, { cmd: 'studio.edit.redo' }, { cmd: 'studio.view.palette' },
-      { head: 'View' }, { cmd: 'studio.view.theme' }, { cmd: 'studio.view.units' }, { cmd: 'studio.view.browser' }, { cmd: 'studio.view.inspector' }, { cmd: 'studio.view.dock' },
+      { head: 'View' }, { cmd: 'studio.view.theme' }, { cmd: 'studio.view.units' }, { cmd: 'studio.view.browser' }, { cmd: 'studio.view.inspector' }, { cmd: 'studio.view.dock' }, { cmd: 'studio.view.settings' },
       { head: 'Machine' }, { cmd: 'studio.machine.stop' }, { cmd: 'studio.tab.control' }, { cmd: 'studio.tab.machines' },
       { head: 'Help' }, { cmd: 'studio.help.assistant' }, { cmd: 'studio.help.firstrun' }, { cmd: 'studio.help.shortcuts' },
     ], anchor);

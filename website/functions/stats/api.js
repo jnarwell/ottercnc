@@ -23,6 +23,35 @@ function topList(db, expr, since) {
      WHERE type = 'pv' AND ts >= ? AND ${expr} IS NOT NULL GROUP BY k ORDER BY n DESC LIMIT 12`, since);
 }
 
+// Testers (app telemetry, functions/api/telemetry.js): one row per install, newest first. The
+// tables may not exist yet on a database made before them: then the section says so.
+export async function testers(db) {
+  try {
+    return await all(db,
+      `SELECT i.install, i.first_seen, i.last_seen, i.app_version, i.os, i.build, i.sim, i.events, i.country,
+         q.role, q.experience, q.machine_type, q.controller, q.probing, q.materials, q.tolerance_mm, q.problem,
+         p.kind, p.controller AS machine_controller, p.measured, p.total, p.schema_version, p.ts AS profile_ts,
+         (SELECT COUNT(DISTINCT machine) FROM profiles x WHERE x.install = i.install) AS machines,
+         (SELECT COUNT(*) FROM tester_events e WHERE e.install = i.install AND e.kind = 'calibration'
+            AND json_extract(e.data, '$.confidence') = 'measured') AS measured_points,
+         (SELECT COUNT(*) FROM tester_events e WHERE e.install = i.install AND e.kind = 'learn'
+            AND json_extract(e.data, '$.phase') = 'done') AS learn_done,
+         (SELECT COUNT(*) FROM tester_events e WHERE e.install = i.install AND e.kind = 'learn'
+            AND json_extract(e.data, '$.phase') IN ('aborted', 'failed')) AS learn_stuck,
+         (SELECT name FROM tester_events e WHERE e.install = i.install AND e.kind = 'learn'
+            AND json_extract(e.data, '$.phase') IN ('aborted', 'failed') ORDER BY e.ts DESC LIMIT 1) AS stuck_on,
+         (SELECT COUNT(*) FROM outcomes o WHERE o.install = i.install) AS checks,
+         (SELECT COUNT(DISTINCT capture) FROM captures c WHERE c.install = i.install) AS captures,
+         (SELECT SUM(in_tolerance) || '/' || SUM(n) FROM outcomes o WHERE o.install = i.install) AS in_tol
+       FROM installs i
+       LEFT JOIN intake q ON q.id = (SELECT id FROM intake WHERE install = i.install ORDER BY ts DESC, id DESC LIMIT 1)
+       LEFT JOIN profiles p ON p.id = (SELECT id FROM profiles WHERE install = i.install ORDER BY ts DESC, id DESC LIMIT 1)
+       ORDER BY i.last_seen DESC LIMIT 100`);
+  } catch (err) {
+    return { error: String(err && err.message || err).slice(0, 200) };
+  }
+}
+
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const range = RANGES[url.searchParams.get("range")] ? url.searchParams.get("range") : "30d";
@@ -69,6 +98,7 @@ export async function onRequestGet({ request, env }) {
        FROM events p WHERE p.type = 'pv' AND p.ts >= ? ORDER BY p.ts DESC LIMIT 80`, since),
     ...tops.map(([, expr]) => topList(db, expr, since)),
   ]);
+  const testerRows = await testers(db);
 
   const kpis = (s, bo, en) => ({
     visitors: s?.visitors || 0,
@@ -84,7 +114,7 @@ export async function onRequestGet({ request, env }) {
     live: live?.n || 0,
     now: kpis(cur, b, eng),
     before: kpis(prev, pb, peng),
-    series, sections, clicks, recent,
+    series, sections, clicks, recent, testers: testerRows,
     top: Object.fromEntries(tops.map(([name], i) => [name, topResults[i]])),
   });
 }

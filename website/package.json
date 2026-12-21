@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Only so that node --test website/test can import the Pages functions (no build, no dependencies)."
+}

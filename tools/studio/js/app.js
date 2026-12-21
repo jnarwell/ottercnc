@@ -26,6 +26,7 @@ import { jobView } from './views/job.js';
 import { lockedView } from './views/locked.js';
 import { openFirstRun } from './views/firstrun.js';
 import { openAssistant } from './views/assistant.js';
+import { openSettings } from './views/settings.js';
 import * as T from './tabmodel.js';
 import { plainError } from './core/humane.js';
 
@@ -100,6 +101,10 @@ export async function start({ mock }) {
     },
     openFirstRun: opts => openFirstRun(app, opts),
     openAssistant: () => openAssistant(app),
+    openSettings: opts => openSettings(app, opts),
+    // an app usage event for the tester dataset: the server queues it only once the person has
+    // agreed to share; names only, never what is in a job
+    track(name, detail) { if (!mock) post('/api/tester/event', detail ? { name, detail } : { name }).catch(() => {}); },
     tabAt: i => { const t = getState().tabs.tabs[i]; if (t) setTab(t.id); },
   };
   app.undo = createUndo({ get: () => getState().doc, put: d => set({ doc: d }) });
@@ -125,6 +130,7 @@ export async function start({ mock }) {
     set({ ws: id, tabs: T.activate(tabs, id) });
     localStorage.setItem('studio.tab', id);
     entered = `${kind}:${id}`;
+    app.track('tab', kind);
     app.layout.load();
     enterView(views[kind], id);
   }
@@ -177,6 +183,7 @@ export async function start({ mock }) {
     const ok = await views.job.create(name, title);
     if (!ok) return;
     set({ tabs: T.openJob(getState().tabs, { name, title }) });
+    app.track('job_new');
     setTab(T.jobId(name));
     persistTabs();
   }
@@ -232,6 +239,7 @@ export async function start({ mock }) {
     { id: 'studio.view.units', label: 'Switch units mm / in', icon: 'ruler', run: () => app.toggleUnits() },
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
+    { id: 'studio.view.settings', label: 'Settings…', icon: 'setup', tip: 'Data sharing and what was sent', run: () => openSettings(app) },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -354,6 +362,7 @@ export async function start({ mock }) {
   setInterval(pollApprovals, APPROVALS_MS);
   refreshPositions();
   get('/api/demos').then(r => { if (r.ok) set({ demos: normDemos(r.data) }); });
+  app.track('app_open');
   if (!getState().settings.first_run_done && !mock && getState().settingsAvailable) openFirstRun(app);
   window.__studio = { getState, set, scene, player, app, C, views };
 }

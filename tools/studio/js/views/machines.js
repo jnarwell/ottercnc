@@ -14,6 +14,7 @@ import { emptyState } from '../ws/mfg_sim.js';
 import { toolLibrary } from './toollib_view.js';
 import { probeCard, importFromUrl, exportBundle } from './machine_extra.js';
 import { keyWords, plainError, plainNote } from '../core/humane.js';
+import { planView } from './machines_plan.js';
 
 const GROUPS = [
   ['Motion', /^(lost_motion|steps_per_mm|backlash|repeat|max_rate|accel|runner|travel)/], ['Stiffness', /^(stiffness|deflection)/],
@@ -32,6 +33,7 @@ export function machinesView(app) {
   const st = { machine: null, profile: null, programme: null, catalog: null, page: null, library: null, session: null, sel: null, view: 'programme', history: {}, err: null, busy: false,
     obs: null, obsSources: {}, obsMissing: false, obsSent: '', runMissing: false, runs: null, runsMissing: false, runErr: null };
   let obsTimer = 0, runTimer = 0;
+  const planShown = new Set();
   const panes = createPanes(app);
   let operator = localStorage.getItem('studio.operator') || '';
   const avail = () => app.available('learn');
@@ -50,7 +52,12 @@ export function machinesView(app) {
     const p = await app.get(`/api/learn/${st.machine}/profile`);
     const kind = p.ok && p.data ? p.data.kind : 'router';
     const ctl = encodeURIComponent((p.ok && p.data && p.data.controller) || '');   // LinuxCNC machines get their own tests
-    const [g, c, pg] = await Promise.all([app.get(`/api/learn/${st.machine}/state`), app.get(`/api/learn/catalog?kind=${kind}&controller=${ctl}`), app.get(`/api/studio/machines/${st.machine}/page`)]);
+    const [g, c, pg, pl] = await Promise.all([app.get(`/api/learn/${st.machine}/state`), app.get(`/api/learn/catalog?kind=${kind}&controller=${ctl}`), app.get(`/api/studio/machines/${st.machine}/page`),
+      app.get(`/api/tester/plan/${st.machine}`)]);
+    st.plan = pl.ok ? pl.data : null;
+    // a new machine opens on the plan made for this tester, until they go to the machine page
+    if (st.plan && !st.plan.dismissed && st.view === 'programme' && !planShown.has(st.machine)) { st.view = 'plan'; app.track('plan_view'); }
+    planShown.add(st.machine);
     st.profile = p.ok ? p.data : null;
     st.programme = g.ok ? g.data : null;
     st.catalog = c.ok ? c.data : null;
@@ -121,6 +128,7 @@ export function machinesView(app) {
   }
   async function startTest(id) {
     st.run = null; st.runErr = null; st.obsSent = '';
+    app.track('learn_start', id);
     const s = await act('session/start', { test_id: id }, `start ${id}`);
     if (s) showWizard();
   }
@@ -209,7 +217,7 @@ export function machinesView(app) {
       return;
     }
     if (!st.programme) { c.replaceChildren(h('div', { class: 'center-pane' }, h('p', { class: 'lead' }, st.err || 'Loading…'))); return; }
-    const body = st.view === 'wizard' && st.session ? wizard() : st.view === 'tests' ? library() : st.view === 'equipment' ? equipment() : programme();
+    const body = st.view === 'wizard' && st.session ? wizard() : st.view === 'plan' && st.plan ? plan() : st.view === 'tests' ? library() : st.view === 'equipment' ? equipment() : programme();
     c.replaceChildren(h('div', { class: 'center-pane' }, body));
   }
   function testTile(t, rec) {
@@ -249,7 +257,7 @@ export function machinesView(app) {
           h('div', { class: 'mbar' }, h('i', { style: { width: `${Math.round(pct * 100)}%` } })), h('span', {}, `${meas} of ${ps.length} values measured`))),
       open() ? h('div', { class: 'card warn' }, h('div', { class: 'row between' }, h('span', {}, `Test in progress: ${(testOf(st.session.test_id) || {}).title || 'a test'}`), button('Continue', { icon: 'wizard', kind: 'primary', onClick: showWizard }))) : null,
       h('div', { class: 'row between subrow' }, h('h3', { class: 'subh' }, `Measure next${goals.length ? ` for ${goals.join(', ')}` : ''}`),
-        h('div', { class: 'row' }, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }), button('Equipment on hand', { icon: 'measure', kind: 'ghost', onClick: () => { st.view = 'equipment'; paint(); } }))),
+        h('div', { class: 'row' }, st.plan ? button('Your plan', { icon: 'wizard', kind: 'ghost', onClick: () => { st.view = 'plan'; app.track('plan_view'); paint(); } }) : null, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }), button('Equipment on hand', { icon: 'measure', kind: 'ghost', onClick: () => { st.view = 'equipment'; paint(); } }))),
       next.length ? h('div', { class: 'tiles next3' }, next.filter(t => !t.blocked_by.length).concat(next.filter(t => t.blocked_by.length)).slice(0, 3).map(t => nextTile(t))) : h('div', { class: 'empty' }, 'Nothing left to measure for this machine kind.'),
       probeCard(app, st.machine, () => paint(), probes),
       capsSummary(ps) ? h('h3', { class: 'subh' }, 'What it can do now') : null,
@@ -303,6 +311,15 @@ export function machinesView(app) {
     }
     tile.addEventListener('click', () => { if (open()) { toast('A test is already in progress: finish or abort it first', 'warn'); showWizard(); } else startTest(t.id); });
     return tile;
+  }
+  function plan() {
+    const mine = (app.settings().machines || []).find(m => m.id === st.machine);
+    return planView(app, st.plan, mine ? mine.name : st.machine, {
+      start: id => { app.track('plan_step', id); if (open()) { toast('A test is already in progress: finish or abort it first', 'warn'); showWizard(); } else startTest(id); },
+      connect: () => { app.track('plan_step', 'connect'); app.openFirstRun({ step: 'machines' }); },
+      job: () => { app.track('plan_step', 'job'); app.newJob(); },
+      page: async () => { st.view = 'programme'; await app.post(`/api/tester/plan/${st.machine}/dismiss`, { dismissed: true }); st.plan = { ...st.plan, dismissed: true }; paint(); },
+    });
   }
   function testTitle(id) { const t = testOf(id); return t ? t.title : keyWords(id); }
   function equipName(id) { const e = st.catalog && (st.catalog.equipment || []).find(x => x.id === id); return e ? e.label : keyWords(id).toLowerCase(); }
@@ -558,7 +575,7 @@ export function machinesView(app) {
     refresh: () => { load(); },
     update(s, ch) { if (s.ws === W && ch.includes('settings')) paintList(); },
     startTest, state: st, showTools,
-    select(id) { st.machine = id; st.view = 'programme'; load(); },
+    select(id) { st.machine = id; st.view = 'programme'; planShown.delete(id); load(); },
     paletteItems: () => (st.catalog ? st.catalog.tests.map(t => ({ label: `Learn: ${t.title}`, sub: `${t.minutes} min · ${t.measures.length} values`, icon: 'learn', run: () => startTest(t.id) })) : []),
   };
 }

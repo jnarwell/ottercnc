@@ -166,8 +166,30 @@ table.caps td.n, table.caps td.conf { white-space: nowrap; }
 @media (max-width: 1440px) { #viewport.split-mode #viewcube { transform: scale(.75); transform-origin: top right; } }
 .planin { margin-top: 14px; max-width: 720px; } .planin h3 { margin: 0 0 6px; font-size: 13px; } .planin .pg { grid-template-columns: 110px minmax(0,1fr); margin-bottom: 8px; }
 .chipwarn { margin-left: 8px; vertical-align: 2px; }
+/* ---- tester layer: intake questions, sharing, the plan, Settings */
+.qgrid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 14px; align-items: start; margin-top: 8px; }
+.qgrid .ql { font-size: var(--fs-label); color: var(--text-2); padding-top: 5px; }
+.qgrid .chips { flex-wrap: wrap; }
+.qgrid .row { margin-top: 6px; }
+.qtext { width: 100%; height: auto; min-height: 48px; padding: 5px 6px; resize: vertical; }
+.datacols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 4px 0 12px; }
+.datalist { margin: 4px 0 8px; padding-left: 18px; }
+.datalist li { padding: 2px 0; }
+.planpage { max-width: 760px; }
+.planlist { list-style: none; margin: 10px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.planstep { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.planstep.next { border-color: var(--accent); }
+.planstep.done { opacity: .65; }
+.planstep .pn { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--bg-1); font-weight: 600; }
+.planstep .row { gap: 6px; margin-top: 4px; }
+.settings .sentlist { display: flex; flex-direction: column; gap: 4px; }
+.sentrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-1); cursor: pointer; text-align: left; }
+.sentrow .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Haas Cut step (views/job_haas.js) */
 .haascut .ncprev { margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto; font-size: var(--fs-label);
   background: var(--bg-2, rgba(127, 127, 127, .08)); border-radius: 6px; white-space: pre; }
 .haascut .row .grow { min-width: 160px; }
+.frmore { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.frmore > summary { cursor: pointer; color: var(--text-2); padding: 4px 0; }
+.planlist.compact .planstep { padding: 6px 10px; }

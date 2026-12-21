@@ -1,18 +1,29 @@
-// First run (re-runnable from Help): what you want to make -> your machines (found on USB, a
-// LinuxCNC bridge by address, a Haas by IP (read only: MTConnect, then MDC), the simulator, a profile file) -> the equipment you have -> the AI
+// First run (re-runnable from Help): about you and your machine -> your work (what you make,
+// materials, tightest tolerance, what goes wrong) -> sharing with OtterCNC (consent) -> your machines
+// (found on USB, a LinuxCNC bridge by address, a Haas by IP (read only: MTConnect, then MDC), the
+// simulator, a profile file) -> the equipment you have -> the AI
 // assistant (off unless you turn it on) -> the tests worth running first and a first job.
 // Every answer is saved in the user's settings as it is given.
 import { h, icon } from '../core/dom.js';
 import { button, checkbox, chips } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
+import { testerState, youStep, workStep, sharingStep } from './firstrun_tester.js';
 
 const GOALS = [['signs', 'Signs and engraving'], ['aluminium', 'Aluminium parts'], ['steel', 'Steel'], ['pcb', 'PCBs'], ['wood', 'Wood'], ['learning', 'Learning the machine']];
-const STEPS = [['goals', 'What you make'], ['machines', 'Your machines'], ['equipment', 'Equipment'], ['assistant', 'AI assistant'], ['start', 'Start']];
+// the machine step leads with the way this person's machine connects (from About you)
+export function connectOrder(intake) {
+  const c = (intake || {}).controller;
+  const first = c === 'haas' ? 'haas' : c === 'linuxcnc' ? 'lcnc' : ['grbl', 'grblhal', 'fluidnc'].includes(c) || !c ? 'usb' : 'file';
+  return [first, ...['usb', 'lcnc', 'haas', 'file'].filter(k => k !== first)];
+}
+const STEPS = [['you', 'About you'], ['goals', 'Your work'], ['sharing', 'Sharing'], ['machines', 'Your machine'], ['equipment', 'Equipment'], ['assistant', 'AI assistant'], ['start', 'Start']];
 
-export function openFirstRun(app, { step = 'goals' } = {}) {
+export function openFirstRun(app, { step = 'you' } = {}) {
   const layer = document.getElementById('layer');
-  let cur = step, found = null, scanning = false, bridge = { host: '', port: 7781, code: '', res: null }, haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false }, catalog = null, next = null;
+  let otherOpen = false;
+  let cur = step, found = null, scanning = false, bridge = { host: '', port: 7781, code: '', res: null }, haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false }, catalog = null, plan = null;
   const s = () => app.settings();
+  const tester = testerState(app);
 
   const box = h('div', { class: 'firstrun', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Set up Studio' });
   const scrim = h('div', { class: 'scrim fr' }, box);
@@ -41,9 +52,10 @@ export function openFirstRun(app, { step = 'goals' } = {}) {
   }
 
   function goals() {
-    return [h('h2', {}, 'What do you want to make?'), h('p', { class: 'lead' }, 'Pick any.'),
-      chips(GOALS.map(([v, l]) => ({ value: v, label: l })), s().goals || [], v => app.saveSettings({ goals: v }).then(paint), { multi: true, label: 'Goals' })];
+    return workStep(tester, chips(GOALS.map(([v, l]) => ({ value: v, label: l })), s().goals || [], v => app.saveSettings({ goals: v }).then(paint), { multi: true, label: 'Goals' }));
   }
+  const you = () => youStep(tester, paint);
+  const sharing = () => sharingStep(tester, paint, () => go('machines'));
   function machines() {
     const mine = s().machines || [];
     const ts = found && found.this_server;
@@ -53,7 +65,7 @@ export function openFirstRun(app, { step = 'goals' } = {}) {
     if (ts && ts.machine) {
       const has = mine.some(m => m.connection.kind === 'this-server');
       rows.push(h('div', { class: 'found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, ts.sim ? `Simulator: ${ts.machine.name}` : ts.machine.name),
-        h('div', { class: 'note' }, ts.sim ? 'A simulated machine in this Studio: everything works, nothing moves.' : `The machine this Studio's server drives${ts.connected ? ' (connected)' : ''}.`)),
+        h('div', { class: 'note' }, ts.sim ? 'Everything works, nothing moves' : `The machine this Studio's server drives${ts.connected ? ' (connected)' : ''}`)),
       has ? h('span', { class: 'badge ok' }, 'added') : button('Add', { kind: 'primary', onClick: () => add({ from: 'this-server' }, ts.machine.name) })));
     }
     for (const p of (found && found.serial) || []) {
@@ -76,16 +88,27 @@ export function openFirstRun(app, { step = 'goals' } = {}) {
         h('div', { class: 'note' }, `studio-bridge ${b.bridge_version || ''} at ${b.host}:${b.port}${b.tls ? ' (TLS)' : ''}`)),
       has ? h('span', { class: 'badge ok' }, 'added') : button('Use this', { onClick: () => pick(b) }));
     });
-    return [h('h2', {}, 'Your machines'), h('p', { class: 'lead' }, 'Studio looked on this computer without moving anything: it only reads what a controller says when asked "$I". A port another program holds is left alone.'),
-      h('div', { class: 'foundlist' }, rows), h('div', { class: 'row' }, button('Look again', { icon: 'search', onClick: scan })),
-      h('h3', { class: 'subh' }, 'LinuxCNC on the network'),
+    const usb = [h('h3', { class: 'subh' }, 'USB'), h('div', { class: 'foundlist' }, rows),
+      h('div', { class: 'row' }, button('Look again', { icon: 'search', tip: 'Reads what a controller answers to $I; a port another program holds is left alone', onClick: scan }))];
+    const lcnc = [h('h3', { class: 'subh' }, 'LinuxCNC on the network'),
       nets.length ? h('div', { class: 'foundlist' }, nets) : null,
       h('div', { class: 'row wrap' }, host, port, button('Check', { onClick: async () => { const r = await app.post('/api/discover/bridge', { host: bridge.host, port: bridge.port }); bridge.res = r.ok ? r.data : { ok: false, error: r.error }; paint(); } }),
         bridge.res ? (bridge.res.ok ? h('span', { class: 'row' }, code, button('Pair and add', { kind: 'primary', onClick: () => add({ from: 'bridge', kind: undefined, host: bridge.host, port_number: bridge.port, code: bridge.code }, `LinuxCNC on ${bridge.host}`) })) : h('span', { class: 'note bad' }, bridge.res.error)) : null),
-      h('div', { class: 'note' }, (found && found.network && (found.network.bridges || []).length) ? 'Studio connects at Watch: it reads the machine and sends nothing until you raise the level in Control.' : 'Run studio-bridge on the LinuxCNC computer (docs/linuxcnc/QUICKSTART.md). It prints a pairing code; type its address if it is not listed.'),
-      ...haasSection(mine),
-      h('h3', { class: 'subh' }, 'From a profile file'),
-      h('div', { class: 'row' }, button('Import a profile file…', { icon: 'import', onClick: () => importFile() }), button('Browse community profiles', { icon: 'library', onClick: () => { close(false); app.setTab('machines'); setTimeout(() => window.__studio && window.__studio.C.run('studio.machines.library'), 300); } })),
+      h('div', { class: 'note' }, nets.length ? 'Connects at Watch: reads only until you raise the level in Control' : 'Run studio-bridge on the LinuxCNC computer: it prints a pairing code')];
+    const kind = { router: 'router', mill: 'mill', lathe: 'lathe' }[tester.intake().machine_type] || 'router';
+    const file = [h('h3', { class: 'subh' }, 'Without a connection'),
+      h('div', { class: 'row wrap' }, button(`Add a ${kind} profile`, { icon: 'plus', tip: 'Typical values for the kind; measure them later', onClick: () => add({ from: 'library', key: `template-${kind}` }, `a ${kind} profile`) }),
+        button('Import a profile file…', { icon: 'import', onClick: () => importFile() }),
+        button('Community profiles', { icon: 'library', onClick: () => { close(false); app.setTab('machines'); setTimeout(() => window.__studio && window.__studio.C.run('studio.machines.library'), 300); } }))];
+    const parts = { usb, lcnc, haas: haasSection(mine), file };
+    const order = connectOrder(tester.intake());
+    const [first, ...rest] = order;
+    const other = h('details', { class: 'frmore' }, h('summary', {}, 'Other ways to add a machine'), ...rest.flatMap(k => parts[k]));
+    if (otherOpen) other.open = true;
+    other.addEventListener('toggle', () => { otherOpen = other.open; });
+    return [h('h2', {}, first === 'haas' ? 'Connect your Haas' : first === 'lcnc' ? 'Connect your LinuxCNC machine' : 'Your machine'),
+      h('p', { class: 'lead' }, 'Read only: nothing moves'),
+      ...parts[first], other,
       mine.length ? h('div', { class: 'note ok' }, `Your machines: ${mine.map(m => m.name).join(', ')}`) : null];
   }
   function haasSection(mine) {
@@ -149,39 +172,55 @@ export function openFirstRun(app, { step = 'goals' } = {}) {
   }
   function start() {
     const mine = s().machines || [];
-    return [h('h2', {}, 'Ready'),
-      mine.length ? h('p', { class: 'lead' }, `Worth doing first on ${mine[0].name}:`) : h('p', { class: 'lead' }, 'Add a machine (or the simulator) to use Control and plan jobs.'),
-      next ? h('div', { class: 'tiles' }, next.slice(0, 3).map(t => h('button', { class: 'tile', type: 'button', onclick: () => { close(); app.setTab('machines'); app.views.machines.select(mine[0].id); setTimeout(() => app.views.machines.startTest(t.id), 400); } },
-        h('div', { class: 'tt' }, icon('measure', 16), t.title), h('div', { class: 'td' }, t.why), h('span', { class: 'badge' }, `${t.minutes} min`)))) : null,
-      h('div', { class: 'row' }, button('Start a first job', { icon: 'job', kind: 'primary', disabled: mine.length ? '' : 'Add a machine first', onClick: () => { close(); app.newJob('First job'); } }),
-        button('Go to Control', { icon: 'control', disabled: mine.length ? '' : 'Add a machine first', onClick: () => { close(); app.setTab('control'); } }))];
+    const m = mine.find(x => x.id === s().active_machine) || mine[0];
+    const openPlan = () => { close(); app.setTab('machines'); if (app.views.machines.select) app.views.machines.select(m.id); };
+    if (!m) return [h('h2', {}, 'Ready'), h('p', { class: 'lead' }, 'Add a machine, or the simulator, to see your plan'),
+      h('div', { class: 'row' }, button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => go('machines') }))];
+    const steps = plan ? plan.steps.filter(x => !x.done).slice(0, 4) : [];
+    return [h('h2', {}, `Your plan for ${m.name}`),
+      plan ? h('ol', { class: 'planlist compact' }, steps.map((x, i) => h('li', { class: `planstep${i === 0 ? ' next' : ''}` }, h('span', { class: 'pn' }, String(i + 1)),
+        h('b', { class: 'grow' }, x.title), h('span', { class: 'badge' }, `${Math.round(x.minutes)} min`), h('span', { class: `badge ${x.runs_machine ? 'warn' : 'ok'}` }, x.note)))) : h('div', { class: 'note' }, 'Loading…'),
+      h('div', { class: 'row' }, button('Open your plan', { icon: 'wizard', kind: 'primary', onClick: openPlan }),
+        button('Go to Control', { icon: 'control', onClick: () => { close(); app.setTab('control'); } }))];
   }
 
   // a step shows a green check only when it was answered, not merely passed (B17)
   const answered = new Set();
   function isDone(k) {
     const st = s();
-    if (k === 'goals') return (st.goals || []).length > 0;
+    const i = tester.intake();
+    if (k === 'you') return !!(i.role && i.machine_type);
+    if (k === 'goals') return (st.goals || []).length > 0 || !!i.tolerance_mm;
+    if (k === 'sharing') return !!(tester.data && tester.data.sharing && tester.data.sharing.consent_at);
     if (k === 'machines') return (st.machines || []).length > 0;
     if (k === 'equipment') return (st.equipment || []).length > 0;
     if (k === 'assistant') return answered.has('assistant') || !!(st.assistant || {}).enabled;
     return false;
   }
+  // one primary per panel (COPY.md): a step whose own next action is primary keeps the footer plain
+  function ownPrimary() {
+    if (cur === 'sharing') { const sh = tester.data && tester.data.sharing; return !!(sh && sh.proposed && !sh.consent_at); }
+    if (cur === 'start') return true;
+    if (cur === 'machines') return !(s().machines || []).length;
+    return false;
+  }
   function paint() {
     const i = STEPS.findIndex(x => x[0] === cur);
-    const body = { goals, machines, equipment, assistant, start }[cur]();
+    const body = { you, goals, sharing, machines, equipment, assistant, start }[cur]();
     box.replaceChildren(
       h('div', { class: 'frhead' }, h('div', { class: 'wizsteps' }, STEPS.map(([k, l], j) => { const done = j !== i && isDone(k); return h('button', { class: `ws${done ? ' done' : j < i ? ' skipped' : ''}${j === i ? ' cur' : ''}`, type: 'button', 'data-tip': j < i && !done ? 'Skipped: you can come back to it' : null, onclick: () => go(k) }, done ? icon('check', 12) : h('span', {}, String(j + 1)), l); })),
         h('button', { class: 'ib', type: 'button', 'aria-label': 'Close', 'data-tip': 'Close (you can run this again from Help)', onclick: () => close() }, icon('close', 16))),
       h('div', { class: 'frbody scroll' }, body),
       h('div', { class: 'frfoot' }, i > 0 ? button('Back', { onClick: () => go(STEPS[i - 1][0]) }) : h('span'), h('span', { class: 'grow' }),
-        i < STEPS.length - 1 ? button('Next', { kind: 'primary', onClick: () => go(STEPS[i + 1][0]) }) : button('Done', { kind: 'primary', onClick: () => close() })));
+        i < STEPS.length - 1 ? button('Next', { kind: ownPrimary() ? '' : 'primary', onClick: () => go(STEPS[i + 1][0]) }) : button('Done', { kind: ownPrimary() ? '' : 'primary', onClick: () => close() })));
   }
   async function go(k) {
     cur = k;
+    if (!tester.data) await tester.load();
+    app.track('first_run_step', k);
     if (k === 'machines' && !found) scan();
     if (k === 'equipment' && !catalog) { const r = await app.get('/api/learn/catalog?kind=router'); catalog = r.ok ? r.data : { equipment: [] }; }
-    if (k === 'start' && (s().machines || []).length) { const r = await app.get(`/api/studio/machines/${s().machines[0].id}/page`); next = r.ok ? r.data.next.tests.filter(t => !t.blocked_by.length) : null; }
+    if (k === 'start' && (s().machines || []).length) { const m = s().machines.find(x => x.id === s().active_machine) || s().machines[0]; const r = await app.get(`/api/tester/plan/${m.id}`); plan = r.ok ? r.data : null; }
     paint();
   }
   go(cur);

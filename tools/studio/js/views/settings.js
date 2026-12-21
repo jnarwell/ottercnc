@@ -1,0 +1,65 @@
+// Settings: data sharing (the switch, the data notice, the anonymous install id) and "What we sent":
+// every batch the app posted to ottercnc.org, with its time and the events in it, plus what is still
+// waiting (GET /api/tester/sent). Reading only; the switch is the one control that changes anything.
+import { h, icon } from '../core/dom.js';
+import { button } from '../ui/components.js';
+import { testerState, sharingSwitch, noticeLink, dataLists } from './firstrun_tester.js';
+
+const when = ms => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const kinds = evs => Object.entries(evs.reduce((m, e) => ({ ...m, [e.kind]: (m[e.kind] || 0) + 1 }), {})).map(([k, n]) => `${n} ${k}`).join(', ');
+
+export function openSettings(app) {
+  const tester = testerState(app);
+  let sent = null, open = null;
+  const box = h('div', { class: 'modal wide settings', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' });
+  const scrim = h('div', { class: 'scrim' }, box);
+  const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
+  function onKey(e) { if (e.key === 'Escape' && !app.motionPossible()) { e.preventDefault(); e.stopPropagation(); close(); } }
+  document.addEventListener('keydown', onKey, true);
+  document.getElementById('layer').append(scrim);
+  app.track('settings_open');
+
+  async function load() {
+    const [, r] = await Promise.all([tester.load(), app.get('/api/tester/sent')]);
+    sent = r.ok ? r.data : { error: r.error };
+    paint();
+  }
+  function batchRow(b, i) {
+    const evs = (b.body && b.body.events) || [];
+    const isOpen = open === i;
+    const head = h('button', { class: 'sentrow', type: 'button', 'aria-expanded': String(isOpen), onclick: () => { open = isOpen ? null : i; paint(); } },
+      icon(isOpen ? 'chevdown' : 'chevron', 12), h('span', { class: 'mono' }, when(b.at)), h('span', { class: 'grow' }, kinds(evs)),
+      h('span', { class: `badge ${b.status === 'sent' ? 'ok' : 'bad'}` }, b.status === 'sent' ? 'sent' : 'refused'));
+    return h('div', {}, head, isOpen ? h('pre', { class: 'snippet mono' }, JSON.stringify(b.body, null, 1)) : null);
+  }
+  function status() {
+    const sh = (tester.data && tester.data.sharing) || {};
+    if (!sh.consent_at || !sh.on) return 'Sharing off: nothing is sent';
+    if (!sent || sent.error) return '';
+    if (sent.url == null) return 'Sending is off in this copy';
+    if (sent.last_error) return `${sent.queued} waiting · ${sent.last_error}`;
+    return sent.queued ? `${sent.queued} waiting` : 'Up to date';
+  }
+  function paint() {
+    if (!tester.data || !sent) { box.replaceChildren(h('div', { class: 'mb' }, 'Loading…')); return; }
+    const iid = tester.data.install_id;
+    const pending = sent.pending || [];
+    const pend = open === 'pending';
+    box.replaceChildren(
+      h('div', { class: 'mh2' }, icon('setup', 18), 'Settings'),
+      h('div', { class: 'mb' },
+        h('h3', { class: 'subh' }, 'Data sharing'),
+        h('div', { class: 'row between' }, sharingSwitch(tester, load), noticeLink()),
+        h('div', { class: 'note' }, status()),
+        iid ? h('div', { class: 'row' }, h('span', { class: 'note' }, 'Install id'), h('code', { class: 'mono token', 'data-tip': 'Random, made on this computer: it links your profiles over time without naming you' }, iid)) : null,
+        dataLists(),
+        h('h3', { class: 'subh' }, 'What we sent'),
+        pending.length ? h('div', {}, h('button', { class: 'sentrow', type: 'button', 'aria-expanded': String(pend), onclick: () => { open = pend ? null : 'pending'; paint(); } },
+          icon(pend ? 'chevdown' : 'chevron', 12), h('span', { class: 'mono' }, 'Waiting'), h('span', { class: 'grow' }, kinds(pending)), h('span', { class: 'badge' }, 'not sent yet')),
+        pend ? h('pre', { class: 'snippet mono' }, JSON.stringify(pending, null, 1)) : null) : null,
+        (sent.batches || []).length ? h('div', { class: 'sentlist' }, sent.batches.map(batchRow)) : h('div', { class: 'empty' }, 'Nothing sent yet')),
+      h('div', { class: 'mf' }, button('Close', { kind: 'primary', onClick: close })));
+  }
+  paint();
+  load();
+}

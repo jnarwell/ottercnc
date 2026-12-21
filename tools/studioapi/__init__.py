@@ -28,6 +28,13 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/guide/<job>[?since=&wait=]         the job's guide entries
   POST /api/guide/<job>/post {text, kind?, options?, answer_to?}
   POST /api/jobs/<job>/draft {draft, base_rev?}       agent-drafted part into the job document
+  GET  /api/tester                             build, intake answers, sharing + consent, install id
+  POST /api/tester/intake {field: value}       first-run intake answers (tester.py)
+  POST /api/tester/sharing {on}                the person's data-sharing choice (records consent)
+  POST /api/tester/event {name, detail?}       an app usage event (queued only when sharing is on)
+  GET  /api/tester/plan/<id>                   the plan made for this tester on this machine
+  POST /api/tester/plan/<id>/dismiss {dismissed}   the plan stops being the machine's first screen
+  GET  /api/tester/sent                        "What we sent": each batch with its time and contents
   POST /api/jobs/<job>/features {op, ..., base_rev?}  add / update / mark / remove a feature (features.py)
 """
 from __future__ import annotations
@@ -45,7 +52,7 @@ SESSION_COOKIE = "studio_ui"
 UNIDENTIFIED = "unidentified local process"
 STEP_MISSING = ("STEP import is not included in this copy of Studio (the downloadable app includes it). "
                 "Export the part as DXF or SVG, or install Studio from the download page.")
-GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide")
+GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester")
 TOKEN_HEADER = "X-Studio-Token"
 
 
@@ -185,6 +192,20 @@ class Router:
                                   "history": list(reversed(hist))})
             except P.ProfileError as exc:
                 h._json(404, {"error": str(exc)})
+        elif path == "/api/tester":
+            from . import tester as T
+            h._json(200, T.public(app))
+        elif path == "/api/tester/sent":
+            from . import telemetry
+            h._json(200, telemetry.sent_log(app))
+        elif path.startswith("/api/tester/plan/"):
+            from learn import profile as P
+            from . import tester_plan
+            st = S.load(app)
+            try:
+                h._json(200, tester_plan.for_machine(app, P.check_id(path[len("/api/tester/plan/"):]), st["goals"], self.mroot))
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
         elif path.startswith("/api/guide/"):
             job = path[len("/api/guide/"):].strip("/")
             from .guide import GuideError
@@ -208,6 +229,10 @@ class Router:
                 return self._human(h, "only a person makes a new pairing token")
             S.new_token(app)
             h._json(200, self.assistant(h))
+        elif path.startswith("/api/tester/"):
+            if agent:
+                return self._human(h, "the intake and data sharing belong to the person at this computer")
+            return self._tester_post(h, path, b)
         elif path == "/api/discover/bridge":
             from .discover import probe_bridge
             h._json(200, probe_bridge(str(b.get("host", "")), int(b.get("port", 0) or 0)))
@@ -278,6 +303,30 @@ class Router:
             h._json(*self.edit_feature(path[len("/api/jobs/"):-len("/features")], b, agent))
         else:
             return False
+        return True
+
+    def _tester_post(self, h, path: str, b: dict) -> bool:
+        from . import telemetry
+        from . import tester as T
+        from . import tester_plan
+        app = self.app
+        try:
+            if path == "/api/tester/intake":
+                h._json(200, T.update_intake(app, b))
+            elif path == "/api/tester/sharing":
+                out = T.set_sharing(app, b.get("on"))
+                telemetry.wake(app)
+                h._json(200, out)
+            elif path == "/api/tester/event":
+                h._json(200, {"queued": telemetry.usage(app, b.get("name"), b.get("detail"))})
+            elif path.startswith("/api/tester/plan/") and path.endswith("/dismiss"):
+                from learn import profile as P
+                mid = P.check_id(path[len("/api/tester/plan/"):-len("/dismiss")])
+                h._json(200, tester_plan.set_dismissed(app, mid, bool(b.get("dismissed", True))))
+            else:
+                return False
+        except T.TesterError as exc:
+            h._json(400, {"error": str(exc)})
         return True
 
     @staticmethod

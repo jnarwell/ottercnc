@@ -853,6 +853,8 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
     app.start_camera()
     app.start_audio(audio_dir)
     srv = serve(app, port)
+    from studioapi import telemetry   # tester data: sends nothing until the person has consented
+    telemetry.start_sender(app)
     port = srv.server_address[1]
     ALLOWED_HOSTS.update({f"localhost:{port}", f"127.0.0.1:{port}"})
     if os.environ.get(dataroot.ENV):  # the packaged app (random port): tell its MCP launcher where it is

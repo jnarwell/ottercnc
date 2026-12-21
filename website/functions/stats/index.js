@@ -47,6 +47,11 @@ td.n { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .tabs { display:flex; gap:4px; margin-bottom:10px; flex-wrap:wrap; }
 .tabs button { border:1px solid var(--line); background:#fff; font:inherit; font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; cursor:pointer; color:var(--muted); }
 .tabs button[aria-pressed=true] { background:var(--navy); color:var(--cream); border-color:var(--navy); }
+.steps { display:flex; gap:3px; } .steps i { font-style:normal; font-size:11px; font-weight:600; padding:1px 6px; border-radius:999px; background:rgba(10,48,66,.06); color:var(--muted); white-space:nowrap; }
+.steps i.on { background:rgba(31,122,77,.14); color:var(--up); } .steps i.stuck { background:rgba(180,64,47,.12); color:var(--down); }
+.cov { display:inline-block; width:60px; height:6px; border-radius:3px; background:rgba(10,48,66,.08); vertical-align:middle; margin-right:6px; overflow:hidden; }
+.cov b { display:block; height:100%; background:var(--accent); }
+td.why { max-width:260px; color:var(--muted); }
 @media (max-width:900px) { .kpis { grid-template-columns:repeat(2, 1fr); } .r2, .r3 { grid-template-columns:1fr; } }
 </style></head>
 <body>
@@ -70,6 +75,9 @@ td.n { font-variant-numeric:tabular-nums; white-space:nowrap; }
   <div class="row"><div class="card"><h2>Recent visits</h2>
     <table><thead><tr><th>When</th><th>Where</th><th>Network</th><th>From</th><th>Device</th><th>Time</th><th>Scroll</th><th>Clicked</th></tr></thead>
     <tbody id="recent"></tbody></table></div></div>
+  <div class="row"><div class="card"><h2>Testers</h2>
+    <table><thead><tr><th>Install</th><th>Who</th><th>Machine</th><th>Tightest</th><th>How far</th><th>Profile</th><th>Last seen</th><th>What goes wrong</th></tr></thead>
+    <tbody id="testers"></tbody></table></div></div>
   <p class="small" id="foot"></p>
 </main>
 <script>
@@ -156,6 +164,31 @@ function recent() {
     esc([r.device, r.browser, r.os].join(" · ")) + "</td><td class='n'>" + dur(r.secs) + "</td><td class='n'>" + (r.scroll == null ? "–" : r.scroll + "%") + "</td><td>" + esc(r.clicks || "") + "</td></tr>").join("")
     : '<tr><td colspan="8" class="empty">No visits in this range yet.</td></tr>';
 }
+const WHO = { hobbyist: "Hobbyist", machinist: "Machinist", engineer: "Engineer", student: "Student" };
+const OS = { darwin: "macOS", windows: "Windows", linux: "Linux" };
+const YEARS = { new: "under 1 y", "1-5": "1–5 y", "5-15": "5–15 y", "15+": "15+ y" };
+function testers() {
+  const el = document.getElementById("testers"), rows = data.testers;
+  if (rows && rows.error) { el.innerHTML = '<tr><td colspan="8" class="empty">Tester tables are not in this database yet (apply schema.sql).</td></tr>'; return; }
+  if (!rows || !rows.length) { el.innerHTML = '<tr><td colspan="8" class="empty">No testers yet.</td></tr>'; return; }
+  el.innerHTML = rows.map((r) => {
+    const step = (on, label, cls) => '<i class="' + (cls || (on ? "on" : "")) + '">' + esc(label) + "</i>";
+    const how = '<span class="steps">' + step(r.role, "intake") + step(r.machines, "machine") +
+      step(r.learn_done, "learn " + (r.learn_done || 0)) + step(r.checks, "checked " + (r.checks || 0)) + (r.captures ? step(true, "captures " + r.captures) : "") +
+      (r.learn_stuck ? step(true, "stuck: " + (r.stuck_on || r.learn_stuck), "stuck") : "") + "</span>";
+    const pct = r.total ? Math.round((100 * (r.measured || 0)) / r.total) : 0;
+    const prof = r.total ? '<span class="cov"><b style="width:' + pct + '%"></b></span>' + r.measured + "/" + r.total +
+      (r.schema_version ? ' <span class="small">v' + esc(r.schema_version) + "</span>" : "") : "–";
+    const mach = [r.machine_type, r.controller].filter(Boolean).join(" · ") || "–";
+    const prof2 = r.kind ? '<div class="small">profile: ' + esc([r.kind, r.machine_controller].filter(Boolean).join(" · ")) + "</div>" : "";
+    return "<tr><td><span class='who' style='background:" + hue(r.install.replace(/[^0-9a-f]/gi, "0").padEnd(6, "0")) + "'></span><span class='small'>" + esc(r.install.slice(0, 8)) + "</span>" +
+      (r.sim ? ' <span class="small">sim</span>' : "") + "<div class='small'>" + flag(r.country) + esc([r.build, r.app_version, OS[r.os] || r.os].filter(Boolean).join(" · ")) + "</div></td>" +
+      "<td>" + esc(WHO[r.role] || "–") + "<div class='small'>" + esc(YEARS[r.experience] || "") + "</div></td>" +
+      "<td>" + esc(mach) + prof2 + "</td><td class='n'>" + (r.tolerance_mm ? "±" + r.tolerance_mm + " mm" : "–") + "</td>" +
+      "<td>" + how + "</td><td class='n'>" + prof + "</td><td class='n'>" + ago(r.last_seen) + "</td>" +
+      "<td class='why' title='" + esc(r.problem || "") + "'>" + esc((r.problem || "").slice(0, 90)) + "</td></tr>";
+  }).join("");
+}
 async function load() {
   try {
     const res = await fetch("/stats/api?range=" + range, { cache: "no-store" });
@@ -164,7 +197,7 @@ async function load() {
   } catch (e) { document.getElementById("foot").textContent = "Could not load stats: " + e.message + ". Retrying in 30 s."; return; }
   document.getElementById("live").textContent = data.live + " on the site now";
   document.getElementById("dot").className = "dot" + (data.live ? "" : " off");
-  kpis(); chart(); sections(); tabs(); recent();
+  kpis(); chart(); sections(); tabs(); recent(); testers();
   list("clicks", data.clicks);
   document.getElementById("foot").textContent = "Updated " + new Date(data.generated).toLocaleTimeString() + ". Refreshes every 30 s. Compared with the previous " + range + ". Visitors are counted per day without cookies or IP addresses.";
 }

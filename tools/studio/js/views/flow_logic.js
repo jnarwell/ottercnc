@@ -111,8 +111,8 @@ export function paramWord(p) {
 export const SETUP_ITEMS = [
   ['material', 'Material', 'Put the stock on the bed and measure it.'],
   ['space', 'Space', 'The stock must sit inside the machine\'s reach, clear of the keep-out zones.'],
-  ['stock', 'Stock on the twin', 'Check where the stock sits on the twin (right) against the real bed.'],
-  ['clamps', 'Clamps', 'Clamp it outside the cut. Clamps the camera sees inside the toolpath send you back to the plan.'],
+  ['stock', 'Stock position', 'Check where the stock sits in the 3D view against the real bed.'],
+  ['clamps', 'Clamps', 'Clamp it outside the cut. A clamp the camera sees inside the toolpath sends you back to the plan.'],
   ['tool', 'Tool', 'Put the plan\'s first tool in the spindle.'],
   ['zero', 'Zero', 'Jog to the stock\'s front-left top corner and set work zero.'],
   ['post', 'Job', 'Write the job for this machine and load it.'],
@@ -147,19 +147,19 @@ export function checkRows(features, choices, measured) {
 }
 
 /** the MCP launch for each client, as text to paste (the token only when pairing is required) */
-export function snippets({ toolsDir, url, token, platform }) {
-  const env = token ? { STUDIO_URL: url, STUDIO_TOKEN: token } : { STUDIO_URL: url };
-  const args = ['run', '--directory', toolsDir, 'python', '-m', 'agentapi.mcp_server'];
-  const server = { command: 'uv', args, env };
+export function snippets({ launch, platform }) {
+  // launch: the server's mcp_launch (the packaged app runs itself with --mcp; a checkout runs uv)
+  const { command, args = [], env = {} } = launch || {};
+  const server = Object.keys(env).length ? { command, args, env } : { command, args };
   const q = s => (platform === 'win' ? `"${s}"` : `'${s}'`);
+  const qa = a => (/[\s"']/.test(a) ? q(a) : a);
   const anyEnv = platform === 'win'
-    ? `${Object.entries(env).map(([k, v]) => `set ${k}=${v}`).join(' && ')} && uv ${args.join(' ')}`
-    : `${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(' ')} uv ${args.join(' ')}`;
+    ? `${Object.entries(env).map(([k, v]) => `set ${k}=${v} && `).join('')}${qa(command)} ${args.join(' ')}`
+    : `${Object.entries(env).map(([k, v]) => `${k}=${v} `).join('')}${qa(command)} ${args.map(qa).join(' ')}`;
   return [
-    ['Claude Code', 'Run once in a terminal:', `claude mcp add studio ${Object.entries(env).map(([k, v]) => `-e ${k}=${q(v)}`).join(' ')} -- uv ${args.map(a => (a.includes(' ') ? q(a) : a)).join(' ')}`],
-    ['Claude Desktop', 'Settings > Developer > Edit Config, add inside "mcpServers":', JSON.stringify({ studio: server }, null, 2)],
-    ['Cursor', '.cursor/mcp.json (project) or ~/.cursor/mcp.json, inside "mcpServers":', JSON.stringify({ studio: server }, null, 2)],
-    ['VS Code', '.vscode/mcp.json, inside "servers":', JSON.stringify({ studio: { type: 'stdio', ...server } }, null, 2)],
-    ['Any MCP client', 'A stdio MCP server: command and environment', anyEnv],
+    ['Claude Code', 'Run once in a terminal:', `claude mcp add --scope user ottercnc ${Object.entries(env).map(([k, v]) => `-e ${k}=${q(v)} `).join('')}-- ${qa(command)} ${args.map(qa).join(' ')}`],
+    ['Cursor', '~/.cursor/mcp.json, inside "mcpServers":', JSON.stringify({ ottercnc: server }, null, 2)],
+    ['VS Code', '.vscode/mcp.json, inside "servers":', JSON.stringify({ ottercnc: { type: 'stdio', ...server } }, null, 2)],
+    ['Other', 'A stdio MCP server: command and environment', anyEnv],
   ];
 }

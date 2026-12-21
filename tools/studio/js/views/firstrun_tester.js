@@ -19,6 +19,19 @@ const opts = {
 };
 /** the setup wizard's dropdown choices, [value, label] */
 export const OPTIONS = opts;
+// what the person measures and probes with (setup wizard checklist); `learn` lists the ids Learn's
+// own test catalog knows, which also go to settings "equipment"
+export const INSTRUMENTS = {
+  groups: [
+    ['Measuring', [['calipers', 'Calipers'], ['micrometer', 'Micrometer'], ['dial_indicator', 'Dial indicator'], ['test_indicator', 'Test indicator'],
+      ['height_gauge', 'Height gauge'], ['bore_gauge', 'Bore gauge']]],
+    ['Reference', [['pin_gauges', 'Pin gauges'], ['gauge_blocks', 'Gauge blocks'], ['block_123', '1-2-3 blocks'], ['steel_rule_300', 'Steel rule'],
+      ['surface_plate', 'Surface plate'], ['square', 'Machinist square']]],
+    ['On the machine', [['spindle_probe', 'Spindle touch probe'], ['touch_plate', 'Touch plate'], ['tool_sensor', 'Tool setter'], ['edge_finder', 'Edge finder']]],
+    ['Sensors', [['camera', 'Camera or phone on a stand'], ['usb_microscope', 'USB microscope'], ['microphone', 'USB microphone'], ['force_gauge', 'Force gauge']]],
+  ],
+  learn: ['calipers', 'micrometer', 'dial_indicator', 'pin_gauges', 'block_123', 'steel_rule_300', 'touch_plate', 'tool_sensor', 'camera', 'usb_microscope', 'microphone', 'force_gauge'],
+};
 export const SENT = ['App usage: screens and steps', 'Machine profiles and calibration points', 'Learn results', 'Planned vs measured on parts you check', 'Status replies from a networked control', 'Your answers in this setup'];
 export const KEPT = ['Part files and geometry', 'G-code', 'Camera frames', 'Audio'];
 

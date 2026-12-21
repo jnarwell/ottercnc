@@ -7,9 +7,9 @@
 import { h, icon } from '../core/dom.js';
 import { button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
-import { testerState, OPTIONS, dataLists, noticeLink } from './firstrun_tester.js';
+import { testerState, OPTIONS, INSTRUMENTS, dataLists, noticeLink } from './firstrun_tester.js';
 
-const PAGES = ['welcome', 'you', 'machine', 'work', 'accuracy', 'problem', 'sharing', 'connect', 'done'];
+const PAGES = ['welcome', 'you', 'machine', 'work', 'accuracy', 'measure', 'problem', 'sharing', 'connect', 'done'];
 const USB_FW = ['grbl', 'grblhal', 'fluidnc'];
 
 // which way this machine connects, from its controller
@@ -44,7 +44,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   const layer = document.getElementById('layer');
   const s = () => app.settings();
   const t = testerState(app);
-  let cur = step, found = null, scanning = false, desk = null, otherOpen = false;
+  let cur = step, found = null, scanning = false, desk = null, otherOpen = false, presets = null, notListed = false;
   const bridge = { host: '', port: 7781, code: '', res: null };
   const haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false };
 
@@ -75,32 +75,79 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     you: () => ['About you', null, [
       select('What best describes you?', OPTIONS.role, i().role, v => save({ role: v || null })),
       select('How long have you run CNC machines?', OPTIONS.experience, i().experience, v => save({ experience: v || null }))]],
-    machine: () => ['Your machine', null, [
-      select('Type', OPTIONS.machine, i().machine_type, v => save({ machine_type: v || null })),
-      select('Controller', OPTIONS.controller, i().controller, v => save({ controller: v || null })),
-      i().controller === 'other' ? text('Which controller?', i().controller_other, v => t.save({ controller_other: v })) : null]],
+    machine: machinePage,
     work: () => ['Your work', null, [
       select('What do you mostly make?', OPTIONS.goal, (s().goals || [])[0], v => app.saveSettings({ goals: v ? [v] : [] }).then(paint)),
       select('Main material', OPTIONS.material, (i().materials || [])[0], v => save({ materials: v ? [v] : [] }))]],
-    accuracy: () => ['Accuracy', null, [
-      select('Tightest tolerance you hold', OPTIONS.tolerance, i().tolerance_mm, v => save({ tolerance_mm: v ? +v : null })),
-      select('Probe or tool setter', OPTIONS.probing, probingValue(), v => save({ probing: v === 'both' ? ['probe', 'tool_setter'] : v ? [v] : [] }))]],
+    accuracy: () => ['How accurate do your parts need to be?', null, [
+      select('Tightest tolerance you hold', [...OPTIONS.tolerance, ...(beginner() ? [['unsure', 'Not sure yet']] : [])], i().tolerance_mm ?? (tolUnsure ? 'unsure' : ''),
+        v => { tolUnsure = v === 'unsure'; save({ tolerance_mm: v && v !== 'unsure' ? +v : null }); })]],
+    measure: measurePage,
     problem: () => ['What goes wrong today?', 'When a part comes out wrong, what is usually the cause?',
       [text('Your answer', i().problem, v => t.save({ problem: v }), { area: true, placeholder: 'One line is enough' })]],
     sharing: sharingPage,
     connect: connectPage,
     done: () => ['You\'re set up', s().machines && s().machines.length ? 'Your machine is added. Learn runs short tests to measure it; start there when you\'re at the machine.' : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.', null],
   };
-  function probingValue() {
-    const p = i().probing || [];
-    return p.includes('probe') && p.includes('tool_setter') ? 'both' : p[0] || '';
+  let tolUnsure = false;
+  const beginner = () => i().experience === 'new';
+  // presets: the library's machine files (not the generic per-kind templates)
+  const CTRL = { grbl: 'grbl', grblhal: 'grblhal', fluidnc: 'fluidnc', linuxcnc: 'linuxcnc', pathpilot: 'linuxcnc', haas: 'haas', fanuc: 'fanuc', siemens: 'siemens', mach3: 'mach', mach4: 'mach', mach: 'mach', centroid: 'centroid' };
+  const ctrlOf = c => {
+    const s = String(c || '').toLowerCase();
+    if (!s) return 'unknown';
+    if (s.includes('grblhal')) return 'grblhal';
+    const hit = Object.keys(CTRL).find(k => s.includes(k));
+    return hit ? CTRL[hit] : 'other';
+  };
+  function machinePage() {
+    const list = (presets || []).filter(p => p.source !== 'template');
+    const model = i().machine_model || '';
+    const picked = list.find(p => p.name === model);
+    const pick = v => {
+      if (v === '__other') { notListed = true; save({ machine_model: null }); return; }
+      notListed = false;
+      const p = list.find(x => x.key === v);
+      if (p) save({ machine_model: p.name, machine_type: ['router', 'mill', 'lathe'].includes(p.kind) ? p.kind : 'other', controller: ctrlOf(p.controller) });
+      else save({ machine_model: null });
+    };
+    const own = !list.length || notListed || (!picked && (i().machine_type || i().controller));
+    const kinds = { router: 'Routers', mill: 'Mills', lathe: 'Lathes' };
+    const groups = Object.entries(kinds).map(([k, l]) => [l, list.filter(p => p.kind === k)]).filter(([, g]) => g.length);
+    const modelSel = list.length ? (() => {
+      const el = h('select', { class: 'setup-in', 'aria-label': 'Which machine do you have?' }, h('option', { value: '' }, 'Choose…'),
+        groups.map(([l, g]) => h('optgroup', { label: l }, g.map(p => h('option', { value: p.key, selected: picked && picked.key === p.key ? '' : null }, p.name)))),
+        h('option', { value: '__other', selected: own && !picked ? '' : null }, 'My machine isn\'t listed'));
+      el.addEventListener('change', () => pick(el.value));
+      return h('label', { class: 'setup-field' }, h('span', {}, 'Which machine do you have?'), el);
+    })() : null;
+    const ctrlOpts = [...OPTIONS.controller, ['unknown', 'I don\'t know']];
+    return ['Your machine', null, [
+      modelSel,
+      own ? select('Type', OPTIONS.machine, i().machine_type, v => save({ machine_type: v || null })) : null,
+      own ? select(beginner() ? 'Controller (if you know it)' : 'Controller', ctrlOpts, i().controller, v => save({ controller: v || null })) : null,
+      own && i().controller === 'other' ? text('Which controller?', i().controller_other, v => t.save({ controller_other: v })) : null]];
+  }
+  // what the person measures with: their own list, Learn's catalog ids among it go to settings
+  function measurePage() {
+    const have = new Set(i().instruments || []);
+    const toggle = (id, on) => {
+      const nx = on ? [...have, id] : [...have].filter(x => x !== id);
+      const probing = [nx.some(x => x === 'spindle_probe' || x === 'touch_plate') ? 'probe' : null, nx.includes('tool_sensor') ? 'tool_setter' : null].filter(Boolean);
+      const learnIds = nx.filter(x => INSTRUMENTS.learn.includes(x));
+      t.save({ instruments: nx, probing: probing.length ? probing : ['none'] }).then(() => app.saveSettings({ equipment: learnIds })).then(paint);
+    };
+    return ['What do you measure with?', 'Check everything you have. OtterCNC picks tests that use it.', [
+      h('div', { class: 'setup-groups' }, INSTRUMENTS.groups.map(([g, items]) => h('div', { class: 'setup-group' }, h('div', { class: 'setup-gl' }, g),
+        items.map(([id, label]) => { const cb = h('input', { type: 'checkbox', checked: have.has(id) ? '' : null }); cb.addEventListener('change', () => toggle(id, cb.checked)); return h('label', { class: 'setup-check' }, cb, h('span', {}, label)); }))))]];
   }
   function answered(k) {
     const a = i();
     if (k === 'you') return !!(a.role && a.experience);
-    if (k === 'machine') return !!(a.machine_type && a.controller);
+    if (k === 'machine') return !!(a.machine_model || (a.machine_type && a.controller));
+    if (k === 'measure') return (a.instruments || []).length > 0;
     if (k === 'work') return !!(((s().goals || []).length) && (a.materials || []).length);
-    if (k === 'accuracy') return !!(a.tolerance_mm && (a.probing || []).length);
+    if (k === 'accuracy') return !!a.tolerance_mm || tolUnsure;
     if (k === 'problem') return !!(a.problem || '').trim();
     if (k === 'sharing') { const sh = t.data && t.data.sharing; return !!(sh && sh.consent_at); }
     return true;
@@ -138,7 +185,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     const title = { haas: 'Connect your Haas', lcnc: 'Connect your LinuxCNC machine', usb: 'Connect your machine', file: 'Add your machine' }[first];
     const lead = first === 'haas' ? 'OtterCNC reads the control over the network: model, travels, tools and offsets. It never moves the machine.'
       : first === 'usb' ? 'Plug the controller in over USB and turn it on. The port opens only when you press Connect in the app.'
-        : first === 'lcnc' ? 'Run studio-bridge on the LinuxCNC computer: it prints a pairing code.' : 'Start from typical values for your kind of machine and measure them later.';
+        : first === 'lcnc' ? 'Run studio-bridge on the LinuxCNC computer: it prints a pairing code.' : 'Start from your machine\'s published specs and measure the rest later.';
     const other = h('details', { class: 'setup-more' }, h('summary', {}, 'Other ways to add a machine'), ...rest.flatMap(k => parts[k](true)));
     if (otherOpen) other.open = true;
     other.addEventListener('toggle', () => { otherOpen = other.open; });
@@ -204,8 +251,14 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   }
   function fileSection() {
     const kind = { router: 'router', mill: 'mill', lathe: 'lathe' }[i().machine_type] || 'router';
-    return [h('h3', { class: 'setup-sub' }, 'Without a connection'), h('div', { class: 'setup-row' },
-      button(`Add a ${kind} with typical values`, { icon: 'plus', onClick: () => add({ from: 'library', key: `template-${kind}` }, `a ${kind}`) }),
+    const list = (presets || []).filter(p => p.source !== 'template');
+    const picked = list.find(p => p.name === i().machine_model);
+    let key = picked ? picked.key : '';
+    const sel = h('select', { class: 'setup-in', 'aria-label': 'Machine preset' }, h('option', { value: '' }, `Generic ${kind}`),
+      list.map(p => h('option', { value: p.key, selected: p.key === key ? '' : null }, p.name)));
+    sel.addEventListener('change', () => { key = sel.value; });
+    return [h('h3', { class: 'setup-sub' }, 'Without a connection'), h('div', { class: 'setup-row' }, sel,
+      button('Add', { icon: 'plus', onClick: () => { const p = list.find(x => x.key === key); add({ from: 'library', key: p ? p.key : `template-${kind}` }, p ? p.name : `a ${kind}`); } }),
       button('Import a profile file…', { icon: 'import', onClick: importFile }))];
   }
   function importFile() {
@@ -251,6 +304,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   async function go(k) {
     cur = k;
     if (!t.data) await t.load();
+    if (!presets) { const r = await app.get('/api/studio/library'); presets = r.ok ? (r.data.profiles || []) : []; }
     app.track('first_run_step', k);
     if (k === 'connect') {
       if (!desk) { const r = await app.get('/api/desktop'); desk = r.ok ? r.data : { desktop: false }; }

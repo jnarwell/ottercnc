@@ -31,14 +31,20 @@ NOTICE_URL = "https://www.ottercnc.org/data.html"
 ROLES = ("hobbyist", "machinist", "engineer", "student")
 EXPERIENCE = ("new", "1-5", "5-15", "15+")            # years of CNC
 MACHINE_TYPES = ("router", "mill", "lathe", "other")
-CONTROLLERS = ("grbl", "grblhal", "fluidnc", "linuxcnc", "haas", "fanuc", "siemens", "mach", "centroid", "other")
+CONTROLLERS = ("grbl", "grblhal", "fluidnc", "linuxcnc", "haas", "fanuc", "siemens", "mach", "centroid", "other", "unknown")
 PROBING = ("probe", "tool_setter", "none")
 MATERIALS = ("wood", "plastic", "aluminium", "brass", "steel", "stainless", "titanium", "composite")
 TOLERANCES_MM = (0.1, 0.05, 0.02, 0.01, 0.005)
 MAX_PROBLEM = 600
 MAX_OTHER = 60
-INTAKE_FIELDS = ("role", "experience", "machine_type", "controller", "controller_other", "probing",
-                 "materials", "tolerance_mm", "problem")
+# what the person measures and probes with (the setup wizard's checklist); Learn's own catalog ids
+# among them also go to settings "equipment"
+INSTRUMENTS = ("calipers", "micrometer", "dial_indicator", "test_indicator", "height_gauge", "pin_gauges",
+               "gauge_blocks", "block_123", "bore_gauge", "steel_rule_300", "surface_plate", "square",
+               "spindle_probe", "touch_plate", "tool_sensor", "edge_finder",
+               "camera", "usb_microscope", "microphone", "force_gauge")
+INTAKE_FIELDS = ("role", "experience", "machine_type", "machine_model", "controller", "controller_other", "probing",
+                 "instruments", "materials", "tolerance_mm", "problem")
 
 _LOCK = threading.Lock()
 
@@ -126,6 +132,10 @@ def validate_intake(patch) -> dict:
             out[k] = _text(v, k, MAX_OTHER)
         elif k == "probing":
             out[k] = _many(v, k, PROBING)
+        elif k == "instruments":
+            out[k] = _many(v, k, INSTRUMENTS)
+        elif k == "machine_model":
+            out[k] = _text(v, k, MAX_OTHER)
         elif k == "materials":
             out[k] = _many(v, k, MATERIALS)
         elif k == "tolerance_mm":

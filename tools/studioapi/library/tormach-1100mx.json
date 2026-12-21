@@ -1,0 +1,377 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-21",
+ "profile": {
+  "schema_version": 1,
+  "id": "tormach-1100mx",
+  "name": "Tormach 1100MX",
+  "kind": "mill",
+  "controller": "PathPilot (Tormach)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 7620.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate X- and Y-Axis 300 IPM (7.62 m/min); 300 in/min x 25.4 = 7620 mm/min; the page lists no separate rapid rate",
+    "date": "2026-12-21"
+   },
+   "max_rate_y_mm_min": {
+    "value": 7620.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate X- and Y-Axis 300 IPM (7.62 m/min); 300 in/min x 25.4 = 7620 mm/min; the page lists no separate rapid rate",
+    "date": "2026-12-21"
+   },
+   "max_rate_z_mm_min": {
+    "value": 5842.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate Z-Axis 230 IPM (5.84 m/min); 230 in/min x 25.4 = 5842 mm/min; the page lists no separate rapid rate",
+    "date": "2026-12-21"
+   },
+   "accel_x_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_y_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_z_mm_s2": {
+    "value": 150.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_x": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_y": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_z": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "travel_x_mm": {
+    "value": 457.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel X-Axis 18 in. (457 mm)",
+    "date": "2026-12-21"
+   },
+   "travel_y_mm": {
+    "value": 279.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel Y-Axis 11 in. (279 mm)",
+    "date": "2026-12-21"
+   },
+   "travel_z_mm": {
+    "value": 413.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel Z-Axis 16.25 in. (413 mm)",
+    "date": "2026-12-21"
+   },
+   "spindle_dial_rpm": {
+    "value": {},
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 3,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.002
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": 1490.0,
+    "unit": "W",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Spindle Power 2 hp / 1.49 kW; the page's kW figure (2 hp x 745.7 = 1491 W)",
+    "date": "2026-12-21"
+   },
+   "spindle_max_rpm": {
+    "value": 10000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://tormach.com/support/mill/1100mx-technical-specifications Spindle Maximum Speed 10,000 RPM",
+    "date": "2026-12-21"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Tormach publishes no acceleration or resolution figures on the spec page.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://www.tormach.com/1100mx/",
+   "says": "'PathPilot is the exclusive CNC controller of Tormach and is included on all machines for free.'"
+  }
+ ]
+}

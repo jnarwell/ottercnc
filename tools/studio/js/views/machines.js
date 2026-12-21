@@ -86,7 +86,7 @@ export function machinesView(app) {
     { id: 'studio.machines.add', ws: W, label: 'Add a machine…', short: 'Add', icon: 'plus', run: () => app.openFirstRun({ step: 'machines' }) },
     { id: 'studio.machines.import', ws: W, label: 'Import a machine profile file…', short: 'Import', icon: 'import', run: () => importFile() },
     { id: 'studio.machines.export', ws: W, label: 'Export this machine\'s profile file', short: 'Export', icon: 'export', enabled: () => (st.machine ? '' : 'Select a machine'), run: () => exportFile() },
-    { id: 'studio.machines.library', ws: W, label: 'Starting templates', short: 'Templates', icon: 'template', run: () => { st.view = 'library'; loadLibrary(); paint(); } },
+    { id: 'studio.machines.library', ws: W, label: 'Machine presets', short: 'Presets', icon: 'template', run: () => { st.view = 'library'; loadLibrary(); paint(); } },
     { id: 'studio.machines.tools', ws: W, label: 'Tool library', short: 'Tools', icon: 'tool', run: () => showTools() },
     { id: 'studio.machines.importurl', ws: W, label: 'Import a machine profile from a URL…', short: 'From URL', icon: 'import', run: () => importFromUrl(app, added => { st.machine = added; st.view = 'programme'; load(); }) },
     { id: 'studio.machines.bundle', ws: W, label: 'Export every machine and the tool library (bundle)', short: 'Bundle', icon: 'export', enabled: () => ((app.settings().machines || []).length ? '' : 'Add a machine first'), run: () => exportBundle(app) },
@@ -158,7 +158,7 @@ export function machinesView(app) {
       h('div', { class: 'mactions' },
         button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => app.openFirstRun({ step: 'machines' }) }),
         button('Tool library', { icon: 'tool', kind: st.view === 'tools' ? 'primary' : '', onClick: () => C.run('studio.machines.tools') }),
-        button('Starting templates', { icon: 'template', onClick: () => C.run('studio.machines.library') }),
+        button('Machine presets', { icon: 'template', onClick: () => C.run('studio.machines.library') }),
         button('Import profile file', { icon: 'import', onClick: importFile }),
         button('Import from a URL', { icon: 'import', onClick: () => C.run('studio.machines.importurl') }),
         mine.length ? button('Export bundle', { icon: 'export', onClick: () => C.run('studio.machines.bundle') }) : null)));
@@ -176,7 +176,7 @@ export function machinesView(app) {
       const pg = st.page;
       const hist = pg ? pg.history : [];
       host.replaceChildren(section('l-hist0', 'History', hist.length ? h('div', { class: 'histlist' }, hist.filter(r => !r.key || JSON.stringify(r.before && r.before.value) !== JSON.stringify(r.after && r.after.value)).slice(0, 20).map(r => h('div', { class: 'hrow' },
-        h('small', { class: 'muted' }, String(r.ts || r.date || '').slice(0, 10)), h('span', {}, r.key ? `${prettyKey(r.key)}: ${fmtVal(r.before && r.before.value)} → ${fmtVal(r.after && r.after.value)}` : (r.evidence && r.evidence.event) === 'created' ? 'Profile created' : (r.evidence && r.evidence.event) || 'Changed'))))
+        h('small', { class: 'muted' }, String(r.ts || r.date || '').slice(0, 10)), h('span', {}, r.key ? `${prettyKey(r.key)}: ${fmtVal(r.before && r.before.value)} → ${fmtVal(r.after && r.after.value)}` : (r.evidence && r.evidence.event) === 'created' ? 'Profile created' : (r.evidence && r.evidence.event) === 'example' ? 'Started from the stock profile' : (r.evidence && r.evidence.event) || 'Changed'))))
         : h('div', { class: 'empty' }, 'Nothing changed yet. A test you accept appears here.')));
       return;
     }
@@ -338,13 +338,12 @@ export function machinesView(app) {
   }
   function communityLibrary() {
     const lib = st.library;
-    return h('div', {}, h('div', { class: 'row between' }, h('h2', {}, 'Starting templates'), st.machine ? button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }) : null),
-      h('p', { class: 'lead' }, 'Typical values, nothing measured.'),
+    return h('div', {}, h('div', { class: 'row between' }, h('h2', {}, 'Machine presets'), st.machine ? button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }) : null),
       !lib ? h('p', {}, 'Loading…') : h('div', { class: 'tiles' }, lib.map(p => {
         const t = h('button', { class: 'tile', type: 'button', 'data-lib': p.key },
           h('div', { class: 'tt' }, icon('machine', 16), p.name),
           h('div', { class: 'td' }, `${p.kind}${p.controller ? ` · ${p.controller}` : ''} · ${p.measured} of ${p.params} values measured`),
-          h('div', { class: 'row' }, h('span', { class: `badge ${p.source === 'shared file' ? 'ok' : ''}` }, p.source === 'template' ? 'template' : 'shared file'), h('span', { class: 'badge' }, 'Add')));
+          h('div', { class: 'row' }, h('span', { class: `badge ${p.source === 'shared file' ? 'ok' : ''}` }, p.source === 'template' ? 'generic' : 'published specs'), h('span', { class: 'badge' }, 'Add')));
         t.addEventListener('click', () => addFromLibrary(p.key));
         return t;
       })),

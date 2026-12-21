@@ -37,20 +37,27 @@ table.caps tr.on td { background: var(--accent-bg); }
 .jobtitle { font-size: 15px; font-weight: 600; width: 220px; }
 .jobhead .seg { height: 26px; }
 .jobstep { padding: 14px 18px 24px; flex: 1; }
-.steps { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.steps { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 100%; padding: 10px 12px; }
 .stepboxes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.stepbox { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); text-align: left; cursor: default; min-width: 0; }
+.stepbox { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2);
+  text-align: left; cursor: default; min-width: 0; font: inherit; color: inherit; transition: border-color var(--t), background var(--t); }
 .stepbox:hover { border-color: var(--text-3); }
-.stepbox .sn { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--bg-3); font-weight: 700; color: var(--text-2); }
-.stepbox .sl { display: flex; flex-direction: column; min-width: 0; }
-.stepbox .sl small { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stepbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.stepbox .sn { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--bg-3); font-size: 11px; font-weight: 700; color: var(--text-2); }
+.stepbox .sl { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.25; }
+.stepbox .sl b { font-weight: 600; }
+.stepbox .sl small { font-size: var(--fs-label); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stepbox.done .sn { background: var(--ok); color: #fff; }
+.stepbox .sn svg.ic { width: 14px; height: 14px; stroke-width: 2; }
 .stepbox.needs .sn { background: var(--accent); color: #fff; }
 .stepbox.needs .sl small { color: var(--accent); font-weight: 600; }
 .stepbox.stale .sn { background: var(--warn); color: #fff; }
 .stepbox.stale .sl small { color: #9a6700; }
-.stepbox.todo { opacity: .6; }
+/* a later step is quieter, but the box itself never fades: selected, it reads as selected */
+.stepbox.todo .sl b { color: var(--text-2); }
+.stepbox.todo .sl small { color: var(--text-3); }
 .stepbox.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-bg); }
+.stepbox.sel .sl b { color: var(--text); }
 .stephist { display: flex; gap: 10px; align-items: center; font-size: var(--fs-label); color: var(--text-2); overflow: hidden; white-space: nowrap; }
 .stephist .he { padding: 1px 6px; border-radius: 3px; background: var(--bg-2); }
 
@@ -154,9 +161,11 @@ table.caps td { vertical-align: top; }
 table.caps td.n, table.caps td.conf { white-space: nowrap; }
 .fld { display: inline-flex; flex-direction: column; gap: 2px; }
 .fld .fl { font-size: var(--fs-label); color: var(--text-2); }
+.fld > .tin { flex: none; } /* flex: 1 in this column squashed text fields to 16 px */
 #toolbar { overflow: hidden; }
 .jobtitle { flex: 1 1 160px; min-width: 140px; max-width: 280px; }
 .setupview h3, .cutview h3, .checkview h3 { margin: 0; }
+.checkview > .btn { align-self: flex-start; }
 .jobsum .pg { grid-template-columns: 86px minmax(0, 1fr); }
 .jobsum .pg > .v { font-size: 12px; }
 .jnext { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
@@ -237,3 +246,16 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .setup-actions .btn { height: 38px; padding: 0 18px; font-size: 14px; border-radius: 8px; }
 .setup-skip { border: 0; background: none; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; padding: 8px; }
 .setup-skip:hover { color: var(--text); }
+
+/* AI assistant dialog (assistant.js) */
+.assistant .lead { color: var(--text-2); margin: 0 0 14px; line-height: 1.5; }
+.asst-main { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); margin: 10px 0 14px; }
+.asst-more summary { cursor: pointer; color: var(--text-2); }
+.asst-more[open] > * + * { margin-top: 10px; }
+.gconnect { display: flex; align-items: center; gap: 10px; margin: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); }
+.setup-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; }
+.setup-gl { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); margin-bottom: 8px; }
+.setup-check { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 15px; cursor: pointer; }
+.setup-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.setup-more .setup-sub { margin-top: 22px; }
+.setup-more[open] > summary { margin-bottom: 4px; }

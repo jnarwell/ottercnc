@@ -261,16 +261,17 @@ test('setup progress and Check rows: only fit and tolerance features are measure
   assert.equal(checkRows(fs, null, new Map())[0].ok, null, 'not measured yet');
 });
 
-test('assistant snippets: token only when pairing is on, Windows quoting', () => {
-  const on = snippets({ toolsDir: '/r/tools', url: 'http://localhost:8765', token: 'abc', platform: 'mac' });
-  assert.deepEqual(on.map(s => s[0]), ['Claude Code', 'Claude Desktop', 'Cursor', 'VS Code', 'Any MCP client']);
-  assert.match(on[0][2], /^claude mcp add studio -e STUDIO_URL='http:\/\/localhost:8765' -e STUDIO_TOKEN='abc' -- uv run --directory \/r\/tools python -m agentapi\.mcp_server$/);
-  assert.equal(JSON.parse(on[1][2]).studio.env.STUDIO_TOKEN, 'abc');
-  assert.equal(JSON.parse(on[3][2]).studio.type, 'stdio');
-  const off = snippets({ toolsDir: 'C:\\r\\tools', url: 'http://localhost:8765', token: null, platform: 'win' });
+test('assistant snippets: the app\'s own launch command, token only when pairing is on, Windows quoting', () => {
+  const app = { command: '/Applications/OtterCNC.app/Contents/MacOS/OtterCNC', args: ['--mcp'], env: { STUDIO_TOKEN: 'abc' } };
+  const on = snippets({ launch: app, platform: 'mac' });
+  assert.deepEqual(on.map(s => s[0]), ['Claude Code', 'Cursor', 'VS Code', 'Other']);
+  assert.equal(on[0][2], "claude mcp add --scope user ottercnc -e STUDIO_TOKEN='abc' -- /Applications/OtterCNC.app/Contents/MacOS/OtterCNC --mcp");
+  assert.equal(JSON.parse(on[1][2]).ottercnc.env.STUDIO_TOKEN, 'abc');
+  assert.equal(JSON.parse(on[2][2]).ottercnc.type, 'stdio');
+  const off = snippets({ launch: { command: 'C:\\Program Files\\OtterCNC\\OtterCNC.exe', args: ['--mcp'], env: {} }, platform: 'win' });
   assert.ok(!off.some(s => s[2].includes('STUDIO_TOKEN')));
-  assert.match(off[0][2], /-e STUDIO_URL="http/);
-  assert.match(off[4][2], /^set STUDIO_URL=/);
+  assert.match(off[0][2], /-- "C:\\Program Files\\OtterCNC\\OtterCNC.exe" --mcp$/);
+  assert.equal(JSON.parse(off[1][2]).ottercnc.env, undefined);
 });
 
 test('imports: what matters maps to tolerance; drawings and meshes become drafts', () => {

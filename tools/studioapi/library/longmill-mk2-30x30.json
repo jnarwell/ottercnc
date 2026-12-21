@@ -1,0 +1,384 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-21",
+ "profile": {
+  "schema_version": 1,
+  "id": "longmill-mk2-30x30",
+  "name": "Sienci LongMill MK2 30x30 (Grbl controller)",
+  "kind": "router",
+  "controller": "Grbl (Sienci LongMill MK2 defaults)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 4000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $110=4000.000",
+    "date": "2026-12-21"
+   },
+   "max_rate_y_mm_min": {
+    "value": 4000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $111=4000.000",
+    "date": "2026-12-21"
+   },
+   "max_rate_z_mm_min": {
+    "value": 3000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $112=3000.000",
+    "date": "2026-12-21"
+   },
+   "accel_x_mm_s2": {
+    "value": 750.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $120=750.000",
+    "date": "2026-12-21"
+   },
+   "accel_y_mm_s2": {
+    "value": 750.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $121=750.000",
+    "date": "2026-12-21"
+   },
+   "accel_z_mm_s2": {
+    "value": 500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $122=500.000",
+    "date": "2026-12-21"
+   },
+   "steps_per_mm_x": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $100=200.000 (Sienci's gSender MK2 Grbl defaults)",
+    "date": "2026-12-21"
+   },
+   "steps_per_mm_y": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $101=200.000 (Sienci's gSender MK2 Grbl defaults)",
+    "date": "2026-12-21"
+   },
+   "steps_per_mm_z": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL $102=200.000 (Sienci's gSender MK2 Grbl defaults)",
+    "date": "2026-12-21"
+   },
+   "travel_x_mm": {
+    "value": 810.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 $130=810.000 (controller max travel)",
+    "date": "2026-12-21"
+   },
+   "travel_y_mm": {
+    "value": 855.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 $131=855.000 (controller max travel)",
+    "date": "2026-12-21"
+   },
+   "travel_z_mm": {
+    "value": 120.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 $132=120.000 (controller max travel)",
+    "date": "2026-12-21"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": null,
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Values are the Grbl settings Sienci ships in gSender (its own sender) for the MK2 30x30. Sienci's spec page (resources.sienci.com/view/lmk2-mk2-specs/) refused automated reads, so it was not used. A LongMill on the SLB/grblHAL controller has 800 steps/mm: do not use this preset for one.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js",
+   "says": "the MK2 30x30 settings in gSender's grbl/ folder; the grblHAL (SLB) defaults differ ($100-$102=800, $112=4000, $122=750) and are not used here"
+  }
+ ]
+}

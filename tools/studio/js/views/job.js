@@ -211,7 +211,7 @@ export function jobView(app) {
       ...row('Plan', j.plan ? `${j.plan.alt}, about ${fmtSecs(j.plan.time_s)}` : 'not made'),
       ...row('Program', prog ? (js.loaded && js.id === prog ? 'loaded in Control' : 'written') : 'not written'),
       ...row('Cut', j.cut && j.cut.real_done ? 'real cut done' : j.cut && j.cut.air_done ? 'air cut done' : 'not cut'))),
-      next ? h('div', { class: 'jnext' }, h('span', { class: 'note' }, 'Next:'), button(`${next[1]}`, { icon: 'nextop', kind: 'ghost', onClick: () => select(next[0]) })) : h('div', { class: 'note ok jnext' }, 'Every step is done.'));
+      next ? h('div', { class: 'jnext' }, h('span', { class: 'note' }, 'Next:'), button(`${next[1]}`, { icon: 'chevron', kind: 'ghost', onClick: () => select(next[0]) })) : h('div', { class: 'note ok jnext' }, 'Every step is done.'));
   }
 
   // ---------------------------------------------------------------- bottom: step boxes

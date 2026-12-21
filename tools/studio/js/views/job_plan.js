@@ -2,7 +2,7 @@
 // cancel) run three ways (fastest / balanced / safest) so the person picks between real
 // trade-offs, then the chosen plan in a machinist's words. Problems become question cards; the
 // test that would tighten the plan most becomes a Learn card; the numbers and the toolpath stay
-// under "Open the hood", closed until asked for.
+// under "Plan details", closed until asked for.
 import { h, icon, fmt } from '../core/dom.js';
 import { button } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
@@ -156,7 +156,7 @@ export function planStep(app, job) {
   }
   function machineName(doc) { const m = (app.settings().machines || []).find(x => x.id === doc.machine); return m ? m.name : 'this machine'; }
   function hoodEl(res, doc) {
-    const d = h('details', { class: 'hood' }, h('summary', {}, icon('explain', 14), 'Open the hood'));
+    const d = h('details', { class: 'hood' }, h('summary', {}, icon('explain', 14), 'Plan details'));
     if (hood) d.open = true;
     d.addEventListener('toggle', () => { if (hood !== d.open) { hood = d.open; job.paint(); } });
     if (!d.open) return d;

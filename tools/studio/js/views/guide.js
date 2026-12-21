@@ -90,7 +90,8 @@ export function createGuide(app, curName, summary = () => null) {
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     }
     // the job at a glance under the cards (B9: the panel is never one grey line)
-    if (!on()) parts.push(summary());
+    if (!on()) parts.push(h('div', { class: 'gconnect' }, icon('agent', 16), h('div', { class: 'grow' }, h('b', {}, 'Plan this job with Claude'), h('div', { class: 'note' }, 'Connect your own Claude to help with feeds, setups and parts.')),
+      button('Connect', { onClick: () => app.openAssistant() })), summary());
     host.replaceChildren(...parts.filter(Boolean));
     if (had && box.isConnected) { box.focus({ preventScroll: true }); box.setSelectionRange(had[0], had[1]); }
   }

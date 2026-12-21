@@ -7,6 +7,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/assistant                          switch, pairing token, connected assistants, how to connect
   POST /api/assistant/token                    a new pairing token (the old one stops working)
   GET  /api/desktop                            inside the app? and which machine it runs (simulator or usb)
+  POST /api/assistant/install                  add OtterCNC to Claude Desktop's MCP servers (person only)
   POST /api/desktop/machine {machine}          ask the app to restart on the other machine (person only)
   GET  /api/discover                           serial controllers (read-only probe), this server's machine
   POST /api/discover/bridge {host, port}       a LinuxCNC studio-bridge at that address?
@@ -238,6 +239,14 @@ class Router:
             if agent:
                 return self._human(h, "the intake and data sharing belong to the person at this computer")
             return self._tester_post(h, path, b)
+        elif path == "/api/assistant/install":
+            if agent:
+                return self._human(h, "a person connects an assistant")
+            S.update(app, {"assistant": {"enabled": True}})
+            a = S.load(app)["assistant"]
+            port = h.server.server_address[1] if getattr(h, "server", None) else None
+            launch = mcp_launch(f"http://localhost:{port}" if port else None, a.get("token") if a["require_token"] else None)
+            h._json(200, install_claude_desktop(launch))
         elif path == "/api/desktop/machine":
             if agent:
                 return self._human(h, "a person chooses which machine the app drives")
@@ -552,6 +561,43 @@ def mcp_launch(url: str | None, token: str | None) -> dict:
     tools = str(Path(__file__).resolve().parents[1])
     return {"command": "uv", "args": ["run", "--directory", tools, "python", "-m", "agentapi.mcp_server"],
             "env": {**({"STUDIO_URL": url} if url else {}), **env}}
+
+
+def claude_desktop_config(platform: str | None = None, home: Path | None = None) -> Path:
+    """Where Claude Desktop keeps its settings (Settings > Developer > Edit Config opens this file)."""
+    import os
+    import sys
+    plat, home = platform or sys.platform, home or Path.home()
+    if plat == "darwin":
+        return home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    if plat.startswith("win"):
+        return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "Claude" / "claude_desktop_config.json"
+    return home / ".config" / "Claude" / "claude_desktop_config.json"
+
+
+def install_claude_desktop(launch: dict, path: Path | None = None) -> dict:
+    """Add OtterCNC to Claude Desktop's MCP servers ("ottercnc"), keeping everything else in the
+    file. The old file is kept next to it as .bak. Claude Desktop reads it when it starts."""
+    import json
+    import shutil
+    path = path or claude_desktop_config()
+    cfg: dict = {}
+    if path.exists():
+        try:
+            cfg = json.loads(path.read_text() or "{}")
+        except ValueError:
+            raise ValueError(f"{path} is not valid JSON: fix or remove it, then try again") from None
+        if not isinstance(cfg, dict):
+            raise ValueError(f"{path} is not a settings object")
+        shutil.copy2(path, path.with_suffix(".json.bak"))
+    servers = cfg.get("mcpServers") if isinstance(cfg.get("mcpServers"), dict) else {}
+    servers["ottercnc"] = {k: v for k, v in launch.items() if v or k != "env"}
+    cfg["mcpServers"] = servers
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    tmp.replace(path)
+    return {"client": "claude-desktop", "path": str(path), "server": "ottercnc"}
 
 
 def _has_build123d() -> bool:

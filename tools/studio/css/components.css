@@ -50,11 +50,17 @@ svg.ic .fill { fill: currentColor; stroke: none; }
 .stepper.bad { border-color: var(--err); box-shadow: 0 0 0 1px var(--err); }
 .stepper input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 2px 0 6px; text-align: right;
   font-family: var(--mono); font-variant-numeric: tabular-nums; user-select: text; }
-.stepper .unit { padding: 0 4px 0 2px; color: var(--text-2); font-size: var(--fs-label); }
-.stepper .arrows { display: flex; flex-direction: column; width: 14px; height: 100%; border-left: 1px solid var(--line-2); visibility: hidden; }
-.stepper:hover .arrows, .stepper:focus-within .arrows { visibility: visible; }
-.stepper .arrows button { flex: 1; border: 0; background: none; padding: 0; color: var(--text-2); font-size: 7px; line-height: 1; cursor: default; }
+.stepper .unit { padding: 0 6px 0 3px; color: var(--text-2); font-size: var(--fs-label); }
+/* the arrows are always there (nothing appears or shifts on hover), quiet until pointed at */
+.stepper .arrows { display: flex; flex-direction: column; flex: none; width: 16px; height: 100%; border-left: 1px solid var(--line-2); overflow: hidden;
+  border-radius: 0 var(--r) var(--r) 0; }
+.stepper .arrows button { flex: 1 1 0; min-height: 0; display: grid; place-items: center; border: 0; background: none; padding: 0; color: var(--text-3); cursor: default; }
+.stepper .arrows button + button { border-top: 1px solid var(--line-2); }
+.stepper .arrows button svg.ic { width: 10px; height: 10px; stroke-width: 2.2; } /* svg.ic is 20 px: it spilled out of the box */
+.stepper:hover .arrows button, .stepper:focus-within .arrows button { color: var(--text-2); }
 .stepper .arrows button:hover { background: var(--bg-3); color: var(--text); }
+.stepper .arrows button:active { background: var(--line); }
+.stepper.disabled .arrows button { pointer-events: none; }
 .stepper.disabled { opacity: .45; }
 .stepper .msg { position: absolute; top: 100%; right: 0; margin-top: 2px; font-size: 10px; color: var(--err); white-space: nowrap; z-index: 2; }
 .scrub { cursor: ew-resize; }

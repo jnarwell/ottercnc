@@ -20,7 +20,7 @@ export function partStep(app, job) {
     try {
       let draft = null, notes = [];
       if (ext === 'step' || ext === 'stp') {
-        if (!(app.getState().caps || {}).step_import) throw new Error('STEP import needs the optional STEP support on this server (in tools/: uv sync --extra step, then restart Studio)');
+        if (!(app.getState().caps || {}).step_import) throw new Error('This copy of OtterCNC cannot open STEP files. Export the part as DXF or STL instead.');
         const b64 = await toB64(f);
         const r = await app.post('/api/studio/import/step', { name: f.name, data_b64: b64 });
         if (!r.ok) throw new Error(r.error);
@@ -47,9 +47,10 @@ export function partStep(app, job) {
   }
 
   function empty() {
-    const drop = h('div', { class: 'dropzone', tabindex: '0' }, icon('import', 28), h('b', {}, 'Drop a STEP, DXF, SVG or STL file here'),
+    const step = !!(app.getState().caps || {}).step_import;
+    const drop = h('div', { class: 'dropzone', tabindex: '0' }, icon('import', 28), h('b', {}, step ? 'Drop a STEP, DXF, SVG or STL file here' : 'Drop a DXF, SVG or STL file here'),
       h('div', { class: 'row' }, button('Choose a file…', { icon: 'import', kind: 'primary', onClick: pick })),
-      (app.getState().caps || {}).step_import ? null : h('small', { class: 'muted' }, 'STEP needs the optional STEP support on this server (tools/: uv sync --extra step).'));
+      step ? null : h('small', { class: 'muted' }, 'STEP files cannot be opened in this copy.'));
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
@@ -95,7 +96,7 @@ export function partStep(app, job) {
   }
   function list(doc) {
     const fs = doc.setups[0].features;
-    return h('div', { class: 'featlist' }, h('div', { class: 'panehead row between' }, h('span', {}, `${fs.length} features`),
+    return h('div', { class: 'featlist' }, h('div', { class: 'panehead row between' }, h('span', {}, `${fs.length} feature${fs.length === 1 ? '' : 's'}`),
       button('Add', { icon: 'plus', onClick: e => addMenu(job, e.currentTarget, select) })),
     fs.map(f => {
       const r = h('button', { class: `frow${f.id === sel ? ' on' : ''}`, type: 'button', 'data-feature': f.id },

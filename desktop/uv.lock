@@ -1363,6 +1363,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "build123d" },
+    { name = "certifi" },
     { name = "fonttools" },
     { name = "mcp" },
     { name = "numpy" },
@@ -1388,6 +1389,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = ">=0.15" },
+    { name = "certifi", specifier = ">=2024.2.2" },
     { name = "fonttools", specifier = ">=4.69.1" },
     { name = "mcp", specifier = ">=2.4.0" },
     { name = "numpy", specifier = ">=2.5.5" },

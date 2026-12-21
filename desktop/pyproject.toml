@@ -16,6 +16,8 @@ dependencies = [
     # STEP import (tools/studioapi/stepimport.py, OpenCascade via build123d): an extra in tools/,
     # always shipped in the app so end users never run uv (audit 2 A7)
     "build123d>=0.15",
+    # CA certificates for HTTPS from the frozen app (studio_desktop.main.trust_store)
+    "certifi>=2024.2.2",
     # the desktop shells: macOS PyObjC directly; Windows and Linux through pywebview
     "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'",
     "pyobjc-framework-WebKit>=11; sys_platform == 'darwin'",

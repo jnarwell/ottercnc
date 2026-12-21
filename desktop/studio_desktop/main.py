@@ -100,8 +100,21 @@ def shell_module(platform: str = sys.platform, env: dict | None = None) -> str:
     return "shell_web"
 
 
+def trust_store() -> None:
+    """A frozen app's Python has no system CA path, so HTTPS (update feed, downloads, data sharing,
+    community profiles) fails certificate checks. Point it at certifi's bundle, shipped in the app."""
+    if os.environ.get("SSL_CERT_FILE"):
+        return
+    try:
+        import certifi
+    except ImportError:
+        return
+    os.environ["SSL_CERT_FILE"] = certifi.where()
+
+
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv if argv is None else argv)
+    trust_store()
     if len(argv) > 2 and argv[1] == "-c":
         return _python_c(argv)
     if len(argv) > 1 and argv[1].endswith("portd.py"):

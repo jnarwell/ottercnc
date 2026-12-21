@@ -354,6 +354,9 @@ class Controller:
             assert h.get("ok") is True, f"/api/health said {h}"
             html = urllib.request.urlopen(emb.url, timeout=10).read()
             assert b"<title>Studio</title>" in html, "/studio/ is not the Studio page"
+            import ssl  # HTTPS (update feed, data sharing) needs CA certificates the frozen app carries
+            cas = ssl.create_default_context().cert_store_stats().get("x509_ca", 0)
+            assert cas > 0, "no CA certificates: HTTPS to ottercnc.org would fail (SSL_CERT_FILE)"
             ready = threading.Event()
             state: dict = {}
 

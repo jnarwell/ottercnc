@@ -295,3 +295,12 @@ def test_staged_tools_carry_no_owner_data(tmp_path):
     assert not any(n.startswith(("studio/mock/", "release/")) for n in names)
     assert {n for n in names if n.startswith("fixtures/")} == {  # the public source has none of them
         f[len("tools/"):] for f in stage_tools.RUNTIME_FIXTURES if (stage_tools.REPO / f).is_file()}
+
+
+def test_trust_store_points_https_at_certifi(monkeypatch):
+    import certifi
+    from studio_desktop import main as M
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    M.trust_store()
+    import os
+    assert os.environ["SSL_CERT_FILE"] == certifi.where() and os.path.isfile(certifi.where())

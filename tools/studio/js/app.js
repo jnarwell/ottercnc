@@ -243,7 +243,7 @@ export async function start({ mock }) {
     { id: 'studio.view.units', label: 'Switch units mm / in', icon: 'ruler', run: () => app.toggleUnits() },
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
-    { id: 'studio.view.settings', label: 'Settings…', icon: 'setup', tip: 'Data sharing and what was sent', run: () => openSettings(app) },
+    { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', tip: 'Data sharing and what was sent', run: () => openSettings(app) },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 

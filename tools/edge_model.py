@@ -7,7 +7,7 @@ Measured inputs (shapeoko-characterization):
   router speeds by dial 1-6: 10,913 13,690 18,263 24,265 28,563 31,625 rpm (2026-12-19 S1)
 Assumed (stated in EDGE.md, with sensitivity): modal damping zeta of the 1,218 Hz mode,
 its modal stiffness k_m (unknown without an instrumented hammer: results scale linearly in it),
-cutting coefficients (Altintas; Sandvik material groups), radial/tangential ratio Kr.
+cutting coefficients (intent/spec.py MATERIALS, cited there), radial/tangential ratio Kr.
 
 Run: uv run --with numpy python edge_model.py   (prints the tables used in EDGE.md)
 """
@@ -17,13 +17,15 @@ import math
 
 import numpy as np
 
+from intent.spec import MATERIALS as _MATERIALS
+
 DIAL_RPM = {1: 10913, 2: 13690, 3: 18263, 4: 24265, 5: 28563, 6: 31625}
 FN_HZ = 1218.0
 K_STATIC = {"X": 52.0, "Y": 77.0}  # N/mm, includes the gauge -> machine is at least this stiff
 
-# Tangential specific cutting force at the chip sizes we run (h ~ 0.005-0.03 mm), N/mm^2.
-# Absolute values carry the size effect; the RATIO to 6061 is what EDGE.md leans on.
-KT = {"6061": 750.0, "brass 360": 900.0, "1018 steel": 2100.0, "304 stainless": 2600.0, "Ti-6Al-4V": 2000.0}
+# Tangential specific cutting force, N/mm^2: read from the materials library (intent/spec.py
+# MATERIALS, one source of truth, each value cited there). The RATIO to 6061 is what EDGE.md leans on.
+KT = {k: _MATERIALS[k].kt for k in ("6061", "brass 360", "1018 steel", "304 stainless", "ti-6al-4v")}
 KR = 0.3  # radial / tangential
 
 

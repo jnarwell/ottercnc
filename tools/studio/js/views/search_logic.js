@@ -4,6 +4,7 @@
 // Nothing here is computed beyond what the planner reported. Pure, tested in node.
 import { fmt } from '../core/dom.js';
 import { fmtSecs } from './flow_logic.js';
+import { fmtTol } from '../ws/units.js';
 
 const REASON = { chatter: 'chatter', chip_max: 'chip too thick', min_chip: 'chip too thin (rubbing)', heat: 'tool heat', tool_wear: 'tool wear',
   tolerance: 'misses the tolerance', deflection: 'deflection', power: 'spindle power' };
@@ -21,19 +22,19 @@ export function searchSummary(res, doc) {
     strategies: strategies.size, strategyNames: [...strategies], tools, features };
 }
 
-const um = mm => `${fmt(mm * 1000, 0)} µm`;
+const um = mm => fmtTol(mm); // a prediction in the unit the tolerance was typed in
 /** the rule that picked this feature's plan, with the numbers that decided it */
 export function whyChosen(f) {
   const c = f.chosen;
   if (!c) {
     const top = Object.entries(f.rejected || {}).slice(0, 2).map(([k, n]) => `${reasonWord(k)} (${n.toLocaleString('en')})`);
     const hint = f.stickout_hint ? ` ${f.stickout_hint.text}.` : '';
-    return `None of the ${(f.tried || 0).toLocaleString('en')} combinations holds ±${fmt(f.tolerance_mm, 3)} mm${top.length ? `: most failed on ${top.join(' and ')}` : ''}.${hint}`;
+    return `None of the ${(f.tried || 0).toLocaleString('en')} combinations holds ±${fmtTol(f.tolerance_mm)}${top.length ? `: most failed on ${top.join(' and ')}` : ''}.${hint}`;
   }
   const front = f.frontier || [];
   const fastest = front[0];
   const best = front.reduce((a, p) => (!a || p.pred_error_mm < a.pred_error_mm ? p : a), null);
-  const tol = `±${fmt(f.tolerance_mm, 3)} mm`;
+  const tol = `±${fmtTol(f.tolerance_mm)}`;
   const parts = [];
   if (f.priority === 'time') parts.push(`Fastest: the least time among the plans that hold ${tol}.`);
   else if (f.priority === 'accuracy') parts.push(`Safest: the least predicted error, whatever it costs in time.`);
@@ -71,7 +72,7 @@ export function assemblyLine(f) {
   if (!a) return '';
   const held = a.stickout_mm ? `T${tk} at ${+a.stickout_mm.toFixed(1)} mm stick-out in the ${HOLDER_WORD[a.holder] || 'router collet'}` : `T${tk}`;
   const run = a.runout_um > 0
-    ? `runout ${fmt(a.runout_um, 0)} µm takes ${fmt(a.runout_um / 1000, 3)} mm of the ±${fmt(f.tolerance_mm, 3)} mm and caps the chip`
+    ? `runout ${fmtTol(a.runout_um / 1000)} of the ±${fmtTol(f.tolerance_mm)} tolerance, and it caps the chip`
     : 'no runout measured';
   const bend = a.compliance_confidence === 'measured' ? 'bend measured on this assembly'
     : a.stickout_mm ? 'bend estimated from the stick-out' : 'bend estimated';

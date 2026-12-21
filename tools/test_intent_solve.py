@@ -148,7 +148,9 @@ def test_steel_surface_speed_gate():
                       "features": [{"id": "f", "kind": "slot", "geometry": SLOT, "depth": 0.3,
                                     "intent": {"tolerance_mm": 0.3}}]})
     rep = O.sweep(s, PROFILE)
-    assert rep["features"]["f"]["chosen"] is None  # 1/4 in at dial 1 is 218 m/min: over the window
+    # 1018 vc_max 150 -> 224 m/min (MH 27 Table 11 p. 1045, cited 2026-12-21): 1/4 in at dial 1 (218) now fits,
+    # dial 2 (273 m/min) and up stay over the ceiling
+    assert rep["features"]["f"]["chosen"]["dial"] == 1
     assert any("heat" in k for k in rep["features"]["f"]["rejected"])
 
 

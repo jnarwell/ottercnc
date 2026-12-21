@@ -133,7 +133,7 @@ test('assemblyLine: runout and stick-out are said in why-this-plan', async () =>
   const t = assemblyLine({ tolerance_mm: 0.1, chosen: { tool: '201' }, assembly: { 201: { stickout_mm: 19, holder: 'router-collet', runout_um: 25,
     compliance_confidence: 'estimated', compliance_source: 'deflection_tool_mm_per_n[201] x (stick-out 19 / 20 mm)^3' } } });
   assert.match(t, /19 mm stick-out/);
-  assert.match(t, /runout 25 µm takes 0\.025 mm/);
+  assert.match(t, /runout 0\.025 mm of the ±0\.100 mm tolerance/);
   assert.match(t, /bend estimated/);
 });
 

@@ -11,6 +11,7 @@ import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
 import { trackFromPlan } from '../ws/mfg_sim.js';
 import { bindWord } from '../ws/bindings.js';
+import { fmtTol } from '../ws/units.js';
 import { forMaterial, missingTools } from '../ws/toollib.js';
 import { searchView, showRemoval } from './plan_extra.js';
 
@@ -108,7 +109,7 @@ export function planStep(app, job) {
         const worst = worstError(res);
         const none = !plannedChoices(res).length;
         const b = h('button', { class: `alt${chosen && chosen.alt === a ? ' on' : ''}${res.ok ? '' : ' bad'}`, type: 'button', 'data-alt': a },
-          h('b', {}, label), h('span', { class: 'big mono' }, none ? 'no plan' : fmtSecs(res.predicted_time_s)), worst == null ? null : h('small', {}, `worst predicted error ${fmt(worst * 1000, 0)} µm`), res.ok ? null : h('small', { class: 'bad' }, none ? 'nothing can be planned' : 'cannot hold everything'));
+          h('b', {}, label), h('span', { class: 'big mono' }, none ? 'no plan' : fmtSecs(res.predicted_time_s)), worst == null ? null : h('small', {}, `worst predicted error ${fmtTol(worst)}`), res.ok ? null : h('small', { class: 'bad' }, none ? 'nothing can be planned' : 'cannot hold everything'));
         b.addEventListener('click', () => { choose(a); job.clearCards('plan:'); questions(); job.paint(); });
         return b;
       })));
@@ -163,7 +164,7 @@ export function planStep(app, job) {
     d.append(h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Tool', 'Dial', 'Depth/pass', 'Stepover', 'Feed', 'Time', 'Error', 'Chatter risk', 'Bound by'].map(x => h('th', {}, x))),
       plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, `T${c.tool}`), h('td', { class: 'n' }, c.dial),
         h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.time_s)),
-        h('td', { class: 'n' }, `${fmt(c.pred_error_mm * 1000, 1)} µm`), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
+        h('td', { class: 'n' }, fmtTol(c.pred_error_mm)), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
       h('div', { class: 'row' }, button('Watch the toolpath', { icon: 'simulate', onClick: () => preview(res, doc) }),
         button(removal ? 'Hide stock removal' : 'Show stock removal', { icon: 'stock', kind: removal ? 'primary' : '', tip: 'The stock after this plan, as a heightfield on the twin (2.5D: flat-bottom tool shape)', onClick: () => toggleRemoval(res, doc) }),
         removal ? h('small', { class: 'muted' }, `${fmt(removal.removed_mm3 / 1000, 2)} cm³ removed`) : null));

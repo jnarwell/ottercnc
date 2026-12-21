@@ -95,24 +95,24 @@ def evaluate(check: Check, observations: dict | None = None, entered: object = N
 # ---- the standard checks ------------------------------------------------------------------------
 CONNECTED = Check("connected", "Machine connected and answering status", "auto", "connected", "==", True)
 IDLE = Check("idle", "Controller Idle (not Alarm, not running)", "auto", "state", "==", "Idle",
-             lesson="the board resets on every port open and boots in Alarm (12-13 runaway)")
+             lesson="a controller in Alarm or still running cannot start a test")
 HOMED = Check("homed", "Machine homed this session", "auto", "homed", "==", True,
-              lesson="un-homed machine coordinates name no place; the homed box and the keep-out zones "
-                     "only exist after $H (service.homed_box)")
+              lesson="positions mean nothing until the machine is homed; travel limits and keep-out zones "
+                     "apply only after homing")
 KEEP_OUT = Check(
     "keep_out", "Nothing in the machine's path (nor in a keep-out zone, when the machine has any)",
     "auto", "setup_in_keep_out", "==", False,
-    lesson="keep-out zones are the machine's own (machine settings); a machine with none has only the homed box")
-DIAL_LOCK = Check("dial_lock", f"Dial reader locked on the needle, confidence >= {DIAL_MIN_CONF}", "auto",
+    lesson="keep-out zones come from the machine's settings; with none, only the travel limits apply")
+DIAL_LOCK = Check("dial_lock", "The camera reads the dial needle clearly", "auto",
                   "dial_conf", ">=", DIAL_MIN_CONF,
-                  lesson="12-17: readings with no readable dial (125012 M2) had to be thrown away")
-GAUGE_READABLE = Check("gauge_readable", "Force-gauge display read by the camera (3 of 3 frames)", "auto",
+                  lesson="readings taken without a clear view of the dial cannot be used")
+GAUGE_READABLE = Check("gauge_readable", "The camera reads the force gauge display", "auto",
                        "gauge_readable", "==", True,
-                       lesson="12-18: four gauge runs died 'gauge unreadable' (133650, 154440, 155243, 161252)")
+                       lesson="the test stops if the camera loses the gauge display")
 MIC_NOT_CLIPPING = Check(
-    "mic_not_clipping", f"Microphone peak <= {MIC_MAX_PEAK} of full scale at the LOUDEST setting you will use",
+    "mic_not_clipping", "The microphone does not clip at the loudest setting you will use",
     "auto", "mic_peak", "<=", MIC_MAX_PEAK,
-    lesson="12-19 chatter map: the mic clipped at dials 5-6, so levels there are lost (frequency survives)")
+    lesson="a clipped recording loses the sound level at that speed")
 WORK_ZERO = Check("work_zero", "Work zero set on the stock (X/Y corner, Z on the top face)", "auto",
                   "work_zero_set", "==", True)
 PLUNGER_AXIS = Check(
@@ -123,14 +123,14 @@ PLUNGER_AXIS = Check(
 PLATE_THICKNESS = Check(
     "plate_thickness", "Measure the plate thickness with calipers at three places; enter the thinnest",
     "measure", "plate_thickness_mm", "between", (1.5, 25.0), "mm",
-    lesson="12-19: the 6061 plate was 3.01 mm; cut depths are planned against the measured value")
+    lesson="cut depths are planned from the measured thickness")
 STOCK_CLAMPED = Check("stock_clamped", "Stock clamped flat, clamps outside the cut area shown in the preview",
                       "confirm", critical=True)
-ROUTER_OFF = Check("router_off", "Router switched OFF at its own switch and stopped", "confirm")
-EAR_PROTECTION = Check("ear_protection", "Ear protection on (dials 4-6 are loud)", "confirm")
+ROUTER_OFF = Check("router_off", "Spindle switched off and stopped", "confirm")
+EAR_PROTECTION = Check("ear_protection", "Ear protection on", "confirm")
 AIR_CUT_FIRST = Check("air_cut_first", "Air cut of the same program done and watched first (Z raised)",
                       "confirm", critical=True,
-                      lesson="12-19: every real cut was paired with an air cut first (acoustic/ air vs real)")
+                      lesson="an air cut shows the whole path before any metal is cut")
 CLEAR_TRAVEL = Check("clear_travel", "Clear travel behind the pin for the whole test (checked by eye)",
                      "confirm")
 PIN_IN_COLLET = Check("pin_in_collet", "1/4 in pin gauge in the collet, collet nut tight", "confirm")
@@ -138,10 +138,9 @@ TOOL_IN_COLLET = Check("tool_in_collet", "The test's tool in the collet, stick-o
                        "confirm")
 
 PROBE_CONFIGURED = Check(
-    "probe_configured", "A probe is configured for this machine (Control > Probe is enabled)", "auto",
+    "probe_configured", "A probe is set up for this machine", "auto",
     "probe_configured", "==", True,
-    lesson="probing stays refused (service.probe_why) until a probe is in the machine profile; a test that "
-           "needs G38 cannot start before that")
+    lesson="probing tests cannot start until a probe is set up for this machine")
 RULE_ALIGNED = Check("rule_aligned", "Steel rule taped flat along the axis, graduations under the crosshair "
                      "at both ends", "confirm")
 MICROSCOPE_FOCUS = Check("microscope_focus", "USB microscope on the spindle mount, rule graduations sharp "

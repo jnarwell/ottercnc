@@ -6,8 +6,8 @@ import { h, icon } from '../core/dom.js';
 import { stepper, segmented, picker, chips, field, iconButton } from '../ui/components.js';
 import { menu, modal, toast } from '../ui/overlay.js';
 import { stockFrame, FINISHES } from '../ws/doc.js';
-import { TOL_UNITS, RA_UNITS, deadlineWords } from '../ws/units.js';
-import { MATTERS } from './part_import.js';
+import { TOL_UNITS, RA_UNITS, deadlineWords, fmtTol } from '../ws/units.js';
+import { MATTERS, mattersIntent } from './part_import.js';
 
 const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
 const FINISH_RA = { any: 6.3, machined: 3.2, smooth: 1.6, fine: 0.8 };
@@ -111,14 +111,13 @@ function matters(app, job, f) {
   const raWrap = h('span', {}, raStep());
   const raPick = picker({ items: RA_UNITS.map(([u]) => ({ value: u, label: u })), value: raU, label: 'Ra unit', width: '72px',
     onChange: u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); } });
-  const preset = (MATTERS.find(m => m[0] === cur) || [])[2];
   return h('div', { class: 'col', style: { gap: '8px' } },
     h('div', { class: 'fl' }, 'What matters'), seg,
     h('div', { class: 'row wrap', style: { alignItems: 'flex-end' } },
       field('Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
       field('Ra', h('span', { class: 'row', style: { gap: '4px' } }, raWrap, raPick))),
     h('div', { class: 'fl' }, 'Finish'), finChips,
-    h('small', { class: 'muted' }, `Default ${((preset || '').split(': ').pop() || '±0.2 mm').replace(' mm', 'mm')} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'}µm`));
+    h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
 }
 
 /** the job's own target date (quantity sits in the job header) */

@@ -213,7 +213,7 @@ export function createShell(app) {
   const cMic = cell('', 'Microphone level: click for the Sound panel', () => { app.setTab('control'); app.layout.showTab('sound'); });
   const cRec = cell('rec', 'Recording: every session is kept', () => { app.setTab('control'); app.layout.showTab('recording'); });
   const cCal = cell('', 'Calibration in use', null);
-  const cUnits = cell('', 'Units (document)', () => app.toggleUnits());
+  const cUnits = cell('units', 'Switch units (mm / in)', () => app.toggleUnits());
   const cHint = h('span', { class: 'sb hint' });
   sb.replaceChildren(cLink, cState, cWcs, cPos, cFeed, cMic, cRec, cCal, cUnits, cHint);
   document.addEventListener('focusin', e => { const t = e.target.closest && e.target.closest('[data-tip],[data-cmd]'); hint(t); });
@@ -256,7 +256,7 @@ export function createShell(app) {
     const dialOn = !!(tw.dial && tw.dial.locked) || !!(((s.bench || {}).dial || {}).locked);
     cCal.hidden = !(cal && dialOn);
     if (cal && dialOn) { cCal.textContent = `dial ${cal.um_per_div != null ? `${cal.um_per_div} µm/div` : 'not calibrated'}`; cCal.dataset.tip = /nominal/.test(cal.gain_source || '') ? 'Dial scale: the nominal value, not yet measured on this dial' : 'Dial scale: measured'; }
-    cUnits.textContent = app.units();
+    cUnits.replaceChildren(icon('ruler', 12), `Units: ${app.units()}`);
   }
 
   return { openApproval: (a, anchor) => openPop(approvalCard(a), anchor || $('approvalHost'), { align: 'right' }), paintMachines, paintTabs, paintDocs: () => paintTabs(getState()), paintChip, showRefusal, paintApprovals, paintStatus };

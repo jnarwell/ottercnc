@@ -236,7 +236,7 @@ test('plan in words: tool, passes, time, and a miss is called a miss', () => {
   } };
   const w = planWords(res, d);
   assert.equal(w.length, 2);
-  assert.match(w[0].text, /^Pocket1: .*roughed, then finished, 0\.25 mm per pass, about 1 min 18 s\. holds ±0\.02 \(predicted 15 µm\)/);
+  assert.match(w[0].text, /^Pocket1: .*roughed, then finished, 0\.25 mm per pass, about 1 min 18 s\. holds ±0\.020 mm \(predicted 0\.015 mm\)/);
   assert.ok(w[0].ok);
   assert.match(w[1].text, /MISSES ±0\.05/);
   assert.equal(w[1].ok, false);

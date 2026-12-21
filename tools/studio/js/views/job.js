@@ -5,7 +5,7 @@
 // The document is the server's CAM document /api/cam/docs/<job name> (doc.js format plus
 // doc.job: material, quantity, priority, plan, setup, cut, check, stale steps, log).
 import { h, icon, $ } from '../core/dom.js';
-import { button, segmented, stepper, picker, section } from '../ui/components.js';
+import { button, iconButton, segmented, stepper, picker, section } from '../ui/components.js';
 import { toast, menu } from '../ui/overlay.js';
 import { newDoc, normalizeDoc, MATERIALS, stockFrame } from '../ws/doc.js';
 import { fmtSecs } from '../ws/tasks.js';
@@ -164,13 +164,15 @@ export function jobView(app) {
     vp.classList.toggle('center-mode', mode === 'center');
     vp.classList.toggle('split-mode', mode === 'split');
     $('center').hidden = mode === 'scene';
-    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(doc), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
+    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(doc, mode === 'split'), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
     if (mode === 'scene' && step.overlay) $('center').hidden = true;
     paintSteps(doc, c.step);
     guide.paint();
     app.scene.invalidate();
   }
-  function header(doc) {
+  // compact: the step shares the width with the 3D view (Setup, Cut), so the header keeps to one row:
+  // priority becomes a dropdown, Save an icon, the fields narrower
+  function header(doc, compact = false) {
     const j = doc.job;
     const machines = app.settings().machines || [];
     const mp = picker({ items: machines.map(m => ({ value: m.id, label: m.name, icon: 'machine' })), value: doc.machine, label: 'Machine', placeholder: 'Pick a machine', width: 'auto',
@@ -179,16 +181,21 @@ export function jobView(app) {
     const title = h('input', { class: 'tin jobtitle', type: 'text', value: doc.name, 'aria-label': 'Job name', maxlength: '120' });
     title.addEventListener('change', () => { const v = title.value.trim() || 'Job'; app.editDoc('rename', d => Object.freeze({ ...d, name: v })); app.retitle(cur, v); });
     const mat = picker({ items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
-      value: j.material, label: 'Material', placeholder: 'Material?', width: '150px',
+      value: j.material, label: 'Material', placeholder: 'Material?', width: compact ? '124px' : '150px',
       onChange: v => { app.editDoc('material', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, stock: { ...s.stock, material: v } })), job: markStale({ ...d.job, material: v }, 'part') })); paint(); } });
-    const qty = stepper({ value: j.quantity || 1, step: 1, min: 1, max: 999, unit: 'pcs', digits: 0, label: 'Quantity', width: '96px', onChange: v => app.editDoc('quantity', d => Object.freeze({ ...d, job: { ...d.job, quantity: Math.max(1, Math.round(v)) } })) });
-    const pri = segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l })), j.priority || 'balanced', v => {
+    const qty = stepper({ value: j.quantity || 1, step: 1, min: 1, max: 999, unit: 'pcs', digits: 0, label: 'Quantity', width: compact ? '70px' : '96px', onChange: v => app.editDoc('quantity', d => Object.freeze({ ...d, job: { ...d.job, quantity: Math.max(1, Math.round(v)) } })) });
+    const setPri = v => {
       app.editDoc('priority', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, features: s.features.map(f => ({ ...f, intent: { ...f.intent, priority: v } })) })), job: markStale({ ...d.job, priority: v }, 'part') }));
       paint();
-    }, { label: 'Priority' });
-    return h('div', { class: 'jobhead' }, title, mp, mat, h('label', { class: 'jq' }, qty), pri,
+    };
+    const pri = compact
+      ? picker({ items: PRIORITY.map(([v, l]) => ({ value: v, label: l })), value: j.priority || 'balanced', label: 'Priority', width: '96px', onChange: setPri })
+      : segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l })), j.priority || 'balanced', setPri, { label: 'Priority' });
+    const doSave = async () => { if (await save(cur)) toast('Saved', 'ok'); };
+    mp.classList.add('jh-machine'); mat.classList.add('jh-mat'); pri.classList.add('jh-pri');
+    return h('div', { class: `jobhead${compact ? ' compact' : ''}` }, title, mp, mat, h('label', { class: 'jq' }, qty), pri,
       h('span', { class: 'grow' }),
-      button('Save', { icon: 'save', onClick: async () => { if (await save(cur)) toast('Saved', 'ok'); } }));
+      compact ? iconButton({ icon: 'save', label: 'Save', tip: 'Save', onClick: doSave }) : button('Save', { icon: 'save', onClick: doSave }));
   }
 
   // ---------------------------------------------------------------- right: the job at a glance

@@ -125,8 +125,7 @@ def controller_settings(result: dict, ctx: dict) -> list[dict]:
                              note="configured value; the scale test proves a commanded mm is a real mm"))
         elif key.startswith("travel"):
             out.append(_prop(key, s[n], ctx, confidence="estimated",
-                             note=f"${n} is the homing search span, not the travel (12-13: $131=850 on a "
-                                  "456 mm axis); travel-check measures it"))
+                             note=f"${n} is the homing search span, not the real travel; the travel test measures it"))
         else:
             out.append(_prop(key, s[n], ctx, sigma=0.0, note=f"${n}: the controller enforces this"))
     return out

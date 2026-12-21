@@ -9,6 +9,7 @@ import { toast } from '../ui/overlay.js';
 import * as C from '../core/commands.js';
 import { runTask, taskBar } from '../ws/tasks.js';
 import { stockFrame } from '../ws/doc.js';
+import { fmtTol } from '../ws/units.js';
 import { SETUP_ITEMS as ITEMS, setupProgress, checkRows, ownProgram } from './flow_logic.js';
 import { playerView } from '../ui/player.js';
 import { emptyState } from '../ws/mfg_sim.js';
@@ -209,10 +210,10 @@ export function checkStep(app, job) {
       return h('div', { class: 'checkview' }, h('h3', {}, 'Check what matters'),
         h('p', { class: 'lead' }, 'Measure only these. The result goes to the machine\'s history next to what the plan predicted.'),
         h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Size', 'Nominal', 'Tolerance', 'Predicted', 'Measured', 'Result'].map(x => h('th', {}, x))),
-          rows.map(r => h('tr', {}, h('td', {}, r.feature), h('td', {}, r.what), h('td', { class: 'n mono' }, fmt(r.nominal_mm, 3)), h('td', { class: 'n mono' }, `±${fmt(r.tolerance_mm, 3)}`),
-            h('td', { class: 'n mono' }, r.predicted_error_mm == null ? '-' : `±${fmt(r.predicted_error_mm, 3)}`),
+          rows.map(r => h('tr', {}, h('td', {}, r.feature), h('td', {}, r.what), h('td', { class: 'n mono' }, fmt(r.nominal_mm, 3)), h('td', { class: 'n mono' }, `±${fmtTol(r.tolerance_mm)}`),
+            h('td', { class: 'n mono' }, r.predicted_error_mm == null ? '-' : `±${fmtTol(r.predicted_error_mm)}`),
             h('td', {}, done ? fmt(r.measured_mm, 3) : stepper({ value: r.measured_mm, step: 0.01, min: 0, max: 5000, unit: 'mm', digits: 3, label: `${r.feature} measured`, onChange: v => { meas.set(r.id, v); job.paint(); } })),
-            h('td', { class: r.ok == null ? '' : r.ok ? 'ok' : 'bad' }, r.ok == null ? '' : `${r.ok ? 'in' : 'OUT'} (${r.error_mm > 0 ? '+' : ''}${fmt(r.error_mm * 1000, 0)} µm)`)))),
+            h('td', { class: r.ok == null ? '' : r.ok ? 'ok' : 'bad' }, r.ok == null ? '' : `${r.ok ? 'in' : 'OUT'} (${fmtTol(r.error_mm, undefined, { sign: true })})`)))),
         done ? h('div', { class: 'note ok' }, 'Sent to the machine\'s history.') : button('Send to the machine\'s profile', { icon: 'send', kind: 'primary', disabled: rows.every(r => r.measured_mm != null) ? '' : 'Measure every feature first', onClick: () => submit(rows) }));
     },
   };

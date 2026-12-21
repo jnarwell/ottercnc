@@ -7,6 +7,17 @@ export const toBase = (v, unit) => +(v * (ALL[unit] ?? 1)).toFixed(9);
 export const fromBase = (v, unit) => +(v / (ALL[unit] ?? 1)).toFixed(9);
 export const unitDigits = unit => ([...TOL_UNITS, ...RA_UNITS].find(u => u[0] === unit) || [0, 0, 3])[2];
 
+/** the unit the person types tolerances in (Part > What matters); every tolerance, prediction and
+ *  measured error in the job is shown in it, so a tolerance and its prediction read side by side */
+export function tolUnit() {
+  try { const u = globalThis.localStorage && globalThis.localStorage.getItem('studio.tolUnit'); return TOL_UNITS.some(x => x[0] === u) ? u : 'mm'; } catch { return 'mm'; }
+}
+/** a length in mm, in a tolerance unit: fmtTol(0.015, 'µm') = "15 µm" */
+export const fmtTol = (mm, unit = tolUnit(), { sign = false } = {}) => {
+  const v = fromBase(mm, unit), t = v.toFixed(unitDigits(unit));
+  return `${sign && v > 0 ? '+' : ''}${t} ${unit}`;
+};
+
 /** a deadline (YYYY-MM-DD) in words against today */
 export function deadlineWords(d, today = new Date()) {
   if (!d) return 'no deadline';

@@ -36,7 +36,7 @@ export function installPalette(app) {
     function items() {
       const ws = app.getState().ws;
       const kind = ws && ws.startsWith('job:') ? 'job' : ws;
-      const cmds = C.all().filter(c => !c.ws || c.ws === kind || c.palette);
+      const cmds = C.all().filter(c => (!c.ws || c.ws === kind || c.palette) && c.id !== 'studio.view.palette'); // not itself
       const extra = (app.workspace(ws).paletteItems || (() => []))();
       return [...cmds.map(c => ({ kind: 'cmd', c })), ...extra.map(x => ({ kind: 'item', x }))];
     }

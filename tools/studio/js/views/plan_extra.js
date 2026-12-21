@@ -5,6 +5,7 @@ import { h, icon } from '../core/dom.js';
 import { searchSummary, whyChosen, frontierChart, assemblyLine, directionLine } from './search_logic.js';
 import { removalFromPlan } from '../ws/removal.js';
 import { TOOLS } from '../ws/doc.js';
+import { fmtTol } from '../ws/units.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function s(tag, attrs, text) {
@@ -28,7 +29,7 @@ function chart(f) {
   root.append(s('polyline', { points: c.edge.map(p => `${p.x},${p.y}`).join(' '), class: 'fl2' }));
   for (const p of c.points) {
     const dot = s('circle', { cx: p.x, cy: p.y, r: 2.6, class: 'pt' });
-    dot.append(s('title', {}, `T${p.p.tool}, ${p.p.strategy}: ${p.p.time_s} s, ${(p.p.pred_error_mm * 1000).toFixed(1)} µm`));
+    dot.append(s('title', {}, `T${p.p.tool}, ${p.p.strategy}: ${p.p.time_s} s, ${fmtTol(p.p.pred_error_mm)}`));
     root.append(dot);
   }
   if (c.chosen) root.append(s('circle', { cx: c.chosen.x, cy: c.chosen.y, r: 5, class: 'ch' }));

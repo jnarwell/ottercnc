@@ -3,6 +3,7 @@
 import { fmt } from '../core/dom.js';
 import { TOOLS } from '../ws/doc.js';
 import { bindWord } from '../ws/bindings.js';
+import { fmtTol, tolUnit } from '../ws/units.js';
 
 export const STEPS = [['part', 'Part'], ['plan', 'Plan'], ['setup', 'Setup'], ['cut', 'Cut'], ['check', 'Check']];
 export const PRIORITY = [['fastest', 'Fastest'], ['balanced', 'Balanced'], ['accurate', 'Safest']];
@@ -84,16 +85,16 @@ export function planErrors(result, doc) {
 
 /** the plan in words, one line per feature; ok is false where the prediction misses the tolerance
  *  or the solver found no plan for it */
-export function planWords(result, doc) {
+export function planWords(result, doc, unit = tolUnit()) {
   const byId = Object.fromEntries(doc.setups.flatMap(s => s.features).map(f => [f.id, f]));
   return Object.entries(result.choices || {}).map(([fid, c]) => {
     const f = byId[fid] || { name: fid, intent: {} };
     if (!c || typeof c !== 'object') return { fid, name: f.name, ok: false, text: `${f.name}: no plan holds what you asked for on this machine.` };
     const tol = f.intent && f.intent.tolerance_mm;
-    if (!c) return { fid, name: f.name, ok: false, text: `${f.name}: no plan the model predicts holds ${tol ? `±${fmt(tol, 3)} mm` : 'what it needs'} on this machine. Loosen the tolerance, or see how it was chosen below.` };
+    if (!c) return { fid, name: f.name, ok: false, text: `${f.name}: no plan the model predicts holds ${tol ? `±${fmtTol(tol, unit)}` : 'what it needs'} on this machine. Loosen the tolerance, or see how it was chosen below.` };
     const misses = c.pred_error_mm != null && tol ? c.pred_error_mm > tol : false;
     const holds = c.pred_error_mm != null && tol
-      ? `${misses ? 'MISSES' : 'holds'} ±${fmt(tol, 2)} (predicted ${fmt(c.pred_error_mm * 1000, 0)} µm)` : '';
+      ? `${misses ? 'MISSES' : 'holds'} ±${fmtTol(tol, unit)} (predicted ${fmtTol(c.pred_error_mm, unit)})` : '';
     const bound = c.binding ? `; feed set by ${bindWord(c.binding).split(' (')[0]}` : '';
     return { fid, name: f.name, ok: !misses,
       text: `${f.name}: ${toolName(c.tool)}, ${STRAT(c.strategy)}, ${fmt(c.ap_mm, 2)} mm per pass, about ${fmtSecs(c.time_s)}. ${holds}${bound}.` };

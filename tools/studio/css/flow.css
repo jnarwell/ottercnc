@@ -172,6 +172,17 @@ table.caps td.n, table.caps td.conf { white-space: nowrap; }
 /* fix2 B13: the job header fits two rows in a split view at 1280 px; the title takes what is left */
 .jobhead { gap: 8px; row-gap: 6px; padding: 6px 12px; }
 .jobhead .jobtitle { flex: 1 1 140px; min-width: 120px; max-width: 280px; width: auto; }
+/* beside the 3D view (Setup, Cut): one row, the job name and machine give way first */
+.jobhead.compact { flex-wrap: nowrap; gap: 6px; padding: 6px 10px; }
+.jobhead.compact .jobtitle { flex: 1 3 110px; min-width: 56px; font-size: 14px; }
+.jobhead.compact .jh-machine { flex: 0 4 auto; min-width: 72px; max-width: 200px; }
+.jobhead.compact .jh-mat { flex: 0 1 auto; min-width: 104px; }
+.jobhead.compact .jh-pri, .jobhead.compact .jq { flex: none; min-width: 0; }
+.jobhead.compact .grow { flex: 0 0 0; }
+.jobhead.compact .picker { gap: 4px; padding: 0 5px 0 7px; }
+.jobhead.compact .picker .caret svg.ic { width: 12px; height: 12px; }
+.jobhead.compact > .ib { flex: none; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-2); }
+.jobhead.compact > .ib:hover { border-color: var(--text-3); }
 @media (max-width: 1440px) { #viewport.split-mode #viewcube { transform: scale(.75); transform-origin: top right; } }
 .planin { margin-top: 14px; max-width: 720px; } .planin h3 { margin: 0 0 6px; font-size: 13px; } .planin .pg { grid-template-columns: 110px minmax(0,1fr); margin-bottom: 8px; }
 .chipwarn { margin-left: 8px; vertical-align: 2px; }

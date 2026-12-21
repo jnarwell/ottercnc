@@ -46,7 +46,7 @@ export function openSettings(app) {
     const pending = sent.pending || [];
     const pend = open === 'pending';
     box.replaceChildren(
-      h('div', { class: 'mh2' }, icon('setup', 18), 'Settings'),
+      h('div', { class: 'mh2' }, icon('gear', 18), 'Settings'),
       h('div', { class: 'mb' },
         h('h3', { class: 'subh' }, 'Data sharing'),
         h('div', { class: 'row between' }, sharingSwitch(tester, load), noticeLink()),

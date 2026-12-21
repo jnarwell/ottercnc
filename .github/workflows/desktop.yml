@@ -92,7 +92,7 @@ jobs:
       - name: Smoke test (Linux, AppImage under xvfb)
         if: runner.os == 'Linux'
         env:
-          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+          QTWEBENGINE_CHROMIUM_FLAGS: --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader  # software WebGL, so the smoke test covers the 3D view
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             desktop/dist/OtterCNC-x86_64.AppImage --appimage-extract-and-run --smoke-test --data-root "$SMOKE_DATA"

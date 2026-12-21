@@ -16,12 +16,35 @@ const VIEWS = {
   right: [1, 0, 0.0001], left: [-1, 0, 0.0001], iso: [0.343, -0.89, 0.493],
 };
 
+// Without WebGL (no GPU, broken driver, remote desktop) the app still works: every scene call is a
+// no-op and the viewport says so in one line, instead of the whole page failing to start.
+function noScene(host, travel, err) {
+  console.warn('3D view unavailable:', err);
+  const note = document.createElement('div');
+  note.className = 'no3d';
+  note.textContent = '3D view unavailable on this computer';
+  note.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;color:var(--muted,#6b7c86);font-size:13px';
+  host.append(note);
+  const noop = () => {};
+  const base = {
+    available: false, dims: machineDims(travel), pose: {}, layers: {},
+    camera: { position: new THREE.Vector3() }, controls: { target: new THREE.Vector3(), update: noop, addEventListener: noop },
+    bedPoint: () => null,
+  };
+  return new Proxy(base, { get: (t, k) => (k in t ? t[k] : noop) });
+}
+
 export function createScene({ host, overlay, labels }, travel) {
   THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  } catch (err) {
+    return noScene(host, travel, err);
+  }
   const g2 = overlay.getContext('2d');
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(29, 1, 1, 20000);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.setClearColor(0, 0);
   renderer.shadowMap.enabled = true;

@@ -293,5 +293,5 @@ def test_staged_tools_carry_no_owner_data(tmp_path):
     assert not any(n.split("/")[-1].startswith("test_") and n.endswith(".py") for n in names)
     assert "twin/js/test_tab.js" in names and "cam/fonts/DejaVuSans-Bold.ttf" in names
     assert not any(n.startswith(("studio/mock/", "release/")) for n in names)
-    assert {n for n in names if n.startswith("fixtures/")} == {
-        f[len("tools/"):] for f in stage_tools.RUNTIME_FIXTURES}
+    assert {n for n in names if n.startswith("fixtures/")} == {  # the public source has none of them
+        f[len("tools/"):] for f in stage_tools.RUNTIME_FIXTURES if (stage_tools.REPO / f).is_file()}

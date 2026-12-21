@@ -90,7 +90,6 @@ p { margin: 0; }
 .oscard span { color: var(--muted); font-size: 13px; }
 .oscard.missing { opacity: .45; pointer-events: none; }
 .oscard svg [fill="#fff"] { fill: var(--card); }
-.dl-note { margin: 18px auto 0; font-size: 14px; color: var(--muted); }
 .dl-all { margin: 56px auto 0; max-width: 620px; text-align: left; }
 .dl-all h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 8px; }
 .dl-all ul { list-style: none; padding: 0; margin: 0 0 14px; border-top: 1px solid var(--line); }

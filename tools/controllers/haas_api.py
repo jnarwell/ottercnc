@@ -168,16 +168,22 @@ def add(app, b: dict) -> dict:
         if not f.ok:
             raise H.HaasError(f.message(host))
         ident = r.identity()
-        model = ident.get("model") or "Haas"
-        label = str(b.get("name") or f"Haas {HL.model_key(model) or model}")[:80]
-        base = "-".join("".join(c if c.isalnum() else " " for c in label.lower()).split())[:50] or "haas"
-        mid, i = base, 2
-        while (P.machine_dir(mid, root) / "profile.json").exists():
-            mid, i = f"{base}-{i}", i + 1
-        HL.create_haas_machine(mid, label, model, ident.get("software", ""), root,
-                               generation=ident.get("generation", ""))
-        save_link(mid, {**DEFAULT_LINK, "host": host, "mtc_port": mt, "mdc_port": md,
-                        "added": dt.datetime.now().isoformat(timespec="seconds")}, root)
+        serial = str(ident.get("serial") or "")
+        mid = _same_haas(root, host, mt, md, serial)
+        if mid:  # the same control again: keep its machine, refresh the link, learn again
+            label = P.load_profile(mid, root)["name"]
+            save_link(mid, {**load_link(mid, root), "host": host, "mtc_port": mt, "mdc_port": md, "serial": serial}, root)
+        else:
+            model = ident.get("model") or "Haas"
+            label = str(b.get("name") or f"Haas {HL.model_key(model) or model}")[:80]
+            base = "-".join("".join(c if c.isalnum() else " " for c in label.lower()).split())[:50] or "haas"
+            mid, i = base, 2
+            while (P.machine_dir(mid, root) / "profile.json").exists():
+                mid, i = f"{base}-{i}", i + 1
+            HL.create_haas_machine(mid, label, model, ident.get("software", ""), root,
+                                   generation=ident.get("generation", ""))
+            save_link(mid, {**DEFAULT_LINK, "host": host, "mtc_port": mt, "mdc_port": md, "serial": serial,
+                            "added": dt.datetime.now().isoformat(timespec="seconds")}, root)
         got = HL.learn_on_connect(mid, r, root)
     finally:
         r.close()
@@ -187,6 +193,18 @@ def add(app, b: dict) -> dict:
         HPV.save_cut_map(mid, 1234, demo_program()[1], "G54", root, name="simulator side cuts")
     return {"machine": mid, "name": label, "identity": ident, "profile_keys": got["profile_keys"],
             "tools": len(got["read"]["tool_table"]), "units": got["read"]["units"], "found": f.public(host)}
+
+
+def _same_haas(root, host: str, mt: int, md: int, serial: str) -> str | None:
+    """The machine already linked to this control: same serial, or same address and ports."""
+    for m in P.list_machines(root):
+        try:
+            ln = load_link(m["id"], root)
+        except H.HaasError:
+            continue
+        if (serial and ln.get("serial") == serial) or (ln["host"], ln["mtc_port"], ln["mdc_port"]) == (host, mt, md):
+            return m["id"]
+    return None
 
 
 def status(app, mid: str) -> dict:

@@ -174,4 +174,4 @@ jobs:
           tag="v${version}+${build}"
           gh release create "$tag" out/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "OtterCNC ${version} early build ${build}" --latest \
-            --notes "Early build from $(echo ${{ github.sha }} | cut -c1-7). Unsigned: on a Mac, right-click → Open the first time; on Windows, More info → Run anyway."
+            --notes "Early build from $(echo ${{ github.sha }} | cut -c1-7)."

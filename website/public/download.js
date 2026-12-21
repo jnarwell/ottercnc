@@ -14,11 +14,6 @@
     "windows-x64": "Download for Windows",
     "linux-x86_64": "Download for Linux",
   };
-  const NOTE = {
-    mac: "Unsigned app: right-click OtterCNC → Open the first time.",
-    windows: "Unsigned app: if Windows warns, More info → Run anyway.",
-    linux: "Make it executable (chmod +x), then run it. For USB machines, add yourself to the dialout group once.",
-  };
   const $ = (id) => document.getElementById(id);
   const items = () => Array.from(document.querySelectorAll("#dl-list li[data-key]"));
 
@@ -90,10 +85,6 @@
     const mine = document.querySelector(`.os a[href="/download/${who.os}"]`);
     if (mine) mine.classList.add("mine");
     if (who.key === "macos-x86_64" && mine) mine.href = "/download/mac-intel";
-    if (NOTE[who.os]) {
-      $("dl-note").textContent = NOTE[who.os];
-      $("dl-note").hidden = false;
-    }
   }
 
   main();

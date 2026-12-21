@@ -76,6 +76,16 @@ def test_add_learns_on_connect_and_remembers(env):
     assert (app.machines_root / mid / "programs" / "O01234.cut.json").exists()  # the simulator's program
 
 
+def test_adding_the_same_haas_again_reuses_its_machine(env):
+    app, sim, tmp = env
+    first = _add(app, sim)["machine"]
+    again = _add(app, sim)
+    assert again["machine"] == first
+    assert [m["id"] for m in P.list_machines(app.machines_root) if m["id"].startswith("haas")] == [first]
+    st = json.loads((tmp / "settings.json").read_text())
+    assert [m["id"] for m in st["machines"]].count(first) == 1
+
+
 def test_status_watches(env):
     app, sim, _ = env
     mid = _add(app, sim)["machine"]

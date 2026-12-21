@@ -6,7 +6,7 @@
 import { h, icon, iconButton, numField, confirmDialog, toast, loadImg } from './dom.js';
 import { fmtS } from './pane_tests.js';
 
-const f3 = v => (v == null ? '—' : (+v).toFixed(3));
+const f3 = v => (v == null ? '-' : (+v).toFixed(3));
 const box3 = (lo, hi) => ['X', 'Y', 'Z'].map((a, i) => `${a} ${(+lo[i]).toFixed(1)}..${(+hi[i]).toFixed(1)}`).join(', ');
 
 export function jobPane(ctx, ws) {

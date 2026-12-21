@@ -55,7 +55,7 @@ export function createShell(ctx) {
   function paintFeed(s, speed) {
     const tw = s.twin || {};
     const L = tw.limits;
-    $('sbFeed').textContent = `feed ${tw.feed_override ?? '—'}% · ${speed == null ? '—' : Math.round(speed)} mm/min` +
+    $('sbFeed').textContent = `feed ${tw.feed_override ?? '-'}% · ${speed == null ? '-' : Math.round(speed)} mm/min` +
       (L ? (L.known ? ` · limit XY ${L.plan_feed_xy} Z ${L.plan_feed_z}${L.session ? ' (session)' : ''}` : ' · LIMITS UNKNOWN') : '');
   }
   /** status bar: microphone and measurement calibration (the old page's mic and cal pills) */
@@ -68,16 +68,16 @@ export function createShell(ctx) {
     const live = a.available && a.running && a.age_s != null && a.age_s < 1;
     const mic = $('sbMic');
     mic.className = `sb-mic ${!a.available ? '' : live ? (a.clipping ? 'warn' : 'ok') : 'bad'}`;
-    mic.querySelector('span').textContent = !a.available ? 'no mic' : live ? `mic ${a.level_db == null ? '—' : (+a.level_db).toFixed(0)} dB${a.clipping ? ' CLIP' : ''}${a.recording ? ' · rec' : ''}` : 'MIC DOWN';
+    mic.querySelector('span').textContent = !a.available ? 'no mic' : live ? `mic ${a.level_db == null ? '-' : (+a.level_db).toFixed(0)} dB${a.clipping ? ' CLIP' : ''}${a.recording ? ' · rec' : ''}` : 'MIC DOWN';
     mic.title = `${a.device || 'no audio in this app'}${a.error ? ` · ${a.error}` : ''} · click for the sound panel`;
     const nominal = String(cal.gain_source || '').includes('nominal');
-    $('sbCal').textContent = cal.um_per_div == null ? 'cal —' : `${cal.um_per_div} µm/div · settle ${cal.settle_s} s · ${cal.n_frames} frames`;
+    $('sbCal').textContent = cal.um_per_div == null ? 'cal -' : `${cal.um_per_div} µm/div · settle ${cal.settle_s} s · ${cal.n_frames} frames`;
     $('sbCal').className = `sb-cal ${nominal ? 'warn' : ''}`;
     $('sbCal').title = `Measurement calibration in use: ${cal.gain_source || '?'}${nominal ? ' (NOMINAL gain: not calibrated)' : ''}`;
   }
   function paintLog(s) {
     const lines = (s.bench && s.bench.log) || [];
-    const last = lines[lines.length - 1] || '—';
+    const last = lines[lines.length - 1] || '-';
     $('sbLogLine').textContent = last;
     $('sbLog').classList.toggle('bad', /STOP|FAIL|error|refus|trip/i.test(last));
   }
@@ -91,7 +91,7 @@ export function createShell(ctx) {
     const work = s.frame === 'work';
     const z = (s.twin && s.twin.work_zero) || [null, null, null];
     ['px', 'py', 'pz'].forEach((id, i) => {
-      $(id).textContent = !p ? '—' : work ? (z[i] == null ? 'no zero' : fmt3(p[i] - z[i])) : fmt3(p[i]);
+      $(id).textContent = !p ? '-' : work ? (z[i] == null ? 'no zero' : fmt3(p[i] - z[i])) : fmt3(p[i]);
     });
   }
   $('frame').onclick = () => {

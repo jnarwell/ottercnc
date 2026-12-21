@@ -3,7 +3,7 @@
 // value: POST /api/prompt; a suite waits on it), and Stop (= STOP).
 import { h, icon, iconButton, toast } from './dom.js';
 
-export const fmtS = s => (s == null ? '—' : s >= 90 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`);
+export const fmtS = s => (s == null ? '-' : s >= 90 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`);
 const needs = ts => [...new Set(ts.map(t => t.setup).filter(Boolean))].map(x => x.replace(/^Needs:\s*/i, ''));
 
 export function testsPane(ctx, ws) {
@@ -93,7 +93,7 @@ export function testsPane(ctx, ws) {
         h('div', { class: 'sc-name' }, n),
         h('div', { class: 'sc-meta mono' }, `${ts.length} part${ts.length === 1 ? '' : 's'} · ~${fmtS(tot)}`, prompts ? h('span', { class: 'sc-ask', 'data-tip': `${prompts} time${prompts === 1 ? '' : 's'} it asks you to do something` }, icon('hand', 12), prompts) : null),
         runB);
-      const needEl = h('div', { class: 'sc-needs' }, h('b', {}, 'Needs '), nd.join(' · ') || '—');
+      const needEl = h('div', { class: 'sc-needs' }, h('b', {}, 'Needs '), nd.join(' · ') || '-');
       const detail = isOpen ? h('div', { class: 'sc-detail' },
         ...ts.map(t => h('div', { class: 'sc-test', 'data-tip': t.purpose || '' },
           h('span', { class: 'mono k' }, t.key), h('span', { class: 't' }, t.title), h('span', { class: 'mono e' }, fmtS(t.est_s)))),

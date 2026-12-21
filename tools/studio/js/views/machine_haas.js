@@ -14,7 +14,7 @@ export function identityRows(c) {
   const id = c.identity || {}, sv = c.services || {}, gen = (c.generation || {}).generation || id.generation || 'unknown';
   const ev = ((c.generation || {}).evidence || []).join('; ');
   const src = id.source || {};
-  const row = (l, v, tip) => [h('div', { class: 'l' }, l), h('div', { class: 'v mono', 'data-tip': tip || null }, v || '—')];
+  const row = (l, v, tip) => [h('div', { class: 'l' }, l), h('div', { class: 'v mono', 'data-tip': tip || null }, v || '-')];
   return [
     ...row('Model', id.model, src.model ? `read from ${src.model}` : null),
     ...row('Serial', id.serial, src.serial ? `read from ${src.serial}` : null),

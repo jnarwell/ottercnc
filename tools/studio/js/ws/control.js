@@ -244,7 +244,7 @@ export function controlWorkspace(app) {
     const f = a.features || {};
     const m = tw().motion;
     liveRefs.rpm.textContent = f.rpm ? `${Math.round(f.rpm).toLocaleString('en-US')} rpm` : a.available ? 'not heard' : 'no audio';
-    liveRefs.chatter.textContent = f.chatter_db == null ? '—' : `${fmt(f.chatter_db, 1)} dB${f.chatter_db > 6 ? ' (high)' : ''}`;
+    liveRefs.chatter.textContent = f.chatter_db == null ? '-' : `${fmt(f.chatter_db, 1)} dB${f.chatter_db > 6 ? ' (high)' : ''}`;
     liveRefs.chatter.className = `v mono ${f.chatter_db > 6 ? 'bad' : ''}`;
     liveRefs.feed.textContent = `${m && app.speed != null ? Math.round(app.speed) : 0} mm/min · ovr ${tw().feed_override ?? 100}%`;
   }
@@ -374,7 +374,7 @@ export function controlWorkspace(app) {
     const d = (({ tw: dt, pref }) => droView(dt, pref))(droSource(s));
     if (dro.seg.set) dro.seg.set(d.frame);
     d.values = d.values || [null, null, null];
-    dro.v.forEach((el, i) => { const txt = d.values[i] == null ? '—' : fmt(d.values[i] / app.unitScale(), 3); if (el.textContent !== txt) el.textContent = txt; el.classList.toggle('unknown', d.unknown); });
+    dro.v.forEach((el, i) => { const txt = d.values[i] == null ? '-' : fmt(d.values[i] / app.unitScale(), 3); if (el.textContent !== txt) el.textContent = txt; el.classList.toggle('unknown', d.unknown); });
     dro.u.textContent = app.units();
     dro.note.textContent = d.note;
     dro.note.hidden = !d.note;

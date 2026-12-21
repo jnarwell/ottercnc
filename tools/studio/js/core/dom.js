@@ -28,7 +28,7 @@ export const icon = (name, size = 16) => iconEl(name, { size });
 export const $ = id => document.getElementById(id);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const fmt = (v, d = 3) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toFixed(d));
+export const fmt = (v, d = 3) => (v == null || !Number.isFinite(+v) ? '-' : (+v).toFixed(d));
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /** A field the user is typing in, or an open modal: keyboard shortcuts leave it alone. */
@@ -37,13 +37,13 @@ export function typing(t) {
 }
 
 export function fmtTime(s) {
-  if (s == null || !Number.isFinite(+s)) return '—';
+  if (s == null || !Number.isFinite(+s)) return '-';
   s = +s;
   const m = Math.floor(s / 60), r = s - m * 60;
   return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
 }
 export function fmtDur(s) {
-  if (s == null || !Number.isFinite(+s)) return '—';
+  if (s == null || !Number.isFinite(+s)) return '-';
   s = Math.round(+s);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }

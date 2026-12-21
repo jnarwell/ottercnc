@@ -206,7 +206,7 @@ export function explainStrip(app, getTrack, names) {
   }
   function describe(r) {
     const fname = (names() || {})[r.feature] || r.feature || 'linking';
-    const feed = Number.isFinite(r.feedMin) ? (r.feedMin === r.feedMax ? `${Math.round(r.feedMin)} mm/min` : `${Math.round(r.feedMin)}–${Math.round(r.feedMax)} mm/min`) : '—';
+    const feed = Number.isFinite(r.feedMin) ? (r.feedMin === r.feedMax ? `${Math.round(r.feedMin)} mm/min` : `${Math.round(r.feedMin)} to ${Math.round(r.feedMax)} mm/min`) : '-';
     return { fname, feed };
   }
   function zoomBy(k, atFrac = 0.5) {
@@ -238,7 +238,7 @@ export function explainStrip(app, getTrack, names) {
     tip.style.left = `${Math.min(e.offsetX + 14, wrap.clientWidth - 370)}px`;
     tip.style.top = `${Math.min(e.offsetY + 10, wrap.clientHeight - 120)}px`;
     tip.replaceChildren(h('b', {}, `${d.fname} · ${KIND_WORD[r.kind] || r.kind || ''}`), h('br'),
-      `Segments ${r.i0}–${r.i1} · ${fmtTime(r.t0)}–${fmtTime(r.t1)}`, h('br'),
+      `Segments ${r.i0} to ${r.i1} · ${fmtTime(r.t0)} to ${fmtTime(r.t1)}`, h('br'),
       `Feed ${d.feed}, bound by ${bindWord(r.binding)}`, h('br'),
       Number.isFinite(r.marginMin) ? `Headroom ×${fmt(r.marginMin, 2)} to the next limit` : '', Number.isFinite(r.driftMax) ? ` · wall drift up to ${fmt(r.driftMax, 1)} µm` : '',
       r.ap != null ? h('div', {}, `ap ${r.ap} mm · ae ${Math.round((r.ae || 0) * 100)}%${r.dial ? ` · dial ${r.dial}` : ''}${r.rpm ? ` · ${r.rpm} rpm` : ''}`) : '',
@@ -334,9 +334,9 @@ export function comparePane(prev, cur, setup) {
     const ca = (a && a.chosen) || {}, cb = (b && b.chosen) || {};
     const cmp = (x, y) => (x == null || y == null ? '' : y < x - 1e-9 ? 'better' : y > x + 1e-9 ? 'worse' : '');
     return h('tr', {}, h('td', {}, f.name),
-      h('td', {}, a ? `T${ca.tool} d${ca.dial} ap ${ca.ap_mm} ae ${Math.round((ca.ae_frac || 0) * 100)}%` : '—'), h('td', {}, b ? `T${cb.tool} d${cb.dial} ap ${cb.ap_mm} ae ${Math.round((cb.ae_frac || 0) * 100)}%` : '—'),
-      h('td', { class: 'n' }, ca.time_s ? fmtDur(ca.time_s) : '—'), h('td', { class: `n ${cmp(ca.time_s, cb.time_s)}` }, cb.time_s ? fmtDur(cb.time_s) : '—'),
-      h('td', { class: 'n' }, a ? `${fmt(a.predicted_error_mm * 1000, 1)} µm` : '—'), h('td', { class: `n ${cmp(a && a.predicted_error_mm, b && b.predicted_error_mm)}` }, b ? `${fmt(b.predicted_error_mm * 1000, 1)} µm` : '—'));
+      h('td', {}, a ? `T${ca.tool} d${ca.dial} ap ${ca.ap_mm} ae ${Math.round((ca.ae_frac || 0) * 100)}%` : '-'), h('td', {}, b ? `T${cb.tool} d${cb.dial} ap ${cb.ap_mm} ae ${Math.round((cb.ae_frac || 0) * 100)}%` : '-'),
+      h('td', { class: 'n' }, ca.time_s ? fmtDur(ca.time_s) : '-'), h('td', { class: `n ${cmp(ca.time_s, cb.time_s)}` }, cb.time_s ? fmtDur(cb.time_s) : '-'),
+      h('td', { class: 'n' }, a ? `${fmt(a.predicted_error_mm * 1000, 1)} µm` : '-'), h('td', { class: `n ${cmp(a && a.predicted_error_mm, b && b.predicted_error_mm)}` }, b ? `${fmt(b.predicted_error_mm * 1000, 1)} µm` : '-'));
   };
   const tot = p => Object.values((p && p.features) || {}).reduce((s, f) => s + ((f.chosen && f.chosen.time_s) || 0), 0);
   return h('div', { class: 'sheetdoc' }, h('h2', {}, `Compare solves: ${setup.name}`),

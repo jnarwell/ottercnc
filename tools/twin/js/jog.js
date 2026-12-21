@@ -90,7 +90,7 @@ export function createJog(ctx) {
   }
   function speedField(key, label, max, inc) {
     const nudge = s => `<button data-nudge="${key}" data-change="${s * inc}" aria-label="${s > 0 ? 'Increase' : 'Decrease'} ${label} feed by ${inc}">${svgIcon(s > 0 ? 'plus' : 'minus')}</button>`;
-    return `<div class="feedControl" title="1–${max} mm/min (server cap)"><label for="jog_${key}">${label}<small>max ${max}</small></label>` +
+    return `<div class="feedControl" title="1 to ${max} mm/min (server cap)"><label for="jog_${key}">${label}<small>max ${max}</small></label>` +
       `<div class="fieldBox">${nudge(-1)}<input type="number" aria-label="${label} feed in millimetres per minute" id="jog_${key}" value="${opts[key]}" min="1" max="${max}" step="any">${nudge(1)}</div></div>`;
   }
   function html(isStep) {

@@ -74,10 +74,10 @@ export function createHaas(app) {
         h('div', { class: 'v mono', 'data-tip': 'Machine coordinates' }, fmt(p[i], 3))]))),
       sec('Spindle · program', h('div', { class: 'pg' },
         ...row('Spindle', `${fmt(s.rpm || 0, 0)} rpm`),
-        ...row('Load', s.load_pct == null ? '—' : `${fmt(s.load_pct, 1)} %`, 'Spindle load, % of the drive rating'),
-        ...row('Tool', s.tool ? `T${s.tool}` : '—'),
-        ...row('Program', s.program || '—'),
-        ...row('Parts', s.parts == null ? '—' : String(s.parts), 'M30 counter #1'))),
+        ...row('Load', s.load_pct == null ? '-' : `${fmt(s.load_pct, 1)} %`, 'Spindle load, % of the drive rating'),
+        ...row('Tool', s.tool ? `T${s.tool}` : '-'),
+        ...row('Program', s.program || '-'),
+        ...row('Parts', s.parts == null ? '-' : String(s.parts), 'M30 counter #1'))),
       sec('Learned from cutting', learned(S.passive || {})),
       sec('Machine', about()));
   }

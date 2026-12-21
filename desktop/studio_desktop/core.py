@@ -41,11 +41,7 @@ ERROR_HTML = """<!DOCTYPE html><html><body style="margin:0;background:#0A3042;co
 font:13px -apple-system,'Segoe UI',system-ui,sans-serif;padding:40px"><h2 style="font-size:15px">OtterCNC could
 not start its server</h2><pre style="white-space:pre-wrap;color:#ffb4a8">{error}</pre>
 <p style="opacity:.75">Log: {log}. Machine &gt; Machine lets you pick another machine.</p></body></html>"""
-FIRST_RUN_TITLE = "Welcome to OtterCNC: which machine?"
-FIRST_RUN_TEXT = ("Start with the Simulator if you are new: it is a complete Shapeoko 4 XL in software, "
-                  "every workspace works and nothing physical moves. Choose the real machine when a "
-                  "Shapeoko is plugged in over USB; its port opens only when you press Connect. "
-                  "You can switch later in Machine > Machine.")
+MACHINE_TEXT = "The app restarts with the other machine. Your document and layout are kept."
 QUIT_TITLE = "Quit and STOP the machine?"
 
 
@@ -194,8 +190,9 @@ class Controller:
 
     # ---- first run and machine choice
     def needs_first_run(self) -> bool:
-        return not self.settings.first_run_done and not self.opts.get("machine_given") \
-            and not self.opts.get("smoke")
+        """Never asks before the window opens: the app starts on the Simulator and its own setup
+        wizard (in the page) adds the real machine, switching to USB through /api/desktop."""
+        return False
 
     def finish_first_run(self, machine: str | None) -> None:
         if machine in paths.MACHINES:
@@ -235,6 +232,9 @@ class Controller:
             return
         print(f"desktop: server up in {time.time() - t0:.2f} s", flush=True)
         self.embedded = emb
+        # the page's setup wizard can ask for the other machine (the shell confirms, then relaunches)
+        emb.app.desktop = {"machine": self.settings.machine,
+                           "switch": lambda m: self.shell.on_ui(self.shell.switch_to, m)}
         self.shell.on_ui(self.shell.show_page, emb.url)
         if self.opts.get("smoke"):
             threading.Thread(target=self.smoke, name="studio-smoke", daemon=True).start()

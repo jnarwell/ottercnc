@@ -6,6 +6,8 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   POST /api/studio/settings {field: value}     validated patch
   GET  /api/assistant                          switch, pairing token, connected assistants, how to connect
   POST /api/assistant/token                    a new pairing token (the old one stops working)
+  GET  /api/desktop                            inside the app? and which machine it runs (simulator or usb)
+  POST /api/desktop/machine {machine}          ask the app to restart on the other machine (person only)
   GET  /api/discover                           serial controllers (read-only probe), this server's machine
   POST /api/discover/bridge {host, port}       a LinuxCNC studio-bridge at that address?
   GET  /api/studio/library                     starting templates (a template per kind + shipped files)
@@ -149,6 +151,9 @@ class Router:
             h._json(200, {**S.public(S.load(app)), "default_machine": S.default_machine(app)})
         elif path == "/api/assistant":
             h._json(200, self.assistant(h))
+        elif path == "/api/desktop":
+            d = getattr(app, "desktop", None)
+            h._json(200, {"desktop": bool(d), "machine": d["machine"] if d else None})
         elif path == "/api/discover":
             from .discover import discover
             h._json(200, discover(app, self.sim))
@@ -233,6 +238,17 @@ class Router:
             if agent:
                 return self._human(h, "the intake and data sharing belong to the person at this computer")
             return self._tester_post(h, path, b)
+        elif path == "/api/desktop/machine":
+            if agent:
+                return self._human(h, "a person chooses which machine the app drives")
+            d = getattr(app, "desktop", None)
+            m = str(b.get("machine", ""))
+            if not d:
+                raise ValueError("this server is not running inside the OtterCNC app")
+            if m not in ("simulator", "usb"):
+                raise ValueError("machine is simulator or usb")
+            d["switch"](m)  # the app confirms, then restarts on that machine
+            h._json(200, {"asked": m})
         elif path == "/api/discover/bridge":
             from .discover import probe_bridge
             h._json(200, probe_bridge(str(b.get("host", "")), int(b.get("port", 0) or 0)))

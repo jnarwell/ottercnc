@@ -187,10 +187,10 @@ export function machinesView(app) {
     host.replaceChildren(...[
       section('l-param', prettyKey(k), h('div', { class: 'pg' },
         h('div', { class: 'l' }, 'Value'), h('div', { class: 'v mono' }, h('b', {}, fmtVal(p.value)), ` ${p.unit || ''}`),
-        h('div', { class: 'l' }, 'Uncertainty'), h('div', { class: 'v mono' }, p.sigma != null ? `± ${fmtVal(p.sigma)} ${p.unit || ''}` : '—'),
+        h('div', { class: 'l' }, 'Uncertainty'), h('div', { class: 'v mono' }, p.sigma != null ? `± ${fmtVal(p.sigma)} ${p.unit || ''}` : '-'),
         h('div', { class: 'l' }, 'Confidence'), h('div', { class: 'v' }, confidence(confPct(p.confidence), p.confidence, `${p.confidence}: ${p.confidence === 'measured' ? 'from a test on this machine' : p.confidence === 'estimated' ? 'from a fit, a vendor figure or a neighbouring tool' : 'a generic default'}`)),
-        h('div', { class: 'l' }, 'Source'), h('div', { class: 'v note' }, p.confidence === 'default' || p.source === 'template' ? 'typical for this kind of machine' : p.source || '—'),
-        h('div', { class: 'l' }, 'Date'), h('div', { class: 'v' }, p.confidence === 'default' ? 'not measured' : p.date || '—'))),
+        h('div', { class: 'l' }, 'Source'), h('div', { class: 'v note' }, p.confidence === 'default' || p.source === 'template' ? 'typical for this kind of machine' : p.source || '-'),
+        h('div', { class: 'l' }, 'Date'), h('div', { class: 'v' }, p.confidence === 'default' ? 'not measured' : p.date || '-'))),
       pending ? h('div', { class: 'card warn' }, h('div', { class: 'note' }, pending)) : null,
       section('l-meas', 'Measured by', tests.length ? h('div', {}, tests.map(t => h('div', { class: 'row between', style: { padding: '3px 0' } },
         h('span', {}, t.title, h('small', { class: 'muted' }, ` · ${t.minutes} min${t.cuts_metal ? ' · cuts metal' : ''}`)),
@@ -583,7 +583,7 @@ export function machinesView(app) {
 }
 
 function fmtVal(v) {
-  if (v == null) return '—';
+  if (v == null) return '-';
   if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1).replace(/\.0$/, '') : Math.abs(v) >= 1 ? v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') : v.toPrecision(3);
   if (Array.isArray(v)) return `${v.length} values`;
   if (typeof v === 'object') return `${Object.keys(v).length} values`;

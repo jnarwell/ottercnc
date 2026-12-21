@@ -7,7 +7,7 @@ import { bindWord } from '../ws/bindings.js';
 export const STEPS = [['part', 'Part'], ['plan', 'Plan'], ['setup', 'Setup'], ['cut', 'Cut'], ['check', 'Check']];
 export const PRIORITY = [['fastest', 'Fastest'], ['balanced', 'Balanced'], ['accurate', 'Safest']];
 
-export const fmtSecs = s => (s == null || !Number.isFinite(+s) ? '—' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`);
+export const fmtSecs = s => (s == null || !Number.isFinite(+s) ? '-' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`);
 
 /** done | needs | stale | todo for each step, from the document alone */
 export function stepStates(doc) {

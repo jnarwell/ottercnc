@@ -41,8 +41,8 @@ export function toolLibrary(app, { paint, onBack }) {
       const tr = h('tr', { class: `${st.sel === t.key ? 'on' : ''}${t.in_library ? '' : ' cat'}`, 'data-tool': t.key },
         h('td', {}, h('b', {}, toolTag(t.key)), ` ${String(t.name).replace(new RegExp(`^#${t.key} `), '')}`), h('td', {}, KIND_WORD[t.kind] || t.kind),
         h('td', { class: 'n mono' }, meas ? h('span', { 'data-tip': `nominal ${fmt(t.nominal_dia_mm, 3)} mm, measured ${t.measured.at.slice(0, 10)} by ${t.measured.by}` }, `${fmt(meas, 3)} mm`) : `${fraction(t.dia_mm)}`),
-        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.stickout_mm != null ? `${fmt(t.stickout_mm, 1)} mm` : '—'),
-        h('td', {}, t.coating || '—'), h('td', { class: `n${t.count === 0 ? ' bad' : ''}` }, t.count ?? '—'),
+        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.stickout_mm != null ? `${fmt(t.stickout_mm, 1)} mm` : '-'),
+        h('td', {}, t.coating || '-'), h('td', { class: `n${t.count === 0 ? ' bad' : ''}` }, t.count ?? '-'),
         h('td', {}, t.materials && t.materials.length ? `${t.materials.join(', ')} only` : t.in_library ? 'any material' : ''));
       tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); });
       return tr;

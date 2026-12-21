@@ -17,11 +17,11 @@ export function cameraPane(ctx, ws) {
   const marker = h('div', { class: 'cam-click', hidden: true });
   const nofeed = h('div', { class: 'cam-nofeed', hidden: true });
 
-  const dialV = h('div', { class: 'big' }, '—');
+  const dialV = h('div', { class: 'big' }, '-');
   const dialS = h('div', { class: 'small mono' }, '');
   const dialState = h('span', { class: 'lk' });
   const dialBox = h('div', { class: 'cam-read dial' }, h('div', { class: 'cr-h' }, icon('dial', 14), 'Dial', dialState), dialV, dialS);
-  const gaugeV = h('div', { class: 'big' }, '—');
+  const gaugeV = h('div', { class: 'big' }, '-');
   const gaugeS = h('div', { class: 'small mono' }, '');
   const gaugeState = h('span', { class: 'lk' });
   const gaugeBox = h('div', { class: 'cam-read gauge' }, h('div', { class: 'cr-h' }, icon('gauge', 14), 'Gauge', gaugeState), gaugeV, gaugeS);

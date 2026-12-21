@@ -76,7 +76,7 @@ export function toggle({ label, iconName, value, onChange, tip }) {
  * Number field with an axis/name tag you can drag to scrub (0.1 mm/px; Shift x10, Alt x0.1).
  * Arrow keys step inside the field. Value may be null (blank).
  */
-export function numField({ tag, color, value = null, step = 0.1, unit = 'mm', digits = 3, min, max, placeholder = '—', onChange, tip, width }) {
+export function numField({ tag, color, value = null, step = 0.1, unit = 'mm', digits = 3, min, max, placeholder = '-', onChange, tip, width }) {
   const input = h('input', { class: 'num-in', type: 'text', inputmode: 'decimal', spellcheck: 'false', placeholder, autocomplete: 'off' });
   const tagEl = h('span', { class: 'num-tag', 'data-tip': tip || 'Drag to scrub · Shift ×10 · Alt ×0.1', style: color ? { color } : null }, tag);
   const wrap = h('label', { class: 'num', style: width ? { width } : null }, tagEl, input, unit ? h('span', { class: 'num-unit' }, unit) : null);
@@ -141,7 +141,7 @@ export function trimNum(v, digits = 3) {
   return s === '-0' ? '0' : s;
 }
 
-export const fmtMM = (v, d = 3) => (v == null || !Number.isFinite(+v) ? '—' : (+v).toFixed(d).replace('-', '−'));
+export const fmtMM = (v, d = 3) => (v == null || !Number.isFinite(+v) ? '-' : (+v).toFixed(d).replace('-', '−'));
 
 /** Collapsible panel section; remembers open state. */
 export function section({ id, title, iconName, right, body, open = true }) {

@@ -94,13 +94,13 @@ export function createPanes(app, tools = null, tests = null) {
       const lv = a.level_db;
       level.firstChild.style.width = `${lv == null ? 0 : Math.max(0, Math.min(100, (lv + 80) * 1.25))}%`;
       level.firstChild.style.background = a.clipping ? 'var(--err)' : 'var(--ok)';
-      note.textContent = `${lv == null ? '—' : `${lv.toFixed(1)} dBFS`}${a.clipping ? ' · CLIPPING' : ''} · ${a.device || 'mic'}${a.recording ? ' · recording' : ''}`;
+      note.textContent = `${lv == null ? '-' : `${lv.toFixed(1)} dBFS`}${a.clipping ? ' · CLIPPING' : ''} · ${a.device || 'mic'}${a.recording ? ' · recording' : ''}`;
       const f = a.features || {};
       const cell = (k, v, s, c) => h('div', { class: 'read' }, h('small', {}, k), h('b', { style: c ? { color: c } : null }, v), h('small', { class: 'mono' }, s));
       reads.replaceChildren(
         cell('Spindle', f.rpm == null ? 'not heard' : `${Math.round(f.rpm).toLocaleString('en-US')} rpm`, f.spindle_hz ? `${fmt(f.spindle_hz, 1)} Hz` : 'searching', '#2f9e50'),
-        cell('Tooth pass', f.tooth_hz == null ? '—' : `${fmt(f.tooth_hz, 1)} Hz`, `${a.flutes || '?'} flutes`, '#7b61d6'),
-        cell('Chatter', f.chatter_db == null ? '—' : `${fmt(f.chatter_db, 1)} dB`, f.chatter_hz ? `@ ${Math.round(f.chatter_hz)} Hz` : '', '#d1453b'),
+        cell('Tooth pass', f.tooth_hz == null ? '-' : `${fmt(f.tooth_hz, 1)} Hz`, `${a.flutes || '?'} flutes`, '#7b61d6'),
+        cell('Chatter', f.chatter_db == null ? '-' : `${fmt(f.chatter_db, 1)} dB`, f.chatter_hz ? `@ ${Math.round(f.chatter_hz)} Hz` : '', '#d1453b'),
         cell('Governor', a.governor && a.governor.active ? 'ON' : 'off', (a.governor && a.governor.why) || ''));
       flutes.set(a.flutes || null);
     }

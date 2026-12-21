@@ -164,7 +164,7 @@ class WebShell:
             if not self.opts.get("smoke"):
                 self.ctl.finish_first_run(None)
             self.chosen.set()
-        html = (FIRST_RUN_HTML.format(title=core.FIRST_RUN_TITLE, text=core.FIRST_RUN_TEXT) if first
+        html = (FIRST_RUN_HTML.format(title='', text='') if first
                 else LOADING_HTML.format(machine=MACHINE_LABELS[self.ctl.settings.machine]))
         self.window = webview.create_window(
             self.title(), html=html,
@@ -175,7 +175,7 @@ class WebShell:
         self.window.events.loaded += self.on_loaded
 
     def title(self) -> str:
-        return f"{paths.APP_NAME} — {MACHINE_LABELS[self.ctl.settings.machine]}"
+        return f"{paths.APP_NAME}: {MACHINE_LABELS[self.ctl.settings.machine]}"
 
     def started(self) -> None:
         """pywebview is up (worker thread): first run, then the server."""

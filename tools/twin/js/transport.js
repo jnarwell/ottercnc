@@ -110,7 +110,7 @@ export function createTransport() {
     $('total').textContent = fmtClock(tot || 0);
     $('fill').style.width = `${Math.round((frac || 0) * 1000) / 10}%`;
     if (document.activeElement !== $('seek')) $('seek').value = Math.round((frac || 0) * 10000);
-    $('speedRead').textContent = v == null ? '—' : Number(v.toFixed(0)).toLocaleString('en-US');
+    $('speedRead').textContent = v == null ? '-' : Number(v.toFixed(0)).toLocaleString('en-US');
     $('playState').textContent = stateText;
     $('status').classList.toggle('run', !!run);
     $('play').innerHTML = svgIcon(playing ? 'pause' : 'play');

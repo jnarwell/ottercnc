@@ -14,8 +14,8 @@ export function resultsPane(ctx, ws) {
   let win = Number(localStorage.getItem('twin.chart.win')) || 30;
   const winSeg = chips(WINDOWS, win, v => { win = v; localStorage.setItem('twin.chart.win', v); }, { cls: 'seg' });
   const canvas = h('canvas', { class: 'chart' });
-  const legD = h('span', { class: 'lg' }, h('i', { style: { background: C_DIAL } }), 'dial ', h('b', { class: 'mono' }, '—'));
-  const legG = h('span', { class: 'lg' }, h('i', { style: { background: C_GAUGE } }), 'gauge ', h('b', { class: 'mono' }, '—'));
+  const legD = h('span', { class: 'lg' }, h('i', { style: { background: C_DIAL } }), 'dial ', h('b', { class: 'mono' }, '-'));
+  const legG = h('span', { class: 'lg' }, h('i', { style: { background: C_GAUGE } }), 'gauge ', h('b', { class: 'mono' }, '-'));
   const chartBox = h('div', { class: 'chartbox' }, h('div', { class: 'ch-top' }, legD, legG, h('span', { class: 'grow' }), winSeg), canvas);
   const runEl = h('div', { class: 'runres' });
   const histEl = h('div', { class: 'hist' });
@@ -119,8 +119,8 @@ export function resultsPane(ctx, ws) {
       g.fillText('No dial or gauge readings: lock them in the camera pane', padL + pw / 2, padT + ph / 2);
     }
     const lastD = [...vis].reverse().find(s => s.um != null), lastG = [...vis].reverse().find(s => s.n != null);
-    legD.lastChild.textContent = lastD ? `${lastD.um >= 0 ? '+' : '−'}${Math.abs(lastD.um).toFixed(1)} µm` : '—';
-    legG.lastChild.textContent = lastG ? `${lastG.n.toFixed(1)} N` : '—';
+    legD.lastChild.textContent = lastD ? `${lastD.um >= 0 ? '+' : '−'}${Math.abs(lastD.um).toFixed(1)} µm` : '-';
+    legG.lastChild.textContent = lastG ? `${lastG.n.toFixed(1)} N` : '-';
   }
   const fmtTick = (v, step) => (Math.abs(v) < 1e-9 ? '0' : v.toFixed(step < 1 ? (step < 0.1 ? 2 : 1) : 0));
   let lastDraw = 0;

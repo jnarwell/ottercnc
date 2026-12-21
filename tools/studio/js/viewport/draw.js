@@ -49,7 +49,7 @@ export function drawToolpath(g, proj, tp) {
   return out;
 }
 
-/** stock box in machine mm: {lo:[3], hi:[3], color} — dashed edges */
+/** stock box in machine mm: {lo:[3], hi:[3], color}: dashed edges */
 export function drawStockBox(g, proj, { lo, hi, color = '#8a6d3b' }) {
   const c = [];
   for (const z of [lo[2], hi[2]]) c.push([lo[0], lo[1], z], [hi[0], lo[1], z], [hi[0], hi[1], z], [lo[0], hi[1], z]);

@@ -4,8 +4,8 @@ Studio's own descriptors: the controller Capabilities, and a draft machine profi
 
 Confidence follows learn.analyses.controller_settings (the Grbl `$$` reader), so a LinuxCNC
 machine and a Grbl machine mean the same thing by the same word:
-  - max rates and accelerations: "measured", sigma 0 — the controller enforces them;
-  - travel (soft-limit span) and steps per mm (SCALE): "estimated" — configured, not measured;
+  - max rates and accelerations: "measured", sigma 0: the controller enforces them;
+  - travel (soft-limit span) and steps per mm (SCALE): "estimated": configured, not measured;
   - f-error limits, axis map: "measured" (they are what the controller does), source names the INI.
 Every source string starts with "controller-config:linuxcnc:" so the UI can label them
 "from controller config". No profile value is invented: what the INI does not say stays default.

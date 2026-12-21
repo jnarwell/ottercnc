@@ -68,8 +68,9 @@ package_mac() {
   rm -rf "$STAGE" "dist/$APP.dmg"
   mkdir -p "$STAGE"
   ditto "$BUNDLE" "$STAGE/$APP.app"
-  ln -s /Applications "$STAGE/Applications"
-  hdiutil create -quiet -volname "$APP" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "dist/$APP.dmg"
+  uv run --with pillow python make_dmg_bg.py "$STAGE"
+  tiffutil -cathidpicheck "$STAGE/dmg-bg.png" "$STAGE/dmg-bg-2x.png" -out "$STAGE/dmg-bg.tiff" 2>/dev/null
+  uv run --with dmgbuild dmgbuild -s dmg_settings.py -D app="$STAGE/$APP.app" -D bg="$STAGE/dmg-bg.tiff" "$APP" "dist/$APP.dmg"
   [ "$SIGN_ID" = - ] || codesign --force --timestamp --sign "$SIGN_ID" "dist/$APP.dmg"
   rm -rf "$STAGE"
   du -sh "$BUNDLE" "dist/$APP.dmg"

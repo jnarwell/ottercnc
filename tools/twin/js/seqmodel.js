@@ -19,7 +19,7 @@ export const MAX_WAIT_S = 10; // the server's MAX_DWELL_S
 export const isOffset = b => b.kind === 'by' || b.kind === 'back';
 export const isZMove = k => k === 'down' || k === 'lift';
 export const roundMM = v => Math.round(v * 10000) / 10000;
-export const coordStr = v => (Number.isFinite(v) ? String(+(+v).toFixed(3)).replace('-', '−') : '—');
+export const coordStr = v => (Number.isFinite(v) ? String(+(+v).toFixed(3)).replace('-', '−') : '-');
 export const xyzStr = p => p.map((v, i) => 'XYZ'[i] + ' ' + coordStr(v)).join('  ');
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 

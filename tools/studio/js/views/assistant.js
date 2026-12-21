@@ -42,7 +42,7 @@ export function openAssistant(app) {
           h('div', { class: 'row' }, button('Copy', { icon: 'nc', onClick: () => navigator.clipboard.writeText(text).then(() => toast(`Copied the ${name} setup`, 'ok'), () => toast('Copy failed: select the text and copy it', 'warn')) })),
           h('h3', { class: 'subh' }, 'Pairing'),
           checkbox('Require the pairing token (recommended)', info.require_token, v => app.saveSettings({ assistant: { require_token: v } }).then(load), { tip: 'Without it, any program on this computer that knows the address can act as an assistant' }),
-          info.require_token ? h('div', { class: 'row' }, h('code', { class: 'mono token' }, info.token || '—'), button('New token', { icon: 'redo', onClick: async () => { await app.post('/api/assistant/token', {}); load(); toast('New token: update your assistant\'s setup (the old one stops working now)', 'warn'); } })) : null,
+          info.require_token ? h('div', { class: 'row' }, h('code', { class: 'mono token' }, info.token || '-'), button('New token', { icon: 'redo', onClick: async () => { await app.post('/api/assistant/token', {}); load(); toast('New token: update your assistant\'s setup (the old one stops working now)', 'warn'); } })) : null,
           h('p', { class: 'note' }, `Studio answers at ${info.url || location.origin}, on this computer only (127.0.0.1).`)) : null),
       h('div', { class: 'mf' }, button('Close', { kind: 'primary', onClick: close })));
   }

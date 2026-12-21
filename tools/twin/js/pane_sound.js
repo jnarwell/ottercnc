@@ -11,7 +11,7 @@ const SPEC_MS = 70;
 const STALE_S = 1.0;
 const DB_FLOOR = -110, DB_SPAN = 90; // colour scale, as jog.html
 const RPM_MIN = 8000, RPM_MAX = 35000; // audio.configure limits
-const r1 = v => (v == null ? '—' : (+v).toFixed(1));
+const r1 = v => (v == null ? '-' : (+v).toFixed(1));
 
 /** violet -> magenta -> orange, as jog.html */
 function heat(v) {
@@ -37,9 +37,9 @@ export function soundPane(ctx, ws) {
 
   // --------------------------------------------------------------- level + features
   const levelBar = h('div', { class: 'aud-level' }, h('i'));
-  const levelTxt = h('div', { class: 'small mono aud-lt' }, '—');
+  const levelTxt = h('div', { class: 'small mono aud-lt' }, '-');
   const read = (ic, label) => {
-    const v = h('div', { class: 'big' }, '—'), s = h('div', { class: 'small mono' }, '');
+    const v = h('div', { class: 'big' }, '-'), s = h('div', { class: 'small mono' }, '');
     return { el: h('div', { class: 'cam-read aud-read' }, h('div', { class: 'cr-h' }, icon(ic, 14), label), v, s), v, s };
   };
   const rSpin = read('target', 'Spindle'), rTooth = read('chart', 'Tooth pass'), rChat = read('warning', 'Chatter'), rEng = read('sliders', 'Engagement');
@@ -141,13 +141,13 @@ export function soundPane(ctx, ws) {
     levelBar.firstChild.style.width = a.level_db == null ? '0' : `${Math.max(0, Math.min(100, ((a.level_db + 80) / 80) * 100))}%`;
     levelBar.classList.toggle('clip', !!a.clipping);
     levelTxt.textContent = !a.available ? (a.error || 'no audio in this app')
-      : `${a.device || '?'} · level ${r1(a.level_db)} dBFS · peak ${a.peak == null ? '—' : (+a.peak).toFixed(2)}${a.clipping ? ' · CLIPPING' : ''}${a.error ? ` · ${a.error}` : ''}`;
+      : `${a.device || '?'} · level ${r1(a.level_db)} dBFS · peak ${a.peak == null ? '-' : (+a.peak).toFixed(2)}${a.clipping ? ' · CLIPPING' : ''}${a.error ? ` · ${a.error}` : ''}`;
     const f = a.features || {};
-    const put = (r, v, sub) => { r.v.textContent = v; r.v.classList.toggle('dim', v === '—' || v === 'not heard'); r.s.textContent = sub; };
+    const put = (r, v, sub) => { r.v.textContent = v; r.v.classList.toggle('dim', v === '-' || v === 'not heard'); r.s.textContent = sub; };
     put(rSpin, f.rpm == null ? 'not heard' : `${Math.round(f.rpm).toLocaleString('en-US')} rpm`, f.spindle_hz == null ? (a.rpm_hint ? `hint ${a.rpm_hint} rpm` : 'searching 9k - 33.6k rpm') : `${r1(f.spindle_hz)} Hz`);
-    put(rTooth, f.tooth_hz == null ? '—' : `${r1(f.tooth_hz)} Hz`, f.tooth_db == null ? `${a.flutes || '?'} flutes` : `${r1(f.tooth_db)} dB · ${a.flutes || '?'} flutes`);
-    put(rChat, f.chatter_db == null ? '—' : `${r1(f.chatter_db)} dB`, f.chatter_hz ? `@ ${Math.round(f.chatter_hz)} Hz` : '');
-    put(rEng, f.broadband_db == null ? '—' : `${r1(f.broadband_db)} dB`, f.flatness == null ? '' : `flatness ${(+f.flatness).toFixed(2)}`);
+    put(rTooth, f.tooth_hz == null ? '-' : `${r1(f.tooth_hz)} Hz`, f.tooth_db == null ? `${a.flutes || '?'} flutes` : `${r1(f.tooth_db)} dB · ${a.flutes || '?'} flutes`);
+    put(rChat, f.chatter_db == null ? '-' : `${r1(f.chatter_db)} dB`, f.chatter_hz ? `@ ${Math.round(f.chatter_hz)} Hz` : '');
+    put(rEng, f.broadband_db == null ? '-' : `${r1(f.broadband_db)} dB`, f.flatness == null ? '' : `flatness ${(+f.flatness).toFixed(2)}`);
     govLine.replaceChildren(icon(gv.active ? 'flag' : 'info', 14), h('b', {}, `Governor ${gv.active ? 'ON' : 'off'}`), gv.why && gv.why !== 'off' ? h('span', { class: 'muted' }, gv.why) : null);
     govLine.classList.toggle('on', !!gv.active);
     flutes.set(a.flutes ?? null);

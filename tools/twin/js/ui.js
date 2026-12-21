@@ -93,5 +93,5 @@ export function field(id, label, value, unit, min, max, step = 'any') {
   return `<label class="field">${esc(label)}<span class="fieldBox"><input type="number" id="${id}" value="${value}" min="${min}" max="${max}" step="${step}"><small>${esc(unit)}</small></span></label>`;
 }
 
-export const fmt3 = v => (v == null || !Number.isFinite(+v) ? '—' : (+v).toFixed(3).replace('-', '−'));
+export const fmt3 = v => (v == null || !Number.isFinite(+v) ? '-' : (+v).toFixed(3).replace('-', '−'));
 export const fmtNum = v => Number((+v).toFixed(1)).toLocaleString('en-US');

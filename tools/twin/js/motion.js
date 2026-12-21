@@ -159,7 +159,7 @@ function makeSampler(segs, total, pts) {
 }
 
 export function fmtDuration(s) {
-  if (!Number.isFinite(s)) return '—';
+  if (!Number.isFinite(s)) return '-';
   if (s < 10) return s.toFixed(1) + ' s';
   if (s < 90) return Math.round(s) + ' s';
   const m = Math.floor(s / 60), r = Math.round(s % 60);
@@ -168,7 +168,7 @@ export function fmtDuration(s) {
 
 /** Clock text for the transport: 0:04.2 */
 export function fmtClock(s) {
-  if (!Number.isFinite(s)) return '—';
+  if (!Number.isFinite(s)) return '-';
   const m = Math.floor(s / 60), r = s - m * 60;
   return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
 }

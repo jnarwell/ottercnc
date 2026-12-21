@@ -210,7 +210,7 @@ export function checkStep(app, job) {
         h('p', { class: 'lead' }, 'Measure only these. The result goes to the machine\'s history next to what the plan predicted.'),
         h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Size', 'Nominal', 'Tolerance', 'Predicted', 'Measured', 'Result'].map(x => h('th', {}, x))),
           rows.map(r => h('tr', {}, h('td', {}, r.feature), h('td', {}, r.what), h('td', { class: 'n mono' }, fmt(r.nominal_mm, 3)), h('td', { class: 'n mono' }, `±${fmt(r.tolerance_mm, 3)}`),
-            h('td', { class: 'n mono' }, r.predicted_error_mm == null ? '—' : `±${fmt(r.predicted_error_mm, 3)}`),
+            h('td', { class: 'n mono' }, r.predicted_error_mm == null ? '-' : `±${fmt(r.predicted_error_mm, 3)}`),
             h('td', {}, done ? fmt(r.measured_mm, 3) : stepper({ value: r.measured_mm, step: 0.01, min: 0, max: 5000, unit: 'mm', digits: 3, label: `${r.feature} measured`, onChange: v => { meas.set(r.id, v); job.paint(); } })),
             h('td', { class: r.ok == null ? '' : r.ok ? 'ok' : 'bad' }, r.ok == null ? '' : `${r.ok ? 'in' : 'OUT'} (${r.error_mm > 0 ? '+' : ''}${fmt(r.error_mm * 1000, 0)} µm)`)))),
         done ? h('div', { class: 'note ok' }, 'Sent to the machine\'s history.') : button('Send to the machine\'s profile', { icon: 'send', kind: 'primary', disabled: rows.every(r => r.measured_mm != null) ? '' : 'Measure every feature first', onClick: () => submit(rows) }));

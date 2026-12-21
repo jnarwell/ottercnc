@@ -10,7 +10,7 @@ import { h, icon } from '../core/dom.js';
 import { button, chips } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 
-export const fmtS = s => (s == null || !Number.isFinite(s) ? '—' : s >= 90 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`);
+export const fmtS = s => (s == null || !Number.isFinite(s) ? '-' : s >= 90 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`);
 
 /** {frac, eta_s, elapsed_s} for a running suite from the catalog's est_s per test */
 export function suiteProgress(su, tests, t0, now = Date.now() / 1000) {
@@ -67,11 +67,11 @@ export function createTests(app) {
     const camWhy = !cam.running ? 'camera not running' : '';
     return h('div', { class: 'instr pg' },
       h('div', { class: 'l' }, 'Dial'), h('div', { class: 'v row' },
-        h('span', { class: 'mono', 'data-k': 'dial' }, d.locked ? `${d.um ?? '—'} µm · ${d.div ?? '—'} div · conf ${d.conf ?? '—'}` : 'not locked'),
+        h('span', { class: 'mono', 'data-k': 'dial' }, d.locked ? `${d.um ?? '-'} µm · ${d.div ?? '-'} div · conf ${d.conf ?? '-'}` : 'not locked'),
         button(d.locked ? 'Re-lock' : 'Lock dial', { icon: 'lock', tip: 'Find the dial in the camera frame', disabled: camWhy || ((b.suite || {}).running ? 'a suite is running' : ''), onClick: () => app.act('/api/dial/lock', {}, { what: 'lock dial', okMsg: 'Dial locked' }).then(() => paint(true)) }),
         button('Zero', { kind: 'ghost', tip: 'Zero the dial reading here (view only)', disabled: d.locked ? '' : 'lock the dial first', onClick: () => app.act('/api/dial/zero', {}, { what: 'zero dial', okMsg: 'Dial zeroed' }) })),
       h('div', { class: 'l' }, 'Gauge'), h('div', { class: 'v row' },
-        h('span', { class: 'mono', 'data-k': 'gauge' }, g.locked ? `${g.newton ?? '—'} N` : 'not locked'),
+        h('span', { class: 'mono', 'data-k': 'gauge' }, g.locked ? `${g.newton ?? '-'} N` : 'not locked'),
         button(g.locked ? 'Re-lock' : 'Lock gauge', { icon: 'lock', tip: 'Find the force gauge display in the camera frame', disabled: camWhy, onClick: () => app.act('/api/gauge/lock', {}, { what: 'lock gauge', okMsg: 'Gauge locked' }).then(() => paint(true)) })));
   }
 
@@ -97,8 +97,8 @@ export function createTests(app) {
     if (txt) txt.textContent = p ? `${Math.round(p.frac * 100)}% · ${su.test || ''} step ${su.step}/${su.steps} · ${fmtS(p.elapsed_s)} elapsed · about ${fmtS(p.eta_s)} left${su.hold ? ` · ${su.hold.label} ${(+su.hold.left_s).toFixed(1)} s` : ''}` : su.msg || '';
     const b = bench(), d = b.dial || {}, g = b.gauge || {};
     const de = host.querySelector('[data-k="dial"]'), ge = host.querySelector('[data-k="gauge"]');
-    if (de) de.textContent = d.locked ? `${d.um ?? '—'} µm · ${d.div ?? '—'} div · conf ${d.conf ?? '—'}` : 'not locked';
-    if (ge) ge.textContent = g.locked ? `${g.newton ?? '—'} N` : 'not locked';
+    if (de) de.textContent = d.locked ? `${d.um ?? '-'} µm · ${d.div ?? '-'} div · conf ${d.conf ?? '-'}` : 'not locked';
+    if (ge) ge.textContent = g.locked ? `${g.newton ?? '-'} N` : 'not locked';
   }
 
   function promptCard() {

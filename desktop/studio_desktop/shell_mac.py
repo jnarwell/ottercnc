@@ -75,8 +75,8 @@ def _alert(title: str, text: str, buttons: list[str], style: int = 1) -> int:
 
 
 def choose_machine(current: str, first_run: bool) -> str | None:
-    text = core.FIRST_RUN_TEXT
-    title = core.FIRST_RUN_TITLE if first_run else f"Which machine should {paths.APP_NAME} use?"
+    text = core.MACHINE_TEXT
+    title = f"Which machine should {paths.APP_NAME} use?"
     buttons = ["Simulator", "Shapeoko (USB)"] + ([] if first_run else ["Cancel"])
     i = _alert(title, text, buttons)
     return {0: "simulator", 1: "usb"}.get(i)
@@ -169,7 +169,7 @@ class Shell(NSObject):
         w, h = min(1600, frame.size.width), min(1000, frame.size.height)
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, max(w, MIN_W), max(h, MIN_H)), STYLE, NSBackingStoreBuffered, False)
-        win.setTitle_(f"{paths.APP_NAME} — {MACHINE_LABELS[self.settings.machine]}")
+        win.setTitle_(f"{paths.APP_NAME}: {MACHINE_LABELS[self.settings.machine]}")
         win.setContentMinSize_((MIN_W, MIN_H))
         win.setReleasedWhenClosed_(False)
         win.setDelegate_(self)

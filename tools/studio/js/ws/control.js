@@ -5,7 +5,7 @@
 import { h, icon, $, fmt } from '../core/dom.js';
 import * as C from '../core/commands.js';
 import { section, button, stepper, chips, segmented } from '../ui/components.js';
-import { droView } from './dro.js';
+import { droView, droSource } from './dro.js';
 import { menu, toast, modal } from '../ui/overlay.js';
 import { createTree } from '../ui/tree.js';
 import { machineState } from '/twin/js/shell.js';
@@ -371,7 +371,7 @@ export function controlWorkspace(app) {
   function paintReadout() {
     if (!dro.seg || !dro.seg.isConnected) buildReadout();
     const s = getState();
-    const d = droView(s.twin, s.frame);
+    const d = (({ tw: dt, pref }) => droView(dt, pref))(droSource(s));
     if (dro.seg.set) dro.seg.set(d.frame);
     d.values = d.values || [null, null, null];
     dro.v.forEach((el, i) => { const txt = d.values[i] == null ? '—' : fmt(d.values[i] / app.unitScale(), 3); if (el.textContent !== txt) el.textContent = txt; el.classList.toggle('unknown', d.unknown); });

@@ -32,6 +32,12 @@ from controllers import haas_proto as HP
 from controllers.haas_model import WORK_OFFSETS, HaasMachine, MachineSpec
 
 FORBIDDEN_PORTS = (8765,)
+# Options the simulated control lists under ControlOptionsFeatures. The ids and names are the
+# simulator's own guesses (the VF-4 capture [C] shows only MaxPurchSpindleSpeed there); Studio
+# lists whatever a real control publishes in that component, so nothing depends on these names.
+SIM_OPTIONS = (("optrigidtap", "RigidTapping", "ON"), ("opttsc", "ThroughSpindleCoolant", "OFF"),
+               ("opthsm", "HighSpeedMachining", "ON"), ("optmacros", "Macros", "ON"),
+               ("opttcpockets", "ToolChangerPockets", "20"))
 CAPTURE_FORMAT = "otter-haas-capture/1"
 
 
@@ -80,7 +86,8 @@ def probe_xml(m: HaasMachine) -> str:
         "Lengthandwear lengthandwearmill LengthAndWearMill": [(i, "EVENT", "MESSAGE", n) for i, n in (
             ("lengthgeo", "LengthGeometry"), ("lengthwear", "LengthWear"), ("diamgeo", "DiameterGeometry"),
             ("diamwear", "DiameterWear"), ("pocket", "Pocket"))],
-        "Controloptionsfeatures cof ControlOptionsFeatures": [("maxpurchspindlesp", "EVENT", "MESSAGE", "MaxPurchSpindleSpeed")],
+        "Controloptionsfeatures cof ControlOptionsFeatures": [("maxpurchspindlesp", "EVENT", "MESSAGE", "MaxPurchSpindleSpeed"),
+                                                              *[(i, "EVENT", "MESSAGE", n) for i, n, _ in SIM_OPTIONS]],
     }
     comps = []
     for head, its in items.items():
@@ -157,7 +164,8 @@ def current_xml(m: HaasMachine, seq: _Seq) -> str:
             ev("Message", "diamgeo", "DiameterGeometry", _list(dg)), ev("Message", "diamwear", "DiameterWear", _list(dw)),
             ev("Message", "pocket", "Pocket", ",".join(str(p) for p in pockets))]) + "</Events>"),
         ("Controloptionsfeatures", "cof", "ControlOptionsFeatures",
-         f"<Events>{ev('Message', 'maxpurchspindlesp', 'MaxPurchSpindleSpeed', f'{s.max_rpm:.0f}')}</Events>"),
+         f"<Events>{ev('Message', 'maxpurchspindlesp', 'MaxPurchSpindleSpeed', f'{s.max_rpm:.0f}')}"
+         + "".join(ev("Message", i, n, v) for i, n, v in SIM_OPTIONS) + "</Events>"),
     ]
     body = "".join(f'<ComponentStream component="{c}" componentId="{i}" name="{n}">{x}</ComponentStream>' for c, i, n, x in streams)
     avail = f'<ComponentStream component="Device" componentId="dev1" name="Machine"><Events>{ev("Availability", "avail", "Availability", "AVAILABLE")}</Events></ComponentStream>'

@@ -4,6 +4,7 @@
 import { h, fmt } from '../core/dom.js';
 import { button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
+import { identityRows, optionChips, readAt } from '../views/machine_haas.js';
 
 const STATE_CLS = { Run: 'run', Idle: 'ok', Hold: 'warn', Alarm: 'bad' };
 const CONF_CLS = { high: 'ok', medium: 'info', low: '' };
@@ -14,6 +15,8 @@ export function haasActive(s) {
   const m = (st.machines || []).find(x => x.id === st.active_machine);
   return m && m.connection && m.connection.kind === 'haas' ? m : null;
 }
+
+export { modelInfo } from './haas_model.js';
 
 export function isHaas(app, machineId) {
   const m = ((app.settings() || {}).machines || []).find(x => x.id === machineId);
@@ -38,7 +41,7 @@ export function createHaas(app) {
     busy = false;
     set({ haas: r.ok ? { id: m.id, ...r.data } : { id: m.id, error: r.error } });
   }
-  function start() { if (!timer) { timer = setInterval(poll, 1000); poll(); } }
+  function start() { if (!timer) { timer = setInterval(poll, 500); poll(); } }
   function stop() { clearInterval(timer); timer = 0; }
 
   async function relearn() {
@@ -91,15 +94,13 @@ export function createHaas(app) {
   }
   function about() {
     const c = control || {};
-    const id = c.identity || {}, sv = c.services || {};
+    const row = (l, v, tip) => [h('div', { class: 'l' }, l), h('div', { class: 'v mono', 'data-tip': tip || null }, v)];
     return h('div', {},
-      h('div', { class: 'pg' },
-        ...row('Model', `${id.model || '?'} · ${id.serial || ''}`),
-        ...row('Software', id.software || '?'),
-        ...row('Links', [sv.mtconnect ? 'MTConnect' : null, sv.mdc ? 'MDC' : null].filter(Boolean).join(' + ') || 'none'),
+      h('div', { class: 'pg' }, ...identityRows(c),
         ...row('Units', c.units === 'inch' ? 'inch' : 'mm', 'Setting 9 on the control'),
         ...row('Tools read', String(Object.keys(c.tool_table || {}).length)),
-        ...row('Read', (c.read_at || '').replace('T', ' '), 'Read from the control')),
+        ...row('Read', readAt(c.read_at), 'Read from the control')),
+      optionChips(c.options),
       h('div', { class: 'row wrap' }, button('Read the control again', { icon: 'learn', onClick: relearn })));
   }
   const sig = () => {

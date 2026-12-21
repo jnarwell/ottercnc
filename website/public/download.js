@@ -78,21 +78,18 @@
       } else if (f) {
         li.classList.add("dl-missing");
         li.querySelector("span").textContent = "not in this release";
+        const card = document.querySelector(`.oscard[href="${a.getAttribute("href")}"]`);
+        if (card) { card.classList.add("missing"); card.querySelector("span").textContent = "coming soon"; }
       }
     }
     if (f) $("dl-version").textContent = `Version ${f.version}${f.date ? `, ${f.date}` : ""}. Free and open source.`;
 
-    const btn = $("dl-primary");
     const li = who.key && document.querySelector(`#dl-list li[data-key="${who.key}"]`);
-    if (li && !li.classList.contains("dl-missing")) {
-      btn.href = li.querySelector("a").href;
-      btn.textContent = LABEL[who.key];
-      btn.dataset.key = who.key;
-      li.classList.add("dl-this");
-    } else {
-      btn.textContent = who.os === "mobile" ? "OtterCNC runs on a computer: see all downloads" : "See all downloads";
-      btn.href = "#all";
-    }
+    if (li && !li.classList.contains("dl-missing")) li.classList.add("dl-this");
+    // the icon for this computer stands out; an Intel Mac gets the Intel build behind the Mac icon
+    const mine = document.querySelector(`.os a[href="/download/${who.os}"]`);
+    if (mine) mine.classList.add("mine");
+    if (who.key === "macos-x86_64" && mine) mine.href = "/download/mac-intel";
     if (NOTE[who.os]) {
       $("dl-note").textContent = NOTE[who.os];
       $("dl-note").hidden = false;

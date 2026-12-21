@@ -13,6 +13,7 @@ import { soft, taskBar } from '../ws/tasks.js';
 import { emptyState } from '../ws/mfg_sim.js';
 import { toolLibrary } from './toollib_view.js';
 import { probeCard, importFromUrl, exportBundle } from './machine_extra.js';
+import { haasCard } from './machine_haas.js';
 import { keyWords, plainError, plainNote } from '../core/humane.js';
 import { planView } from './machines_plan.js';
 
@@ -40,7 +41,7 @@ export function machinesView(app) {
   const notHere = () => (avail() === false ? app.NOT_HERE('learn') : '');
   const mid = () => st.machine;
   const tools = toolLibrary(app, { paint: () => paint(), onBack: () => { st.view = 'programme'; paint(); } });
-  const probes = {};
+  const probes = {}, haasInfo = {};
 
   // ---------------------------------------------------------------- data
   async function load() {
@@ -255,6 +256,7 @@ export function machinesView(app) {
         h('p', { class: 'cando' }, canDo),
         h('div', { class: 'covm', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(ps.length), 'aria-valuenow': String(meas), 'aria-label': 'Values measured' },
           h('div', { class: 'mbar' }, h('i', { style: { width: `${Math.round(pct * 100)}%` } })), h('span', {}, `${meas} of ${ps.length} values measured`))),
+      mine && mine.connection.kind === 'haas' ? haasCard(app, st.machine, () => paint(), haasInfo, { onRead: r => { if (r.ok) load(); else toast(r.error, 'bad', { title: 'Read the control' }); } }) : null,
       open() ? h('div', { class: 'card warn' }, h('div', { class: 'row between' }, h('span', {}, `Test in progress: ${(testOf(st.session.test_id) || {}).title || 'a test'}`), button('Continue', { icon: 'wizard', kind: 'primary', onClick: showWizard }))) : null,
       h('div', { class: 'row between subrow' }, h('h3', { class: 'subh' }, `Measure next${goals.length ? ` for ${goals.join(', ')}` : ''}`),
         h('div', { class: 'row' }, st.plan ? button('Your plan', { icon: 'wizard', kind: 'ghost', onClick: () => { st.view = 'plan'; app.track('plan_view'); paint(); } }) : null, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }), button('Equipment on hand', { icon: 'measure', kind: 'ghost', onClick: () => { st.view = 'equipment'; paint(); } }))),

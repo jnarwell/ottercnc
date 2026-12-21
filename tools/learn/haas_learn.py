@@ -75,19 +75,32 @@ def load_control(machine_id: str, root: Path | None = None) -> dict | None:
         return None
 
 
-def read_control(reader) -> dict:
-    """Everything the control tells us in the first minute, with when. reader: controllers.haas.HaasReader."""
+def read_control(reader, with_raw: bool = False) -> dict:
+    """Everything the control tells us in the first minute, with when. reader: controllers.haas.HaasReader.
+    Identity (model, serial, software, control generation), options and data items come from the
+    control itself (controllers.haas_discover); nobody is asked for them. with_raw: also the exact
+    replies, under "raw" (for the capture; not kept in control.json)."""
     found = reader.probe()
     if not found.ok:
         raise RuntimeError(found.message(reader.host))
-    ident = reader.identity()
-    return {"source": READ_SOURCE, "read_at": dt.datetime.now().isoformat(timespec="seconds"),
-            "host": reader.host, "ports": {"mtconnect": reader.mtc_port, "mdc": reader.mdc_port},
-            "services": {"mtconnect": found.mtconnect, "mdc": found.mdc},
-            "identity": ident, "units": reader.units(), "travel_mm": reader.travel_mm(),
-            "max_rpm": reader.max_rpm(),
-            "tool_table": {str(k): v for k, v in reader.tool_table().items()},
-            "work_offsets": reader.work_offsets()}
+    disc = reader.discover()
+    out = {"source": READ_SOURCE, "read_at": dt.datetime.now().isoformat(timespec="seconds"),
+           "host": reader.host, "ports": {"mtconnect": reader.mtc_port, "mdc": reader.mdc_port},
+           "services": {"mtconnect": found.mtconnect, "mdc": found.mdc},
+           "identity": disc["identity"], "generation": disc["generation"], "options": disc["options"],
+           "data_items": disc["data_items"], "formats": disc["formats"],
+           "units": reader.units(), "travel_mm": reader.travel_mm(),
+           "max_rpm": reader.max_rpm(),
+           "tool_table": {str(k): v for k, v in reader.tool_table().items()},
+           "work_offsets": reader.work_offsets()}
+    return {**out, "raw": disc["raw"]} if with_raw else out
+
+
+def controller_label(read: dict) -> str:
+    """'Haas NGC 100.24.000.1012', from what the control said (generation and software)."""
+    ident = read.get("identity") or {}
+    gen = (read.get("generation") or {}).get("generation") or ident.get("generation") or ""
+    return " ".join(x for x in ("Haas", gen if gen != "unknown" else "", ident.get("software", "")) if x)
 
 
 def params_from_read(read: dict) -> dict[str, dict]:
@@ -107,24 +120,45 @@ def params_from_read(read: dict) -> dict[str, dict]:
 
 
 def learn_on_connect(machine_id: str, reader, root: Path | None = None, actor: str = "haas") -> dict:
-    """Read the control and write it down: control.json (full read), profile params, history."""
+    """Read the control and write it down: control.json (full read), profile params and the
+    controller line, history; the first time, the raw replies too (controllers.haas_capture)."""
+    from controllers import haas as H
+    from controllers import haas_capture as HC
     read = read_control(reader)
     P.write_json(control_path(machine_id, root), read)
     new = params_from_read(read)
+    ev = {"event": "learned on connect", "from": READ_SOURCE, "read_at": read["read_at"], "host": read["host"]}
     if new:
-        P.apply_update(machine_id, new, {"event": "learned on connect", "from": READ_SOURCE,
-                                         "read_at": read["read_at"], "host": read["host"]}, actor, root)
+        P.apply_update(machine_id, new, ev, actor, root)
+    _set_controller(machine_id, controller_label(read), ev, actor, root)
+    try:
+        cap = HC.save_once(machine_id, "connect", lambda: H.capture_with(reader), root)
+    except (OSError, RuntimeError, ValueError) as exc:  # a capture never blocks learning
+        cap, read = None, {**read, "capture_error": str(exc)}
     from learn import programme as PG
     st = PG.load_state(machine_id, root)
     PG.save_state({**st, "tests": {**st["tests"], "haas-control": {
         "status": "done", "date": read["read_at"][:10], "session": "connect"}}}, root)
-    return {"read": read, "profile_keys": sorted(new)}
+    return {"read": read, "profile_keys": sorted(new), "capture": str(cap) if cap else None}
+
+
+def _set_controller(machine_id: str, label: str, ev: dict, actor: str, root: Path | None) -> None:
+    """The profile's controller line, as the control reports it (one history row when it changes)."""
+    prof = P.load_profile(machine_id, root)
+    if not label or prof.get("controller") == label:
+        return
+    P.save_profile({**prof, "controller": label}, root)
+    P.append_history(machine_id, {"key": None, "before": None, "after": None, "actor": actor,
+                                  "evidence": {**ev, "event": "controller read from the control",
+                                               "before": prof.get("controller"), "after": label}}, root)
 
 
 def create_haas_machine(machine_id: str, name: str, model: str, software: str, root: Path | None = None,
-                        actor: str = "user") -> dict:
-    """A new kind-"mill" profile with the VF-series priors on top of the mill template."""
-    P.create_machine(machine_id, name, "mill", f"Haas NGC {software}".strip(), root, actor=actor)
+                        actor: str = "user", generation: str = "") -> dict:
+    """A new kind-"mill" profile with the VF-series priors on top of the mill template. model,
+    software and generation are what the control reported (never asked of the person)."""
+    label = controller_label({"identity": {"software": software}, "generation": {"generation": generation}})
+    P.create_machine(machine_id, name, "mill", label, root, actor=actor)
     return P.apply_update(machine_id, vf_template(model), {"event": "Haas VF template", "model": model,
                                                            "source": _HAAS_SHEET}, actor, root)
 

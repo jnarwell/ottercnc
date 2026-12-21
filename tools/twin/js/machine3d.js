@@ -1,4 +1,4 @@
-// The Shapeoko 4 XL as a three.js model: base, gantry (moves in Y), carriage (X), Z slide and
+// The Shapeoko 4 XL as a three.js model (the router; machines3d.js picks a model by machine kind): base, gantry (moves in Y), carriage (X), Z slide and
 // router. Ported from the design reference (Twin-Offline.html, which modelled the 4 XXL from the
 // Carbide 3D assembly guide); the Y depth here is the XL's, from our travel. Dimensions in mm in
 // machine coordinates (home back-right-top = 0, all axes negative). Internal profiles and the bed
@@ -62,6 +62,36 @@ export function canvasTex(w, h) {
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Merge static hardware separately for each moving frame, for both renderers.
+export function batch(parent) {
+  const sets = new Map();
+  for (const part of parent.children.slice()) {
+    if (!part.isMesh || part.material.map || part.material.transparent || part.userData.solo) continue;
+    part.updateMatrix();
+    const geo = part.geometry.clone().applyMatrix4(part.matrix);
+    if (!sets.has(part.material)) sets.set(part.material, []);
+    sets.get(part.material).push(geo);
+    parent.remove(part);
+  }
+  for (const [mat, items] of sets) {
+    const positions = [],
+      normals = [],
+      indices = [];
+    for (const geo of items) {
+      const offset = positions.length / 3;
+      for (const v of geo.attributes.position.array) positions.push(v);
+      for (const v of geo.attributes.normal.array) normals.push(v);
+      if (geo.index) for (const i of geo.index.array) indices.push(i + offset);
+      else for (let i = 0; i < geo.attributes.position.count; i++) indices.push(i + offset);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geo.setIndex(indices);
+    addMesh(parent, geo, mat, 0, 0, 0);
+  }
+}
 
 export function buildMachine(dims) {
   const root = new THREE.Group(),
@@ -460,35 +490,6 @@ export function buildMachine(dims) {
         cord.geometry = new THREE.TubeGeometry(line, 28, 4.6, 9, false);
       } else cord = addMesh(carriage, new THREE.TubeGeometry(line, 28, 4.6, 9, false), rubber, 0, 0, 0);
       priorZ = z;
-    }
-  }
-  // Merge static hardware separately for each moving frame, for both renderers.
-  function batch(parent) {
-    const sets = new Map();
-    for (const part of parent.children.slice()) {
-      if (!part.isMesh || part.material.map) continue;
-      part.updateMatrix();
-      const geo = part.geometry.clone().applyMatrix4(part.matrix);
-      if (!sets.has(part.material)) sets.set(part.material, []);
-      sets.get(part.material).push(geo);
-      parent.remove(part);
-    }
-    for (const [mat, items] of sets) {
-      const positions = [],
-        normals = [],
-        indices = [];
-      for (const geo of items) {
-        const offset = positions.length / 3;
-        for (const v of geo.attributes.position.array) positions.push(v);
-        for (const v of geo.attributes.normal.array) normals.push(v);
-        if (geo.index) for (const i of geo.index.array) indices.push(i + offset);
-        else for (let i = 0; i < geo.attributes.position.count; i++) indices.push(i + offset);
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-      geo.setIndex(indices);
-      addMesh(parent, geo, mat, 0, 0, 0);
     }
   }
   for (const node of [base, gantry, carriage, slide, router]) batch(node);

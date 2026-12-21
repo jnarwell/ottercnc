@@ -22,15 +22,16 @@ export function studioEnvironment() {
 /** Floor: a shadow catcher plus a blurred contact shadow under the machine. */
 export function floor(scene, dims) {
   const cy = dims.front + dims.depth / 2;
+  const fz = dims.floor ?? -168.6; // the router's feet; a VMC says where its floor is
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(15000, 15000), new THREE.ShadowMaterial({ opacity: 0.115, color: 0x32394d }));
-  shadow.position.set(dims.cx, cy, -168.6);
+  shadow.position.set(dims.cx, cy, fz);
   shadow.receiveShadow = true;
   const blur = canvasTex(1024, 768);
   blur.g.fillStyle = 'rgba(31,39,51,.54)';
   blur.g.filter = 'blur(29px)';
   blur.g.fillRect(110, 134, 808, 500);
-  const contact = new THREE.Mesh(new THREE.PlaneGeometry(1560, dims.depth * 1.37), new THREE.MeshBasicMaterial({ map: blur.tx, transparent: true, depthWrite: false }));
-  contact.position.set(dims.cx, cy, -168.45);
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(dims.kind === 'vmc' ? dims.width * 1.3 : 1560, dims.depth * 1.37), new THREE.MeshBasicMaterial({ map: blur.tx, transparent: true, depthWrite: false }));
+  contact.position.set(dims.cx, cy, fz + 0.15);
   scene.add(shadow, contact);
   return { shadow, contact };
 }

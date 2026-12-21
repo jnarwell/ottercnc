@@ -5,51 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download OtterCNC</title>
 <meta name="description" content="Download OtterCNC for Mac, Windows or Linux. Free and open source.">
-<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="Download OtterCNC">
-<meta property="og:image" content="img/mark.svg">
-<link rel="stylesheet" href="site.css">
+<meta property="og:description" content="Download OtterCNC for Mac, Windows or Linux. Free and open source.">
+<meta property="og:image" content="/img/mark.svg">
+<link rel="stylesheet" href="/site.css?v=5">
 </head>
 <body>
 <header class="nav">
-  <a class="brand" href="index.html" aria-label="OtterCNC home"><img src="img/logo-dark.svg" alt="OtterCNC" height="34"></a>
-  <nav>
-    <a href="index.html#how">How it works</a>
-    <a href="index.html#features">Features</a>
-    <a href="index.html#open">Get involved</a>
-    <a href="https://github.com/jnarwell/ottercnc">GitHub</a>
-  </nav>
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="OtterCNC home"><img src="/img/logo-dark.svg" alt="OtterCNC" width="150" height="30"></a>
+    <nav><a href="/about">About</a><a href="/download" aria-current="page">Download</a><a href="/community">Community</a></nav>
+  </div>
 </header>
-
 <main>
-  <section class="band light get dl" data-sec="download">
-    <img src="img/mark.svg" alt="" width="96" height="96">
-    <h2>Download OtterCNC</h2>
-    <p class="dl-version" id="dl-version">Free and open source. Mac, Windows and Linux.</p>
-    <div class="cta center">
-      <a class="btn btn-navy" id="dl-primary" href="#all" data-key="">Download</a>
-    </div>
+<section class="sec head dl" data-sec="download">
+  <div class="wrap narrow center">
+    <h1>Download OtterCNC</h1>
+    <p class="lede" id="dl-version">Free and open source. It updates itself.</p>
+    <div class="os"><a class="oscard" href="/download/mac" data-t="download mac"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M15.6 2.5c.1 1.2-.4 2.3-1.1 3.1-.8.8-1.9 1.3-2.9 1.2-.1-1.1.4-2.3 1.1-3 .8-.8 2-1.3 2.9-1.3z"/><path d="M19.9 16.9c-.5 1.1-.7 1.6-1.4 2.6-.9 1.4-2.2 3.1-3.8 3.1-1.4 0-1.8-.9-3.7-.9s-2.3.9-3.7.9c-1.6 0-2.8-1.6-3.7-3C1.1 15.8.9 11.3 2.4 8.9c1.1-1.7 2.8-2.7 4.4-2.7 1.6 0 2.7.9 4 .9 1.3 0 2.1-.9 4-.9 1.4 0 2.9.8 4 2.1-3.5 1.9-2.9 6.9 1.1 8.6z"/></svg><b>macOS</b><span>Apple silicon · .dmg</span></a><a class="oscard" href="/download/windows" data-t="download windows"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M2 4.3l8.2-1.1v7.9H2zM11.2 3l10.8-1.5v9.6H11.2zM2 12.1h8.2V20L2 18.9zM11.2 12.1H22v9.6L11.2 20.2z"/></svg><b>Windows</b><span>10 and 11 · installer</span></a><a class="oscard" href="/download/linux" data-t="download linux"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24"><ellipse cx="12" cy="13" rx="7" ry="9.5" fill="currentColor"/><ellipse cx="12" cy="15.2" rx="4.6" ry="6.4" fill="#fff"/><circle cx="10" cy="7.6" r="1.5" fill="#fff"/><circle cx="14" cy="7.6" r="1.5" fill="#fff"/><circle cx="10.3" cy="7.8" r=".7" fill="currentColor"/><circle cx="13.7" cy="7.8" r=".7" fill="currentColor"/><path d="M10.2 9.8h3.6L12 11.6z" fill="#F5B32A"/><ellipse cx="8.3" cy="22" rx="2.6" ry="1.1" fill="#F5B32A"/><ellipse cx="15.7" cy="22" rx="2.6" ry="1.1" fill="#F5B32A"/></svg><b>Linux</b><span>x86-64 · AppImage</span></a></div>
     <p class="dl-note" id="dl-note" hidden></p>
-
     <div class="dl-all" id="all">
-      <h3>All downloads</h3>
+      <h3>All builds</h3>
       <ul id="dl-list">
-        <li data-key="macos-arm64"><a href="/download/mac">macOS, Apple silicon (M1 and later)</a><span>.dmg</span></li>
+        <li data-key="macos-arm64"><a href="/download/mac">macOS, Apple silicon</a><span>.dmg</span></li>
         <li data-key="macos-x86_64"><a href="/download/mac-intel">macOS, Intel</a><span>.dmg</span></li>
         <li data-key="windows-x64"><a href="/download/windows">Windows 10 and 11, installer</a><span>.exe</span></li>
         <li data-key="windows-x64-zip"><a href="/download/windows-zip">Windows 10 and 11, portable</a><span>.zip</span></li>
         <li data-key="linux-x86_64"><a href="/download/linux">Linux x86-64</a><span>.AppImage</span></li>
       </ul>
-      <p class="small">Every build, with release notes, is on <a href="https://github.com/jnarwell/ottercnc/releases">GitHub</a>.
-        Or <a href="https://github.com/jnarwell/ottercnc">run it from source</a>.</p>
+      <p class="small">Release notes and older builds are on <a href="https://github.com/jnarwell/ottercnc/releases">GitHub</a>.</p>
     </div>
-  </section>
+  </div>
+</section>
 </main>
-
 <footer class="foot" data-sec="footer">
-  <p class="base small">OtterCNC is made by Jamie Marwell and contributors. This site counts visits without cookies and never stores your IP address.</p>
+  <div class="wrap">
+    <div class="foot-row">
+      <img src="/img/logo-dark.svg" alt="OtterCNC" width="120" height="24">
+      <nav><a href="/about">About</a><a href="/download">Download</a><a href="/community">Community</a><a href="/data">Data notice</a></nav>
+    </div>
+    <p>Free and open source. App GPL-3.0, formats and agent API Apache-2.0, data CC-BY 4.0. Made by Jamie Marwell and contributors. This site counts visits without cookies and stores no IP addresses.</p>
+  </div>
 </footer>
-<script src="download.js" defer></script>
+<script src="/download.js" defer></script>
 <script src="/a.js" defer></script>
 </body>
 </html>

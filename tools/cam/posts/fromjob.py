@@ -2,8 +2,9 @@
 for any post, plus the cut map passive learning uses.
 
 job.nc is the router subset (G1 only, rapids as G1 at the rapid feed). Here a G1 at a rapid feed
-becomes a real G0 only when it starts and ends above the top face (Z > 0): a move into the
-material never turns into a rapid. A plunge straight down from a rapid position followed at once
+becomes a real G0 when it starts and ends above the top face (Z > 0), or when it is a straight
+retract: the tool going up its own axis (X and Y unchanged) out of the cut, which is how every
+pass ends. A move into the material, or sideways inside it, never turns into a rapid. A plunge straight down from a rapid position followed at once
 by a straight retract at a rapid feed to the same height is a G81 with G99 (back to R), and
 becomes one (the cycle rapids out of the hole where the router program fed out at its rapid
 feed); nothing else is recognised as a cycle.
@@ -60,17 +61,28 @@ def read_job(d: Path) -> JobPart:
                    segs, tuple(ex) if len(ex) == len(segs) else ())
 
 
-def is_rapid(prev_z: float | None, s) -> bool:
-    return (s.f in _RAPIDS and prev_z is not None and prev_z > 0 and s.z > 0)
+def is_rapid(prev_z: float | None, s, prev_xy: tuple | None = None) -> bool:
+    if s.f not in _RAPIDS or prev_z is None:
+        return False
+    if prev_z > 0 and s.z > 0:
+        return True
+    return _straight_up(prev_xy, prev_z, s)
+
+
+def _straight_up(prev_xy: tuple | None, prev_z: float, s) -> bool:
+    """A retract: only Z changes, and it goes up. Up the tool's own axis is clear of the cut."""
+    return (prev_xy is not None and s.z > prev_z and math.isclose(s.x, prev_xy[0], abs_tol=1e-6)
+            and math.isclose(s.y, prev_xy[1], abs_tol=1e-6))
 
 
 def ops_from_segs(segs) -> tuple:
     """Moves with real rapids, and G81 cycles where the pattern is exact."""
     moves: list[Move] = []
     z = math.inf  # the post starts every tool at its clearance height, above the work
+    xy = None
     for s in segs:
-        moves.append(Move(s.x, s.y, s.z, s.f, rapid=is_rapid(z, s)))
-        z = s.z
+        moves.append(Move(s.x, s.y, s.z, s.f, rapid=is_rapid(z, s, xy)))
+        z, xy = s.z, (s.x, s.y)
     out: list = []
     i = 0
     while i < len(moves):

@@ -25,6 +25,7 @@ GOALS = ("signs", "aluminium", "steel", "pcb", "wood", "learning")
 CONNECTIONS = ("this-server", "serial", "linuxcnc", "haas", "profile-only")
 MAX_MACHINES = 50
 MAX_RECENT = 24
+MAX_OPEN_JOBS = 40  # studio/js/tabmodel.js MAX_OPEN
 _LOCK = threading.Lock()
 
 DEFAULTS = {
@@ -89,8 +90,10 @@ def _write(app, data: dict) -> None:
 
 
 def _str_list(v, name: str, allowed=None, limit: int = 200) -> list[str]:
-    if not isinstance(v, list) or not all(isinstance(x, str) and 0 < len(x) <= 80 for x in v) or len(v) > limit:
+    if not isinstance(v, list) or not all(isinstance(x, str) and 0 < len(x) <= 80 for x in v):
         raise SettingsError(f"{name}: a list of short strings")
+    if len(v) > limit:
+        raise SettingsError(f"{name}: at most {limit} (got {len(v)})")
     if allowed is not None:
         bad = [x for x in v if x not in allowed]
         if bad:
@@ -139,7 +142,7 @@ def validate_patch(patch) -> dict:
         elif k in ("equipment", "tools"):
             out[k] = _str_list(v, k)
         elif k == "open_jobs":
-            out[k] = _str_list(v, k, limit=40)
+            out[k] = _str_list(v, k, limit=MAX_OPEN_JOBS)
         elif k == "machines":
             if not isinstance(v, list) or len(v) > MAX_MACHINES:
                 raise SettingsError(f"machines: a list of at most {MAX_MACHINES}")

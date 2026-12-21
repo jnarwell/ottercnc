@@ -46,7 +46,8 @@ def test_vf_template_is_typical_and_cited():
 def test_learn_on_connect(sim, tmp_path):
     r = _reader(sim)
     ident = r.identity()
-    prof = HL.create_haas_machine("vf2", "VF-2", ident["model"], ident["software"], tmp_path)
+    prof = HL.create_haas_machine("vf2", "VF-2", ident["model"], ident["software"], tmp_path,
+                                  generation=ident["generation"])
     assert prof["kind"] == "mill" and prof["controller"].startswith("Haas NGC 100.24")
     got = HL.learn_on_connect("vf2", r, tmp_path)
     read = got["read"]

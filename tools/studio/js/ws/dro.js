@@ -32,6 +32,16 @@ export function droView(tw, pref = 'auto') {
   return { frame, label: 'Machine', values: tw.mpos, note: tw.homed ? '' : 'not homed: from where it started', unknown: !tw.homed };
 }
 
+/** What the readout reads: the twin's controller, or for an active Haas its polled position
+ * (machine coordinates; Studio keeps no work zero for a Haas). */
+export function droSource(s) {
+  const st = s.settings || {};
+  const m = (st.machines || []).find(x => x.id === st.active_machine);
+  if (!(m && m.connection && m.connection.kind === 'haas')) return { tw: s.twin, pref: s.frame };
+  const p = s.haasLink && s.haasLink !== 'down' ? s.haasPos : null;
+  return { tw: p ? { connected: true, homed: true, mpos: p, wpos: null, work_zero: null } : null, pref: 'machine' };
+}
+
 export function nextPref(pref) {
   const i = DRO_FRAMES.findIndex(f => f.value === pref);
   return DRO_FRAMES[(i + 1) % DRO_FRAMES.length].value;

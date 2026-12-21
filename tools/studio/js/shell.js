@@ -7,7 +7,8 @@ import { picker, checkbox } from './ui/components.js';
 import { holdToConfirm, toast, notifications, onNotify, openPop, menu } from './ui/overlay.js';
 import { NOT_HERE } from './core/api.js';
 import * as C from './core/commands.js';
-import { droView } from './ws/dro.js';
+import { droView, droSource } from './ws/dro.js';
+import { haasActive } from './ws/control_haas.js';
 
 export function createShell(app) {
   const { getState, set } = app;
@@ -76,7 +77,10 @@ export function createShell(app) {
 
   // ---------------------------------------------------------------- state chip
   function paintChip(s) {
-    const ms = machineState(s);
+    const hl = haasActive(s) ? (s.haasLink || 'down') : null;
+    const ms = !hl ? machineState(s)
+      : hl === 'down' ? { cls: '', text: 'Haas not answering' }
+      : { cls: hl === 'Alarm' ? 'warn' : hl === 'Idle' ? 'ok' : 'run', text: `Haas · ${hl} · read only` };
     const chip = $('stateChip');
     chip.className = `state-chip ${ms.cls}`;
     chip.querySelector('b').textContent = ms.text;
@@ -204,7 +208,7 @@ export function createShell(app) {
   const cLink = cell('', 'Server link', () => { app.setTab('control'); app.layout.showTab('console'); });
   const cState = cell('', 'Machine state', () => app.setTab('control'));
   const cWcs = cell('', 'Active work coordinates (work zero held by the server)', () => app.setTab('control'));
-  const cPos = cell('', 'Live position: click to switch work / machine (display only)', () => { const f = droView(getState().twin, getState().frame).frame === 'work' ? 'machine' : 'work'; localStorage.setItem('studio.dro', f); set({ frame: f }); });
+  const cPos = cell('', 'Live position: click to switch work / machine (display only)', () => { const f = (({ tw, pref }) => droView(tw, pref))(droSource(getState())).frame === 'work' ? 'machine' : 'work'; localStorage.setItem('studio.dro', f); set({ frame: f }); });
   const cFeed = cell('', 'Feed and override', null);
   const cMic = cell('', 'Microphone level: click for the Sound panel', () => { app.setTab('control'); app.layout.showTab('sound'); });
   const cRec = cell('rec', 'Recording: every session is kept', () => { app.setTab('control'); app.layout.showTab('recording'); });
@@ -231,7 +235,7 @@ export function createShell(app) {
     const wz = tw.work_zero;
     cWcs.hidden = !tw.connected;
     cWcs.textContent = wz && wz.every(v => v != null) ? 'Work zero set' : 'Work zero not set';
-    const d = droView(tw, s.frame);
+    const d = (({ tw: dt, pref }) => droView(dt, pref))(droSource(s));
     const p = d.values;
     cPos.hidden = !(p && p.some(v => v != null));
     cPos.replaceChildren(h('span', { class: 'dim' }, d.frame === 'work' ? 'W' : 'M'), ...['x', 'y', 'z'].flatMap((a, i) => [h('span', { class: `ax ax-${a}` }, a.toUpperCase()), h('span', { class: 'v' }, p && p[i] != null ? fmt(p[i] / app.unitScale(), 3) : '—')]));

@@ -24,10 +24,12 @@ import socket
 import sys
 import threading
 import time
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # noqa: F401 - ParseError below
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from controllers import haas_discover as D
+from controllers import haas_mtc as M
 from controllers import haas_proto as HP
 from controllers.base import Capabilities, Controller, LineRefused, StatusReport
 
@@ -110,6 +112,10 @@ class _Mdc:
         return line + b"\n"
 
     def ask(self, q: int, var: int | None = None) -> HP.Reply:
+        return HP.parse(HP.unframe(self.ask_raw(q, var)))
+
+    def ask_raw(self, q: int, var: int | None = None) -> bytes:
+        """The reply line exactly as the control sent it (framing included)."""
         b = HP.query(q, var)
         with self.lock:
             try:
@@ -123,7 +129,7 @@ class _Mdc:
             except HaasError:
                 self.close()
                 raise
-        return HP.parse(HP.unframe(raw))
+        return raw
 
     def close(self) -> None:
         if self.sock is not None:
@@ -133,56 +139,13 @@ class _Mdc:
                 self.sock = None
 
 
-# ---------------------------------------------------------------- MTConnect parsing
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def parse_current(xml: str) -> dict[str, ET.Element]:
-    root = ET.fromstring(xml)
-    return {e.get("dataItemId"): e for e in root.iter() if e.get("dataItemId")}
-
-
-def parse_probe(xml: str) -> dict:
-    root = ET.fromstring(xml)
-    desc = next((e for e in root.iter() if _local(e.tag) == "Description"), None)
-    ids = {e.get("id") for e in root.iter() if _local(e.tag) == "DataItem"}
-    d = dict(desc.attrib) if desc is not None else {}
-    return {"manufacturer": d.get("manufacturer", ""), "model": d.get("model", ""),
-            "serial": d.get("serialNumber", ""), "software": d.get("softwareVersion", "").removeprefix("REL-"),
-            "items": sorted(i for i in ids if i)}
-
-
-def _text(items: dict, key: str) -> str | None:
-    e = items.get(key)
-    if e is None:
-        return None
-    t = "".join(e.itertext()).strip()
-    return None if t in ("", "UNAVAILABLE") else t
-
-
-def _floats(s: str | None) -> list[float | None]:
-    out = []
-    for x in (s or "").split(","):
-        x = x.strip()
-        try:
-            out.append(float(x))
-        except ValueError:
-            out.append(None)
-    return out
-
-
-def _alarms(items: dict) -> list[dict]:
-    e = items.get("aalarms")
-    if e is None:
-        return []
-    out = [{"code": int(a.get("alarmNumber") or 0), "text": " ".join("".join(a.itertext()).split())}
-           for a in e.iter() if _local(a.tag) == "Alarm"]
-    return out
+# ---------------------------------------------------------------- MTConnect parsing (haas_mtc)
+parse_probe = M.parse_probe
+parse_current = M.Current
 
 
 STATE = {"ACTIVE": "Run", "INTERRUPTED": "Hold", "FEED_HOLD": "Hold", "STOPPED": "Idle", "READY": "Idle",
-         "PROGRAM_STOPPED": "Idle", "PROGRAM_COMPLETED": "Idle", "BUSY": "Run", "IDLE": "Idle",
+         "PROGRAM_STOPPED": "Idle", "PROGRAM_COMPLETED": "Idle", "OPTIONAL_STOP": "Hold", "WAIT": "Run", "BUSY": "Run", "IDLE": "Idle",
          "FEED HOLD": "Hold", "DOOR HOLD": "Hold", "SINGLE BLOCK STOP": "Hold", "ALARM ON": "Alarm"}
 
 
@@ -261,21 +224,26 @@ class HaasReader:
         return v
 
     # ---- reads
+    def ask_raw(self, q: int, var: int | None = None) -> bytes:
+        return self.mdc.ask_raw(q, var)
+
+    def _current(self) -> M.Current:
+        return M.Current(self._get("/current"))
+
+    def _list(self, cur: M.Current, id_: str) -> list[float | None]:
+        return M.floats(cur.text(id_, ids=(id_,), names=(id_,)))[0]
+
+    # ---- reads
+    def discover(self) -> dict:
+        """Everything the control says about itself (haas_discover), with the raw replies."""
+        self._need()
+        return D.discover(self)
+
     def identity(self) -> dict:
-        f = self._need()
-        out = {"manufacturer": "Haas", "model": "", "serial": "", "software": "", "source": []}
-        if f.mtconnect:
-            p = parse_probe(self._get("/probe"))
-            out.update({k: p[k] for k in ("model", "serial", "software") if p[k]})
-            out["source"].append("mtconnect")
-        if f.mdc:
-            for q, key, fn in ((100, "serial", HP.parse_serial), (101, "software", HP.parse_software),
-                               (102, "model", HP.parse_model)):
-                v = fn(self.mdc.ask(q))
-                if v and not out[key]:
-                    out[key] = v
-            out["source"].append("mdc")
-        return out
+        d = self.discover()
+        ident = d["identity"]
+        return {**ident, "options": d["options"], "source_services": [k for k, v in d["services"].items() if v],
+                "formats": d["formats"]}
 
     def units(self) -> str:
         """What MDC variables are in: 'inch' or 'mm'. Cross-checked against MTConnect (always mm)
@@ -287,9 +255,9 @@ class HaasReader:
             self._units = "mm"
             return self._units
         if f.mtconnect:
-            items = parse_current(self._get("/current"))
+            cur = self._current()
             for g in HP.WORK_OFFSETS:
-                mt = _floats(_text(items, g.lower()))
+                mt = self._list(cur, g.lower())
                 if mt and mt[0] and abs(mt[0]) > 1.0:
                     md = self._var(HP.work_offset_vars(g)[0])
                     if md:
@@ -310,15 +278,16 @@ class HaasReader:
         out = {"t": time.time(), "execution": None, "state": "Idle", "program": None, "parts": None, "alarms": [],
                "mode": None, "machine_mm": None, "rpm": None, "load_pct": None, "tool": None, "source": {}}
         if f.mtconnect:
-            items = parse_current(self._get("/current"))
-            exe = _text(items, "rstat")
-            pos = _floats(_text(items, "xyzact"))
-            pockets = _floats(_text(items, "pocket"))
-            out.update(execution=exe, program=_text(items, "ncprog"), mode=_text(items, "mode"),
-                       alarms=_alarms(items), rpm=_floats(_text(items, "sspeed"))[0],
-                       machine_mm=tuple(pos[:3]) if len(pos) >= 3 and None not in pos[:3] else None)
-            parts = _text(items, "m30c1")
-            out["parts"] = int(float(parts)) if parts and parts.replace(".", "").isdigit() else None
+            cur = self._current()
+            pockets = self._list(cur, "pocket")
+            rpm = M.floats(M.item(cur, "rpm"))[0]
+            out.update(execution=M.item(cur, "execution"), program=M.item(cur, "program"), mode=M.item(cur, "mode"),
+                       alarms=M.alarms(cur), rpm=rpm[0] if rpm else None, machine_mm=M.position(cur))
+            parts = M.item(cur, "parts")
+            try:
+                out["parts"] = int(float(parts)) if parts else None
+            except ValueError:
+                out["parts"] = None
             if 0.0 in pockets:
                 out["tool"] = pockets.index(0.0) + 1
             out["source"]["position"] = "mtconnect"
@@ -349,8 +318,8 @@ class HaasReader:
         f = self._need()
         if not f.mtconnect:
             return None
-        items = parse_current(self._get("/current"))
-        hi, lo = _floats(_text(items, "linearposlimit")), _floats(_text(items, "linearneglimit"))
+        cur = self._current()
+        hi, lo = M.floats(M.item(cur, "pos_limit"))[0], M.floats(M.item(cur, "neg_limit"))[0]
         out = {}
         for i, a in enumerate("xyz"):
             if i < len(hi) and i < len(lo) and hi[i] is not None and lo[i] is not None:
@@ -360,9 +329,8 @@ class HaasReader:
     def max_rpm(self) -> float | None:
         if not self._need().mtconnect:
             return None
-        items = parse_current(self._get("/current"))
-        v = _floats(_text(items, "maxpurchspindlesp"))[0]
-        return v if v and v > 0 else None
+        v = M.floats(M.item(self._current(), "max_rpm"))[0]
+        return v[0] if v and v[0] and v[0] > 0 else None
 
     def tool_table(self, count: int = 24) -> dict[int, dict]:
         """{tool: {length_mm, length_wear_mm, diameter_mm, diameter_wear_mm}} for tools with a length
@@ -370,13 +338,12 @@ class HaasReader:
         f = self._need()
         rows: dict[int, dict] = {}
         if f.mtconnect:
-            items = parse_current(self._get("/current"))
-            cols = {k: _floats(_text(items, i)) for k, i in (("length_mm", "lengthgeo"), ("length_wear_mm", "lengthwear"),
-                                                             ("diameter_mm", "diamgeo"), ("diameter_wear_mm", "diamwear"))}
+            cur = self._current()
+            cols = {k: self._list(cur, i) for k, i in (("length_mm", "lengthgeo"), ("length_wear_mm", "lengthwear"),
+                                                       ("diameter_mm", "diamgeo"), ("diameter_wear_mm", "diamwear"))}
             n = max((len(v) for v in cols.values()), default=0)
             for t in range(1, n + 1):
-                row = {k: (v[t - 1] if t - 1 < len(v) else None) for k, v in cols.items()}
-                rows[t] = row
+                rows[t] = {k: (v[t - 1] if t - 1 < len(v) else None) for k, v in cols.items()}
         elif f.mdc:
             for t in range(1, count + 1):
                 vs = HP.tool_vars(t)
@@ -390,9 +357,9 @@ class HaasReader:
         f = self._need()
         out = {}
         if f.mtconnect:
-            items = parse_current(self._get("/current"))
+            cur = self._current()
             for g in HP.WORK_OFFSETS:
-                v = _floats(_text(items, g.lower()))
+                v = self._list(cur, g.lower())
                 if len(v) >= 3:
                     out[g] = v[:3]
         if not out and f.mdc:
@@ -447,28 +414,24 @@ CAPTURE_QUERIES = [(100, None), (101, None), (102, None), (104, None), (500, Non
                    *[(600, HP.tool_vars(1)[k]) for k in ("length", "length_wear", "diameter", "diameter_wear")]]
 
 
+def capture_with(reader: HaasReader, queries=None) -> dict:
+    """Read-only recording of a control's replies, raw, through an open reader (haas_sim --capture
+    replays it; haas_discover.interpret reads which formats matched)."""
+    from controllers.haas_sim import CAPTURE_FORMAT
+    f = reader.probe() if reader.found is None else reader.found
+    raw = D.read_raw(reader, queries or CAPTURE_QUERIES, gap_s=reader.gap_s or MDC_GAP_S)
+    out = {"format": CAPTURE_FORMAT, "taken": raw["taken"], "found": f.public(reader.host), "mdc": raw["mdc"],
+           "mtconnect": raw["mtconnect"], "errors": raw["errors"]}
+    return {**out, "formats": D.interpret(raw)["formats"]}
+
+
 def capture(host: str, mtc_port: int = HP.MTC_DEFAULT_PORT, mdc_port: int = HP.MDC_DEFAULT_PORT) -> dict:
     """Read-only recording of a real control's replies, raw, for haas_sim --capture."""
-    from controllers.haas_sim import CAPTURE_FORMAT
     r = HaasReader(host, mtc_port, mdc_port)
-    f = r.probe()
-    out = {"format": CAPTURE_FORMAT, "taken": dt.datetime.now().isoformat(timespec="seconds"),
-           "found": f.public(host), "mdc": {}, "mtconnect": {}}
-    if f.mtconnect:
-        for p in MTC_PATHS:
-            out["mtconnect"][p] = r._get(p)
-    if f.mdc:
-        m = r.mdc
-        for q, var in CAPTURE_QUERIES:
-            b = HP.query(q, var)
-            with m.lock:
-                m._connect()
-                m._drain()
-                m._wire(b)
-                out["mdc"][b.decode().strip()] = m._line().decode("latin-1")
-            time.sleep(MDC_GAP_S)
-    r.close()
-    return out
+    try:
+        return capture_with(r)
+    finally:
+        r.close()
 
 
 def main(argv: list[str]) -> None:

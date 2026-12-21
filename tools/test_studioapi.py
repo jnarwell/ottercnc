@@ -90,6 +90,13 @@ def test_settings_validation_unit():
     assert ok["machines"][0]["connection"]["port_number"] == 7790
 
 
+def test_open_jobs_limit_says_what_is_wrong():
+    """45 open tabs used to come back as "a list of short strings" (the names were fine)."""
+    assert S.validate_patch({"open_jobs": [f"job-{i}" for i in range(S.MAX_OPEN_JOBS)]})
+    with pytest.raises(S.SettingsError, match=r"at most 40 \(got 45\)"):
+        S.validate_patch({"open_jobs": [f"job-{i}" for i in range(45)]})
+
+
 # ---------------------------------------------------------------- discovery against fakes
 class FakeGrbl:
     """A pty that answers "$I" like Grbl 1.1 and records everything written to it."""

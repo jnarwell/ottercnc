@@ -3,8 +3,8 @@
 // safety kernel decides); every STOP says which control sent it.
 import { get, post, put, del, normTwin, normPositions, normDemos, probe, available, onMissing, NOT_HERE, discover } from './core/api.js';
 import { lcncActive } from './ws/control_lcnc.js';
-import { haasActive } from './ws/control_haas.js';
-import { getState, set, subscribe, pushSample, sampleAt } from './core/store.js';
+import { haasActive, modelInfo } from './ws/control_haas.js';
+import { getState, set, subscribe, pushSample, sampleAt, clearSamples } from './core/store.js';
 import { hydrate } from './core/icons.js';
 import { $ } from './core/dom.js';
 import * as C from './core/commands.js';
@@ -171,6 +171,8 @@ export async function start({ mock }) {
     if (JSON.stringify(s.open_jobs) === JSON.stringify(open_jobs) && JSON.stringify(s.recent_jobs) === JSON.stringify(recent_jobs)) return;
     await app.saveSettings({ open_jobs, recent_jobs });
   }
+  // past MAX_OPEN the settings would refuse the tab list ("open_jobs: ..."), so the tab is refused here
+  const tooMany = () => toast(`${T.MAX_OPEN} job tabs are open. Close one to open another (closed jobs stay in File > Recent).`, 'bad', { title: 'Job tabs' });
   async function newJob(title = null) {
     // a fresh job tab nobody has touched is reused rather than stacked next to another one
     if (!title) {
@@ -179,6 +181,7 @@ export async function start({ mock }) {
     }
     // every new job has its own name: Job 1, Job 2 ... (B12), never a row of "New job" tabs
     if (!title) title = T.nextTitle([...T.jobs(getState().tabs).map(t => t.title), ...(getState().settings.recent_jobs || []).map(r => r.title)]);
+    if (T.full(getState().tabs, '')) { tooMany(); return; }
     const name = T.freeName(getState().tabs, `job-${new Date().toISOString().slice(5, 10)}`, (getState().settings.recent_jobs || []).map(r => r.name));
     const ok = await views.job.create(name, title);
     if (!ok) return;
@@ -188,6 +191,7 @@ export async function start({ mock }) {
     persistTabs();
   }
   function openJob(name, title) {
+    if (T.full(getState().tabs, name)) { tooMany(); return; }
     set({ tabs: T.openJob(getState().tabs, { name, title: title || name }) });
     setTab(T.jobId(name));
     persistTabs();
@@ -297,7 +301,7 @@ export async function start({ mock }) {
       const r = await get('/api/twin/state');
       if (r.ok && r.data) {
         const tw = normTwin(r.data);
-        if (tw.mpos) {
+        if (tw.mpos && !haasActive(getState())) {   // a Haas's position comes from the Haas (pollHaas)
           const t = performance.now();
           if (prevLive) {
             const d = Math.hypot(...tw.mpos.map((v, i) => v - prevLive.p[i]));
@@ -312,6 +316,40 @@ export async function start({ mock }) {
       await new Promise(res => { kickNow = res; setTimeout(res, r.ok ? POLL_MS : 1000); });
     }
   }
+  // a Haas: its live position (MTConnect / MDC, through the server's watch) moves the model
+  async function pollHaas() {
+    for (;;) {
+      const hm = haasActive(getState());
+      if (hm) {
+        const r = await get(`/api/haas/${hm.id}/status`);
+        const snap = r.ok && r.data && !r.data.error ? r.data.snapshot : null;
+        const haasLink = snap ? (snap.state || 'Idle') : 'down';  // the header chip shows the Haas, not the twin's Grbl link
+        if (getState().haasLink !== haasLink) set({ haasLink });
+        const p = r.ok && r.data && r.data.snapshot && r.data.snapshot.machine_mm;
+        if (p && p.every(v => Number.isFinite(v))) { pushSample(p); set({ haasPos: p }); }
+      }
+      await new Promise(res => setTimeout(res, hm ? 500 : 2000));
+    }
+  }
+  // the 3D machine is the active machine's kind: router -> gantry, mill -> VMC (lathe: none yet)
+  let modelFor = null;
+  async function syncMachineModel() {
+    const s = getState().settings || {};
+    const m = (s.machines || []).find(x => x.id === s.active_machine);
+    const key = m ? `${m.id}:${m.connection && m.connection.kind}` : '';
+    if (key === modelFor) return;
+    modelFor = key;
+    clearSamples();
+    const pr = m ? await get(`/api/learn/${m.id}/profile`) : { ok: false };
+    const prof = pr.ok && pr.data ? pr.data : null;
+    const kind = prof && ['mill', 'lathe'].includes(prof.kind) ? prof.kind : 'router';
+    if (kind === 'router') { scene.setMachine('router', travel); return; }
+    const v = k => ((prof.params || {})[k] || {}).value;
+    let info = {};
+    if (m.connection && m.connection.kind === 'haas') { const c = await get(`/api/haas/${m.id}/control`); if (c.ok) info = modelInfo(c.data); }
+    scene.setMachine(kind, { X: v('travel_x_mm'), Y: v('travel_y_mm'), Z: v('travel_z_mm') }, info);
+  }
+  app.syncMachineModel = () => { modelFor = null; return syncMachineModel(); };
   async function pollStatus() {
     for (;;) {
       const r = await get('/api/status');
@@ -346,7 +384,7 @@ export async function start({ mock }) {
       app.shell.paintStatus(s, app.speed);
       scene.setBox(s.twin && s.twin.box);
     }
-    if (ch.includes('settings')) app.shell.paintMachines(s);
+    if (ch.includes('settings')) { app.shell.paintMachines(s); syncMachineModel(); }
     if (ch.includes('approvals')) app.shell.paintApprovals(s);
     for (const w of Object.values(views)) if (w.update) w.update(s, ch);
     if (ch.some(k => ['twin', 'doc', 'jobStatus', 'plan', 'selection', 'solve', 'ws', 'settings'].includes(k))) C.refresh();
@@ -357,6 +395,8 @@ export async function start({ mock }) {
   setTab(getState().tabs.active);
   pollTwin().catch(e => console.error('twin poll stopped', e));
   pollStatus().catch(e => console.error('status poll stopped', e));
+  pollHaas().catch(e => console.error('haas poll stopped', e));
+  syncMachineModel();
   pollFixtures().catch(e => console.error('fixtures poll stopped', e));
   pollApprovals();
   setInterval(pollApprovals, APPROVALS_MS);

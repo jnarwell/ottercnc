@@ -73,8 +73,9 @@ def write_json(p: Path, data) -> None:
 
 
 def is_tester_build() -> bool:
-    if os.environ.get("OTTERCNC_BUILD", "").strip().lower() == "tester":
-        return True
+    flag = os.environ.get("OTTERCNC_BUILD", "").strip().lower()
+    if flag in ("tester", "public"):  # the environment overrides the shipped TESTER_BUILD file
+        return flag == "tester"
     return (Path(__file__).with_name("TESTER_BUILD")).exists()
 
 

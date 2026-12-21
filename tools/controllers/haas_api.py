@@ -4,7 +4,7 @@
   POST add {host, mtc_port?, mdc_port?, name?}  person only: create the machine (kind mill, VF template),
                                                 learn on connect, remember it in Studio's machines
   GET  <id>/status                              connection, last snapshot, passive-learning fit
-  GET  <id>/control                             the read from the control (control.json)
+  GET  <id>/control                             the read from the control (control.json) + raw captures
   POST <id>/relearn                             person only: read the control again
   POST <id>/preview {job_id, ...}               the Haas program for a job, not saved
   POST <id>/save {job_id, folder, number, units, work_offset, tool_map, rpm, coolant, overwrite}
@@ -25,13 +25,14 @@ import time
 from pathlib import Path
 
 from controllers import haas as H
+from controllers import haas_capture as HC
 from controllers import haas_proto as HP
 from learn import haas_learn as HL
 from learn import haas_passive as HPV
 from learn import profile as P
 
 PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream"}
-POLL_S = 1.0
+POLL_S = 0.5  # the twin animates from this; MDC reads stay well under the control's pace
 SAVE_EVERY_S = 30.0
 DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
 
@@ -78,6 +79,7 @@ class Watch:
         self.last: dict | None = None
         self.error = ""
         self.learner: HPV.PassiveLearner | None = None
+        self.running_captured = HC.taken(mid, "running", self.root)
         self._stop = threading.Event()
         self._t = threading.Thread(target=self._run, daemon=True, name=f"haas-{mid}")
         self._t.start()
@@ -101,6 +103,8 @@ class Watch:
             try:
                 snap = self.reader.snapshot()
                 self.last, self.error = snap, ""
+                if snap["state"] == "Run" and not self.running_captured:
+                    self._capture_running()
                 lp = self._learner()
                 if lp is not None:
                     lp.feed(snap)
@@ -111,6 +115,14 @@ class Watch:
                 self.error = str(exc)
                 self.reader.found = None  # probe again next time
             self._stop.wait(POLL_S)
+
+    def _capture_running(self) -> None:
+        """Once per machine, the replies while a program runs (they differ from idle ones)."""
+        self.running_captured = True
+        try:
+            HC.save_once(self.mid, "running", lambda: H.capture_with(self.reader), self.root)
+        except (H.HaasError, OSError, ValueError) as exc:
+            self.error = f"raw capture: {exc}"
 
     def close(self) -> None:
         self._stop.set()
@@ -162,7 +174,8 @@ def add(app, b: dict) -> dict:
         mid, i = base, 2
         while (P.machine_dir(mid, root) / "profile.json").exists():
             mid, i = f"{base}-{i}", i + 1
-        HL.create_haas_machine(mid, label, model, ident.get("software", ""), root)
+        HL.create_haas_machine(mid, label, model, ident.get("software", ""), root,
+                               generation=ident.get("generation", ""))
         save_link(mid, {**DEFAULT_LINK, "host": host, "mtc_port": mt, "mdc_port": md,
                         "added": dt.datetime.now().isoformat(timespec="seconds")}, root)
         got = HL.learn_on_connect(mid, r, root)
@@ -293,7 +306,8 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if what == "status":
                 return 200, status(app, mid)
             if what == "control":
-                return 200, HL.load_control(mid, _root(app)) or {}
+                c = HL.load_control(mid, _root(app)) or {}
+                return 200, {**c, "captures": HC.summary(mid, _root(app))} if c else {}
             return None
         if method != "POST":
             return None

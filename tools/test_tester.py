@@ -21,7 +21,7 @@ from studioapi import tester_plan as TP
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDIO_SETTINGS", str(tmp_path / "studio" / "settings.json"))
     monkeypatch.setenv(TM.URL_ENV, "http://127.0.0.1:9/never")
-    monkeypatch.delenv("OTTERCNC_BUILD", raising=False)
+    monkeypatch.setenv("OTTERCNC_BUILD", "public")  # releases ship TESTER_BUILD; tests start from public
     from learn import profile as P
     root = tmp_path / "machines"
     shutil.copytree(P.MACHINES_ROOT, root)

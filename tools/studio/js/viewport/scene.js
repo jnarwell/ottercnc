@@ -1,11 +1,14 @@
-// The Studio viewport: the twin's 3D machine (machine3d / fixtures3d from tools/twin), studio
+// The Studio viewport: the twin's 3D machine (machines3d picks the gantry or the VMC by the
+// machine's kind; fixtures3d from tools/twin), studio
 // lighting, orbit controls with standard views (Top / Front / Right / Back / Left / Bottom /
 // Iso / Follow, eased), the 2D overlay canvas, HTML pins, picking on the bed and the
 // simulated tool view. The solid machine always shows the LIVE position; previews and
 // simulations move only a translucent ghost tool.
 import * as THREE from '/twin/vendor/three.module.js';
 import { OrbitControls } from '/twin/vendor/OrbitControls.js';
-import { buildMachine, machineDims } from '/twin/js/machine3d.js';
+import { buildFor } from '/twin/js/machines3d.js';
+import { machineDims } from '/twin/js/machine3d.js';
+import { vmcDims } from '/twin/js/vmc3d.js';
 import { studioEnvironment, floor, stockModel, ghostTool, clampModels } from '/twin/js/fixtures3d.js';
 import { drawTravel, drawPath, drawJobPath, nearestSegment, drawFixtures } from '/twin/js/overlay.js';
 import { drawToolpath, drawStockBox, drawKeepouts, drawZones } from './draw.js';
@@ -18,7 +21,7 @@ const VIEWS = {
 
 // Without WebGL (no GPU, broken driver, remote desktop) the app still works: every scene call is a
 // no-op and the viewport says so in one line, instead of the whole page failing to start.
-function noScene(host, travel, err) {
+function noScene(host, travel, err, kind = 'router', info = {}) {
   console.warn('3D view unavailable:', err);
   const note = document.createElement('div');
   note.className = 'no3d';
@@ -27,20 +30,20 @@ function noScene(host, travel, err) {
   host.append(note);
   const noop = () => {};
   const base = {
-    available: false, dims: machineDims(travel), pose: {}, layers: {},
+    available: false, dims: kind === 'mill' ? vmcDims(travel, info) : machineDims(travel), kind, pose: {}, layers: {},
     camera: { position: new THREE.Vector3() }, controls: { target: new THREE.Vector3(), update: noop, addEventListener: noop },
     bedPoint: () => null,
   };
   return new Proxy(base, { get: (t, k) => (k in t ? t[k] : noop) });
 }
 
-export function createScene({ host, overlay, labels }, travel) {
+export function createScene({ host, overlay, labels }, travel, kind = 'router', info = {}) {
   THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
   } catch (err) {
-    return noScene(host, travel, err);
+    return noScene(host, travel, err, kind, info);
   }
   const g2 = overlay.getContext('2d');
   const scene = new THREE.Scene();
@@ -55,27 +58,35 @@ export function createScene({ host, overlay, labels }, travel) {
   scene.environmentIntensity = 0.9;
   scene.add(new THREE.HemisphereLight(0xffffff, 0xdbcabc, 1.05));
 
-  const dims = machineDims(travel);
-  const cy = dims.front + dims.depth / 2;
+  let machine = buildFor(kind, travel, info);
+  let dims = machine.dims;
   const sun = new THREE.DirectionalLight(0xffeeee, 2);
-  sun.position.set(-1050, cy - 620, 1680);
-  sun.target.position.set(dims.cx, cy, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -888, right: 888, top: 890, bottom: -890, near: 50, far: 4000 });
+  function placeLights() {   // the shadow box fits the machine drawn (a VMC is three times a router)
+    const cy = dims.front + dims.depth / 2, k = dims.kind === 'vmc' ? dims.span / 1800 : 1;
+    sun.position.set(dims.cx - 1050 * k, cy - 620 * k, 1680 * k);
+    sun.target.position.set(dims.cx, cy, dims.kind === 'vmc' ? dims.floor : 0);
+    Object.assign(sun.shadow.camera, { left: -888 * k, right: 888 * k, top: 890 * k, bottom: -890 * k, near: 50, far: 4000 * k });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+  placeLights();
   sun.shadow.bias = -0.0003;
   sun.shadow.normalBias = 0.7;
   const fill = new THREE.DirectionalLight(0xdde6ff, 1.05);
   fill.position.set(400, 300, 730);
   scene.add(sun, sun.target, fill);
 
-  const machine = buildMachine(dims);
   scene.add(machine.root);
-  floor(scene, dims);
+  let floorParts = floor(scene, dims);
+  // what lives in machine coordinates on the bed / table: it moves with a VMC's table
+  const work = new THREE.Group();
+  work.name = 'work (machine coordinates)';
+  scene.add(work);
   const stock = stockModel();
   const ghost = ghostTool();
   const clampsModel = clampModels();
-  scene.add(stock.group, ghost, clampsModel.group);
+  work.add(stock.group, ghost, clampsModel.group);
   let stockOn = false;
   let stockHidden = false; // Manufacture hides the Control job's plate and shows its own solid stock
 
@@ -83,7 +94,7 @@ export function createScene({ host, overlay, labels }, travel) {
   // spec: {lo:[x,y,z] machine mm of the stock's front-left-bottom, size:[x,y,z], hm:{nx,ny,cell,h,version}}
   const solid = { group: new THREE.Group(), top: null, box: null, key: '', version: -1 };
   solid.group.renderOrder = 2;
-  scene.add(solid.group);
+  work.add(solid.group);
   const C_TOP = new THREE.Color('#c9ced6'), C_CUT = new THREE.Color('#7d8fa8'), C_DEEP = new THREE.Color('#566a87');
   function setSolidStock(spec) {
     if (!spec) { solid.group.visible = false; solid.key = ''; st.dirty = true; return; }
@@ -137,22 +148,25 @@ export function createScene({ host, overlay, labels }, travel) {
 
   const st = {
     W: 1, H: 1, A: 1, dpr: 1, pose: 'iso', tween: null, orbiting: false, dirty: true, settle: 2,
-    tip: new THREE.Vector3(), live: null, ghost: null, box: null,
+    tip: new THREE.Vector3(), live: null, ghost: null, box: null, off: [0, 0, 0],
     layers: { path: true, pins: true, stock: true, travel: true, fixtures: true, machine: true },
     fixtures: null, pins: [], pinEls: [], selected: null, pip: null,
     draw: () => ({}), segs: [], onSeg: null, onEmpty: null, onPose: [], frameHooks: [], focus: null, nav: 'orbit',
   };
   const tmp = new THREE.Vector3();
-  const followAt = () => (st.ghost ? new THREE.Vector3(...st.ghost) : st.tip.clone());
+  // machine coordinates -> world: the work frame's offset now (zero on a gantry)
+  const world = p => new THREE.Vector3(p[0] + st.off[0], p[1] + st.off[1], p[2] + st.off[2]);
+  const followAt = () => (st.ghost ? world(st.ghost) : world(st.tip.toArray()));
   const proj = p => {
-    tmp.set(p[0], p[1], p[2]).project(camera);
+    tmp.set(p[0] + st.off[0], p[1] + st.off[1], p[2] + st.off[2]).project(camera);
     return [((tmp.x + 1) * st.W) / 2, ((1 - tmp.y) * st.H) / 2, tmp.z];
   };
 
   // ---------------------------------------------------------------- views
   function frameOf() {
     if (st.focus) return st.focus; // {c:[x,y,z], r}
-    return { c: [dims.cx, cy - 40, -40], r: 620 };
+    if (dims.frame) return dims.frame;
+    return { c: [dims.cx, dims.front + dims.depth / 2 - 40, -40], r: 620 };
   }
   function distFor(r) { return (r / Math.tan((camera.fov * Math.PI) / 360)) * (st.A < 1.2 ? 1.25 : 1.0) * 1.08; }
   function poseOf(name, dir) {
@@ -198,9 +212,9 @@ export function createScene({ host, overlay, labels }, travel) {
   function bedPoint(clientX, clientY, z = dims.deck) {
     const r = overlay.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((2 * (clientX - r.left)) / st.W - 1, 1 - (2 * (clientY - r.top)) / st.H), camera);
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(z + st.off[2])), new THREE.Vector3());
     if (!hit) return null;
-    const xy = [hit.x, hit.y].map(v => Math.round(v * 10) / 10);
+    const xy = [hit.x - st.off[0], hit.y - st.off[1]].map(v => Math.round(v * 10) / 10);
     return xy[0] >= -dims.travel.X && xy[0] <= 0 && xy[1] >= -dims.travel.Y && xy[1] <= 0 ? xy : null;
   }
   const surface = renderer.domElement;
@@ -268,7 +282,7 @@ export function createScene({ host, overlay, labels }, travel) {
   function renderPip() {
     const cv = st.pip, g = cv.getContext('2d');
     const w = Math.min(Math.floor(st.W * 0.8), 480), hh = Math.floor(w * 0.6);
-    const at = st.ghost ? new THREE.Vector3(...st.ghost) : st.tip;
+    const at = followAt();
     pipCam.position.copy(at).add(new THREE.Vector3(-110, -170, 45));
     pipCam.lookAt(at.clone().add(new THREE.Vector3(0, 0, 9)));
     renderer.setViewport(0, 0, w, hh);
@@ -324,8 +338,17 @@ export function createScene({ host, overlay, labels }, travel) {
   window.addEventListener('resize', resize);
   requestAnimationFrame(frame);
 
-  return {
-    proj, dims, camera, controls, bedPoint,
+  function syncWork() {
+    const o = machine.workOffset();
+    if (o[0] === st.off[0] && o[1] === st.off[1] && o[2] === st.off[2]) return;
+    st.off = o.slice();
+    work.position.set(o[0], o[1], o[2]);
+  }
+  syncWork();
+
+  const api = {
+    proj, camera, controls, bedPoint,
+    get dims() { return dims; },
     get pose() { return st.pose; },
     applyPose,
     lookFrom(dir) { applyPose('free', false, dir); },
@@ -345,8 +368,31 @@ export function createScene({ host, overlay, labels }, travel) {
       st.live = p.slice();
       st.tip.fromArray(p);
       machine.setTip(p);
+      syncWork();
       st.dirty = true;
     },
+    /** draw another machine: kind 'router' | 'mill' | 'lathe', its travel and what the control said */
+    setMachine(nextKind, nextTravel, nextInfo = {}) {
+      const key = JSON.stringify([nextKind, nextTravel, nextInfo]);
+      if (key === st.machineKey) return;
+      st.machineKey = key;
+      scene.remove(machine.root);
+      machine.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+      for (const o of Object.values(floorParts)) scene.remove(o);
+      machine = buildFor(nextKind, nextTravel, nextInfo);
+      dims = machine.dims;
+      scene.add(machine.root);
+      floorParts = floor(scene, dims);
+      placeLights();
+      machine.root.visible = st.layers.machine;
+      orig.clear();
+      if (st.display && st.display !== 'shaded') api.setDisplay(st.display);
+      st.live = null; // the last machine's position means nothing on this one
+      syncWork();
+      applyPose(st.pose === 'follow' ? 'follow' : 'iso', true);
+    },
+    get kind() { return dims.kind; },
+    get machine() { return machine; },
     setGhost(p) {
       st.ghost = p ? p.slice() : null;
       ghost.visible = !!p;
@@ -378,6 +424,7 @@ export function createScene({ host, overlay, labels }, travel) {
     setPip(canvas) { st.pip = canvas; st.dirty = true; },
     setPins(items, selected) { st.pins = items; st.selected = selected; buildPins(); },
     setDisplay(style) {
+      st.display = style;
       machine.root.traverse(o => {
         const m = o.material;
         if (!m || !('wireframe' in m)) return;
@@ -392,4 +439,5 @@ export function createScene({ host, overlay, labels }, travel) {
     },
     snapshot: () => renderer.domElement,
   };
+  return api;
 }

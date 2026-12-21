@@ -86,11 +86,24 @@ def is_read_query(b: bytes) -> bool:
     return bool(_READ_RE.match(b))
 
 
-def unframe(raw: bytes) -> str:
-    """One reply -> its payload text: STX/ETB, the leading '>' and CR LF removed [M][L]."""
+def unframe_v(raw: bytes) -> tuple[str, str]:
+    """One reply -> (payload, framing). Framing names what matched, for the capture's record:
+    'ngc' ('>' ... CR LF [M]), 'classic' (STX ... ETB [L]), 'bare' (neither), each with
+    '+lf' when the line ended in LF only and '+echo' when the reply repeated its query [M table]."""
+    framing = "classic" if STX in raw or ETB in raw else "ngc" if raw.lstrip()[:1] == b">" else "bare"
+    if raw.endswith(b"\n") and not raw.endswith(b"\r\n"):
+        framing += "+lf"
     s = raw.replace(STX, b"").replace(ETB, b"").decode("ascii", "replace").strip()
     s = s.lstrip(">").strip()
-    return re.sub(r"^Q\d{3}(\s+\d+)?\s+", "", s)  # a reply that echoes its query (the manual's table)
+    t = re.sub(r"^Q\d{3}(\s+\d+)?\s+", "", s)  # a reply that echoes its query (the manual's table)
+    if t != s:
+        framing += "+echo"
+    return t, framing
+
+
+def unframe(raw: bytes) -> str:
+    """One reply -> its payload text: STX/ETB, the leading '>' and CR LF removed [M][L]."""
+    return unframe_v(raw)[0]
 
 
 @dataclass(frozen=True)
@@ -109,48 +122,125 @@ def parse(payload: str) -> Reply:
     return Reply(True, parts[0], tuple(parts[1:]), s)
 
 
+@dataclass(frozen=True)
+class Parsed:
+    """A value and the reply format it was read from (None = nothing recognisable)."""
+    value: object
+    variant: str | None
+
+
+def _labelled(r: Reply, labels: tuple[str, ...]) -> Parsed:
+    """'LABEL, value' [M] / 'LABEL value' / 'LABEL: value' / just 'value'."""
+    if not r.ok:
+        return Parsed("", None)
+    head = r.name.upper()
+    for lab in labels:
+        if head == lab:
+            v = r.fields[0] if r.fields else ""
+            return Parsed(v, "label, value") if v else Parsed("", None)
+        if head.startswith(lab):
+            rest = r.name[len(lab):].strip(" :=#")
+            if rest:
+                return Parsed(rest, "label value")
+    if not r.fields and re.fullmatch(r"[A-Z0-9][A-Z0-9 ./-]*", r.text.upper()):
+        return Parsed(r.text.strip(), "value only")
+    return Parsed("", None)
+
+
+def parse_serial_v(r: Reply) -> Parsed:
+    """Q100: 'SERIAL NUMBER, 1234567' [M]; 'SERIAL NUMBER 1234567', 'S/N, 1234567', '1234567' ASSUMED."""
+    return _labelled(r, ("SERIAL NUMBER", "SERIAL NO", "SERIAL", "S/N", "SN"))
+
+
+_VERSION = re.compile(r"\b(?:REL-?)?([A-Z]?\d+(?:\.\d+)+[A-Z]?)\b", re.I)
+
+
+def parse_software_v(r: Reply) -> Parsed:
+    """Q101: 'SOFTWARE, VER 100.16.000.1041' [M]; 'SOFTWARE VERSION, 100.17.000.2037' [L];
+    the classic control's 'M18.24A' style and a 'REL-' prefix ASSUMED."""
+    if not r.ok:
+        return Parsed("", None)
+    m = _VERSION.search(" ".join(r.fields)) or _VERSION.search(r.name)
+    if not m:
+        return Parsed("", None)
+    head = r.name.upper()
+    variant = ("SOFTWARE, VER" if head == "SOFTWARE" and r.fields and r.fields[0].upper().startswith("VER")
+               else "SOFTWARE VERSION, value" if head.startswith("SOFTWARE VERSION")
+               else "SOFTWARE, value" if head == "SOFTWARE" else "other")
+    return Parsed(m.group(1).upper() if m.group(1)[0].isalpha() else m.group(1), variant)
+
+
+def parse_model_v(r: Reply) -> Parsed:
+    """Q102: 'MODEL, VF2D' [M]; 'MODEL VF-2', 'VF-2' ASSUMED."""
+    return _labelled(r, ("MODEL",))
+
+
+def parse_mode_v(r: Reply) -> Parsed:
+    """Q104: 'MODE, (MEM)' [M] or 'MODE, MEM' [L]."""
+    p = _labelled(r, ("MODE",))
+    if not p.variant:
+        return p
+    v = str(p.value)
+    return Parsed(v.strip("() "), f"{p.variant}{' (parenthesised)' if v.startswith('(') else ''}")
+
+
 def parse_serial(r: Reply) -> str:
-    return r.fields[0] if r.ok and r.fields else ""
+    return str(parse_serial_v(r).value)
 
 
 def parse_software(r: Reply) -> str:
-    """'SOFTWARE, VER 100.16.000.1041' [M] or 'SOFTWARE VERSION, 100.17...' [L]."""
-    m = re.search(r"(\d+\.\d+\.\d+\.\d+|[\d.]+)", " ".join(r.fields)) if r.ok else None
-    return m.group(1) if m else ""
+    return str(parse_software_v(r).value)
 
 
 def parse_model(r: Reply) -> str:
-    return r.fields[0] if r.ok and r.fields else ""
+    return str(parse_model_v(r).value)
 
 
 def parse_mode(r: Reply) -> str:
-    """'MODE, (MEM)' [M] or 'MODE, MEM' [L]."""
-    return r.fields[0].strip("() ") if r.ok and r.fields else ""
+    return str(parse_mode_v(r).value)
+
+
+def parse_status_v(r: Reply) -> Parsed:
+    """Q500. Idle: 'PROGRAM, O00110, IDLE, PARTS, 4523' [M] ('PROGRAM, , IDLE, PARTS, 380' when the
+    file name is not an O-number [L]). Running: 'STATUS, BUSY' [M] or 'STATUS BUSY' [L].
+    'PROGRAM, O00110, IDLE' without the part count ASSUMED."""
+    if not r.ok:
+        return Parsed({"status": "UNKNOWN"}, None)
+    if r.name.upper().startswith("STATUS"):
+        word = " ".join([r.name[6:].strip(), *r.fields]).strip()
+        return Parsed({"status": word.upper() or "BUSY"}, "STATUS, word" if r.fields else "STATUS word")
+    if r.name.upper() == "PROGRAM" and len(r.fields) >= 2:
+        f = r.fields
+        parts = f[3] if len(f) >= 4 and f[2].upper() == "PARTS" else ""
+        return Parsed({"program": f[0], "status": f[1].upper(), "parts": int(parts) if parts.isdigit() else None},
+                      "PROGRAM, name, status, PARTS, n" if parts else "PROGRAM, name, status")
+    return Parsed({"status": "UNKNOWN", "raw": r.text}, None)
 
 
 def parse_status(r: Reply) -> dict:
-    """Q500. Idle: 'PROGRAM, O00110, IDLE, PARTS, 4523' [M] ('PROGRAM, , IDLE, PARTS, 380' when the
-    file name is not an O-number [L]). Running: 'STATUS, BUSY' [M] or 'STATUS BUSY' [L]."""
+    return dict(parse_status_v(r).value)
+
+
+def parse_macro_v(r: Reply) -> Parsed:
+    """Q600: 'MACRO, 24.323' [L] or 'MACRO, 801, 333.339996' [M]: the value is the last field.
+    'MACRO 24.323' and a bare number ASSUMED; '?' = cannot be read now (moving) [L]."""
     if not r.ok:
-        return {"status": "UNKNOWN"}
-    if r.name.startswith("STATUS"):
-        word = " ".join([r.name.removeprefix("STATUS").strip(), *r.fields]).strip()
-        return {"status": word or "BUSY"}
-    if r.name == "PROGRAM" and len(r.fields) >= 4:
-        parts = r.fields[3] if r.fields[2].upper() == "PARTS" else ""
-        return {"program": r.fields[0], "status": r.fields[1],
-                "parts": int(parts) if parts.isdigit() else None}
-    return {"status": "UNKNOWN", "raw": r.text}
+        return Parsed(None, None)
+    try:
+        if r.name.upper() == "MACRO" and r.fields:
+            return Parsed(float(r.fields[-1]), "MACRO, var, value" if len(r.fields) >= 2 else "MACRO, value")
+        if r.name.upper().startswith("MACRO"):
+            return Parsed(float(r.name.split()[-1]), "MACRO value")
+        if not r.fields:
+            return Parsed(float(r.name), "value only")
+    except ValueError:
+        pass
+    return Parsed(None, None)
 
 
 def parse_macro(r: Reply) -> float | None:
-    """Q600: 'MACRO, 24.323' [L] or 'MACRO, 801, 333.339996' [M]: the value is the last field."""
-    if not r.ok or r.name != "MACRO" or not r.fields:
-        return None
-    try:
-        return float(r.fields[-1])
-    except ValueError:
-        return None
+    v = parse_macro_v(r).value
+    return None if v is None else float(v)
 
 
 # ---- formats the simulator writes (the inverse of the parsers)

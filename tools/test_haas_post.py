@@ -148,7 +148,18 @@ def test_feed_moves_into_material_never_become_rapids(tmp_path):
     d = _job(tmp_path, "j", "201", [(0, 0, 3, RAPID_XY), (0, 0, -1, RAPID_Z), (10, 0, -1, RAPID_XY), (10, 0, 3, RAPID_Z)])
     ops = FJ.read_job(d).segs
     moves = FJ.ops_from_segs(ops)
-    assert [m.rapid for m in moves] == [True, False, False, False]
+    # down into the work and sideways inside it stay G01; the straight retract at the end is a G00
+    assert [m.rapid for m in moves] == [True, False, False, True]
+
+
+def test_end_of_pass_retract_is_g0(tmp_path):
+    d = _job(tmp_path, "j", "201", [(5, 5, 3, RAPID_XY), (5, 5, -1, 150), (25, 5, -1, 600), (25, 5, 3, RAPID_Z),
+                                    (40, 5, 3, RAPID_XY), (40, 5, -1, 150), (45, 8, 2, RAPID_Z)])
+    moves = FJ.ops_from_segs(FJ.read_job(d).segs)
+    assert [m.rapid for m in moves] == [True, False, False, True, True, False, False]  # a diagonal exit stays fed
+    prog = FJ.build_program([d], name="p", number=1, tool_map={"201": 1}, rpm={"201": 8000})
+    text = posts.get("haas").write(prog)
+    assert "G00 Z3.000" in text and "Z3.000 F500" not in text
 
 
 def test_tool_mapping_refuses_ambiguity(tmp_path):

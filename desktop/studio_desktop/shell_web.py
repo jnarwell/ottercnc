@@ -454,7 +454,9 @@ def run(opts: dict) -> int:
         gate.listen(lambda files: [shell.open_file(p) for p in files])
     shell.create()
     gui = "qt" if sys.platform.startswith("linux") else None
-    icon = (paths.code_dir() if paths.frozen() else Path(__file__).resolve().parents[1]) / "icons" / "ottercnc.png"
+    base = paths.code_dir() if paths.frozen() else Path(__file__).resolve().parents[1]
+    # WinForms needs an .ico (a .png crashes the window thread); Qt takes the .png
+    icon = (base / "icons" / "OtterCNC.ico") if sys.platform == "win32" else (base / "icons" / "ottercnc.png")
     try:
         webview.start(shell.started, gui=gui, debug=bool(opts.get("debug")), private_mode=True,
                       icon=str(icon) if icon.exists() else None)

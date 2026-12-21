@@ -302,3 +302,12 @@ test('imports: what matters maps to tolerance; drawings and meshes become drafts
   assert.equal(md.draft.thickness, 4);
   assert.ok(md.draft.outline.rect || md.draft.outline.polygon);
 });
+
+test('job tabs stop at the number the settings keep, so the tab list always saves', () => {
+  let m = T.createModel();
+  for (let i = 0; i < T.MAX_OPEN; i++) m = T.openJob(m, { name: `j${i}` });
+  assert.equal(T.jobs(m).length, T.MAX_OPEN);
+  assert.equal(T.full(m, 'another'), true, 'one more would be refused');
+  assert.equal(T.full(m, 'j3'), false, 'an open job only takes focus');
+  assert.equal(T.full(T.closeTab(m, T.jobId('j0')), 'another'), false);
+});

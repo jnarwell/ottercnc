@@ -81,6 +81,9 @@ button, input, textarea { font: inherit; color: inherit; }
 #browser, #inspector { background: var(--bg-1); min-width: 0; min-height: 0; overflow: hidden; }
 #browser { display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 #inspector { border-left: 1px solid var(--line); }
+/* the inspector scrolls (its .scroll class lost to the rule above on specificity, so a long
+   panel, e.g. a Haas's read, ran on under the dock with its last button out of reach) */
+#inspector.scroll { overflow-y: auto; overflow-x: hidden; }
 #body.no-browser #browser, #body.no-inspector #inspector { visibility: hidden; }
 .panehead { height: 24px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 8px;
   font-size: var(--fs-label); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line-2); }

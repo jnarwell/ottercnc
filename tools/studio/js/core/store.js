@@ -45,6 +45,9 @@ export function subscribe(fn) {
 
 const samples = [];
 const MAX_SAMPLES = 64;
+/** forget the live positions (another machine is drawn: its position is not the last one's) */
+export function clearSamples() { samples.length = 0; }
+
 export function pushSample(mpos) {
   if (!mpos) return;
   samples.push({ t: performance.now(), p: mpos });

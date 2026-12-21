@@ -6,6 +6,10 @@ export const PINNED = Object.freeze([
   Object.freeze({ id: 'control', kind: 'control', title: 'Control' }),
   Object.freeze({ id: 'machines', kind: 'machines', title: 'Machines' }),
 ]);
+// as many job tabs as Studio keeps open (settings refuse more: studioapi/settings.py MAX_OPEN_JOBS)
+export const MAX_OPEN = 40;
+/** true when one more job tab would be past MAX_OPEN (a job already open only takes focus) */
+export const full = (m, name) => !tab(m, jobId(name)) && jobs(m).length >= MAX_OPEN;
 export const MAX_RECENT = 12; // the File > Recent list (settings keep up to 24 so open tabs keep their titles)
 export const jobId = name => `job:${name}`;
 export const isJob = id => typeof id === 'string' && id.startsWith('job:');

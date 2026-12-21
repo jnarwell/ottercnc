@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About OtterCNC</title>
+<meta name="description" content="What OtterCNC is, its features, and how it compares with typical CAM.">
+<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="About OtterCNC">
+<meta property="og:description" content="What OtterCNC is, its features, and how it compares with typical CAM.">
+<meta property="og:image" content="/img/mark.svg">
+<link rel="stylesheet" href="/site.css?v=5">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="OtterCNC home"><img src="/img/logo-dark.svg" alt="OtterCNC" width="150" height="30"></a>
+    <nav><a href="/about" aria-current="page">About</a><a href="/download">Download</a><a href="/community">Community</a></nav>
+  </div>
+</header>
+<main>
+<section class="sec head" data-sec="about">
+  <div class="wrap narrow">
+    <h1>About OtterCNC</h1>
+    <p class="lede">OtterCNC is a slicer for CNC mills and routers. You give it the part and what it must achieve; it measures your machine and works out how to cut it.</p>
+  </div>
+</section>
+
+<section class="sec" data-sec="features">
+  <div class="wrap">
+    <h2>Features</h2>
+    <div class="cards three plain">
+      <article><h3>A measured machine</h3><p>Every value carries its source: measured, estimated or a default.</p></article>
+      <article><h3>Outcome first</h3><p>Ask for a tolerance or a finish. Pick a feed only if you want to.</p></article>
+      <article><h3>Common controllers</h3><p>Grbl, grblHAL, FluidNC, LinuxCNC, and Haas (read only, plus program files).</p></article>
+      <article><h3>Watches the cut</h3><p>Sound and camera follow the job and hold it when something is off.</p></article>
+      <article><h3>Your own assistant</h3><p>Any MCP client can drive it. Off by default; every move needs your approval.</p></article>
+      <article><h3>Safe by default</h3><p>Preview and air cut before any real cut. STOP is one key away.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="sec" data-sec="different">
+  <div class="wrap">
+    <h2>Compared with typical CAM</h2>
+    <table class="compare">
+      <thead><tr><th scope="col"></th><th scope="col">Typical CAM</th><th scope="col">OtterCNC</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">You give it</th><td>Feeds, speeds, stepover</td><td>The tolerance, finish and time you need</td></tr>
+        <tr><th scope="row">Numbers come from</th><td>A chart for a generic machine</td><td>Tests on your machine</td></tr>
+        <tr><th scope="row">Backlash and flex</th><td>Found on scrap, by you</td><td>Measured, then corrected in the toolpath</td></tr>
+        <tr><th scope="row">After the cut</th><td>You guess what went wrong</td><td>You measure, and the model updates</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+</main>
+<footer class="foot" data-sec="footer">
+  <div class="wrap">
+    <div class="foot-row">
+      <img src="/img/logo-dark.svg" alt="OtterCNC" width="120" height="24">
+      <nav><a href="/about">About</a><a href="/download">Download</a><a href="/community">Community</a><a href="/data">Data notice</a></nav>
+    </div>
+    <p>Free and open source. App GPL-3.0, formats and agent API Apache-2.0, data CC-BY 4.0. Made by Jamie Marwell and contributors. This site counts visits without cookies and stores no IP addresses.</p>
+  </div>
+</footer>
+<script src="/a.js" defer></script>
+</body>
+</html>

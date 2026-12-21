@@ -43,6 +43,8 @@ datas += [(str(DESK / "studio_desktop" / "bridge.js"), "studio_desktop")]
 datas += [(str(REPO / "docs" / "API.md"), "docs")]
 datas += [(str(DESK / "build" / "version.json"), ".")]
 datas += [(str(DESK / "icons" / "ottercnc.png"), "icons")]
+if WIN:  # WinForms takes only an .ico for the window icon (a .png throws in System.Drawing.Icon)
+    datas += [(str(DESK / "build" / f"{APP}.ico"), "icons")]
 
 # The shell: PyObjC on macOS; pywebview elsewhere (WinForms + Edge WebView2 on Windows, Qt
 # WebEngine on Linux). Only the backend in use is bundled.

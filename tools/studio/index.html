@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Studio</title>
+<link rel="icon" href="/twin/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/frame.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/viewport.css">
+<link rel="stylesheet" href="css/workspaces.css">
+<link rel="stylesheet" href="css/mfg.css">
+<link rel="stylesheet" href="css/flow.css">
+</head>
+<body>
+<div id="app">
+  <header id="titlebar" role="banner">
+    <div class="tb-left">
+      <button class="ib" id="appMenu" data-tip="Menu: File, Edit, View, Machine, Help" aria-label="Menu"><i data-i="menu"></i></button>
+      <span class="tb-sep"></span>
+      <div id="tabRow" role="tablist" aria-label="Tabs"></div>
+    </div>
+    <div class="tb-right">
+      <div id="approvalHost"></div>
+      <button class="ib" id="bell" data-tip="Notifications" aria-label="Notifications"><i data-i="bell"></i><span class="dot" hidden></span></button>
+      <div id="machineSwitch"></div>
+      <span id="stateChip" class="state-chip" role="status"><i></i><b>Connecting</b></span>
+      <button id="stop" class="stop" data-tip="STOP: feed hold + reset (Esc while anything can move). Home again afterwards." aria-label="STOP"><span class="sq"></span>STOP</button>
+    </div>
+  </header>
+  <nav id="toolbar" aria-label="Commands"></nav>
+  <div id="body">
+    <aside id="browser" aria-label="Browser">
+      <div class="panehead"><span id="browserTitle">Browser</span><button class="ib sm" id="browserMore" aria-label="Browser options"><i data-i="more"></i></button></div>
+      <div id="browserBody" class="scroll"></div>
+      <div class="hsplit" data-split="browserLower" hidden></div>
+      <div id="browserLower" class="scroll" hidden></div>
+    </aside>
+    <div class="vsplit" data-split="browser" role="separator" aria-orientation="vertical"></div>
+    <section id="viewport" aria-label="Viewport">
+      <div id="scene"></div><canvas id="overlay"></canvas><div id="labels"></div>
+      <div id="center" hidden></div>
+      <div id="viewcube"></div>
+      <div id="navbar"></div>
+      <div id="legend" hidden></div>
+      <div id="readout" hidden></div>
+      <div id="pips"></div>
+      <div id="refusal" role="alert" hidden></div>
+      <div id="selInfo" hidden></div>
+    </section>
+    <div class="vsplit" data-split="inspector" role="separator" aria-orientation="vertical"></div>
+    <aside id="inspector" aria-label="Inspector" class="scroll"></aside>
+  </div>
+  <div class="hsplit" data-split="dock" role="separator" aria-orientation="horizontal"></div>
+  <section id="dock" aria-label="Bottom dock">
+    <div id="dockTabs" role="tablist"></div>
+    <div id="dockBody"></div>
+  </section>
+  <footer id="statusbar"></footer>
+</div>
+<div id="layer"></div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="js/boot.js"></script>
+</body>
+</html>

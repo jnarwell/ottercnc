@@ -1,0 +1,24 @@
+[project]
+name = "studio-bridge"
+dynamic = ["version"]
+description = "Connects a LinuxCNC machine to Studio over a documented JSON protocol"
+requires-python = ">=3.9"
+dependencies = []
+license = { text = "GPL-2.0-or-later (proposed: it imports LinuxCNC's GPL-2.0-only module; see README)" }
+
+[project.optional-dependencies]
+mdns = ["zeroconf"]
+test = ["pytest"]
+
+[project.scripts]
+studio-bridge = "studio_bridge.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["studio_bridge"]
+
+[tool.setuptools.dynamic]
+version = { attr = "studio_bridge.VERSION" }

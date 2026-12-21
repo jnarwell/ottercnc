@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Only so that node --test tools/studio/test can import the page modules (no build, no dependencies)."
+}

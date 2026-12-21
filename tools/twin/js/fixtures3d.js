@@ -1,0 +1,134 @@
+// Things in the 3D scene besides the machine: the studio environment and floor shadow (from
+// the design reference), the job's stock at work zero, a ghost tool for previews, the homed
+// box / keep-out are drawn in the overlay instead. Machine coordinates, mm.
+import * as THREE from '../vendor/three.module.js';
+import { canvasTex, mat, box, cyl, addMesh } from './machine3d.js';
+
+/** Soft studio environment map (reference). */
+export function studioEnvironment() {
+  const { tx, g } = canvasTex(1024, 512);
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  ['#f9fbff', '#dce5ef', '#eff5ff', '#718099', '#a4adba', '#f8f9fb'].forEach((c, i) => grad.addColorStop(i / 5, c));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 1024, 512);
+  for (const [x, w, c] of [[50, 135, '#fff'], [195, 60, '#4c5568'], [290, 35, '#fff'], [520, 130, '#fafaff'], [760, 68, '#3e4c60'], [875, 100, '#fff']]) {
+    g.fillStyle = c;
+    g.fillRect(x, 98, w, 235);
+  }
+  tx.mapping = THREE.EquirectangularReflectionMapping;
+  return tx;
+}
+
+/** Floor: a shadow catcher plus a blurred contact shadow under the machine. */
+export function floor(scene, dims) {
+  const cy = dims.front + dims.depth / 2;
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(15000, 15000), new THREE.ShadowMaterial({ opacity: 0.115, color: 0x32394d }));
+  shadow.position.set(dims.cx, cy, -168.6);
+  shadow.receiveShadow = true;
+  const blur = canvasTex(1024, 768);
+  blur.g.fillStyle = 'rgba(31,39,51,.54)';
+  blur.g.filter = 'blur(29px)';
+  blur.g.fillRect(110, 134, 808, 500);
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(1560, dims.depth * 1.37), new THREE.MeshBasicMaterial({ map: blur.tx, transparent: true, depthWrite: false }));
+  contact.position.set(dims.cx, cy, -168.45);
+  scene.add(shadow, contact);
+  return { shadow, contact };
+}
+
+/** The job's stock: work zero is the stock's lower-left corner on its top face (cam.jobs). */
+export function stockModel() {
+  const group = new THREE.Group();
+  group.name = 'stock';
+  const alu = mat(0xc8ced7, 0.55, 0.38);
+  const edge = new THREE.LineBasicMaterial({ color: 0x6347db, transparent: true, opacity: 0.55 });
+  let mesh = null, lines = null;
+  function set(stock, zero) {
+    group.clear();
+    mesh = lines = null;
+    group.visible = !!(stock && zero && zero.every(v => v != null));
+    if (!group.visible) return;
+    const [sx, sy, sz] = [stock.x, stock.y, stock.z];
+    const geo = new THREE.BoxGeometry(sx, sy, sz);
+    mesh = addMesh(group, geo, alu, zero[0] + sx / 2, zero[1] + sy / 2, zero[2] - sz / 2);
+    lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge);
+    lines.position.copy(mesh.position);
+    group.add(lines);
+  }
+  return { group, set };
+}
+
+/** A translucent tool + collet for preview playback ("Run in Twin"): never the real position. */
+export function ghostTool() {
+  const group = new THREE.Group();
+  group.name = 'ghost';
+  const m = new THREE.MeshStandardMaterial({ color: 0x6347db, transparent: true, opacity: 0.45, metalness: 0.1, roughness: 0.5, depthWrite: false });
+  const cone = new THREE.ConeGeometry(3.2, 7, 20);
+  cone.rotateX(-Math.PI / 2);
+  addMesh(group, cone, m, 0, 0, 3.5);
+  cyl(group, m, 0, 0, 22, 3.2, 30);
+  cyl(group, m, 0, 0, 44, 11, 14, 'z', 24);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(5, 7.2, 32), new THREE.MeshBasicMaterial({ color: 0x6347db, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+  ring.position.z = 0.2;
+  group.add(ring);
+  group.visible = false;
+  group.traverse(o => { o.castShadow = false; o.renderOrder = 5; });
+  return group;
+}
+
+/** A dial indicator on a mag base for the Test tab's reversal preview; needle turns with set(). */
+export function dialIndicator() {
+  const group = new THREE.Group();
+  group.name = 'dial indicator';
+  const steel = mat(0xa5acba, 0.85, 0.24), dark = mat(0x242834, 0.4, 0.36), black = mat(0x141821, 0.08, 0.59);
+  box(group, dark, 0, 0, 9, 50, 50, 18);
+  cyl(group, steel, 0, 10, 60, 6, 100);
+  box(group, black, 0, -12, 118, 28, 70, 20);
+  cyl(group, black, 0, -48, 108, 46 / 2, 23, 'y', 48);
+  const face = canvasTex(256, 256);
+  face.g.fillStyle = '#f5f6f6';
+  face.g.fillRect(0, 0, 256, 256);
+  face.g.translate(128, 128);
+  for (let i = 0; i < 60; i++) {
+    face.g.fillStyle = '#1e2431';
+    face.g.fillRect(-1.5, -118, 3, i % 5 ? 9 : 21);
+    face.g.rotate(Math.PI / 30);
+  }
+  const disc = addMesh(group, new THREE.CircleGeometry(21, 64), new THREE.MeshBasicMaterial({ map: face.tx }), 0, -60.2, 108);
+  disc.rotation.x = Math.PI / 2;
+  const needle = new THREE.Group();
+  needle.position.set(0, -61, 108);
+  box(needle, mat(0x6347db, 0.3, 0.37), 0, 0, 8, 1.4, 1, 17);
+  group.add(needle);
+  cyl(group, steel, 0, -48, 82, 2.5, 30); // stem pointing down to the contact
+  return {
+    group,
+    set(um) { needle.rotation.y = (Math.PI * 2 * um) / 250; },
+  };
+}
+
+/** Estimated clamps (GET /api/fixtures): translucent green prisms on the plate plane, dashed
+ *  edges, never solid: they are a camera estimate, not a measurement. A warned clamp is red. */
+export function clampModels() {
+  const group = new THREE.Group();
+  group.name = 'clamps (estimated)';
+  const fill = c => new THREE.MeshStandardMaterial({ color: c, transparent: true, opacity: 0.32, roughness: 0.6, depthWrite: false });
+  const edge = c => new THREE.LineDashedMaterial({ color: c, dashSize: 3, gapSize: 2.4, transparent: true, opacity: 0.9 });
+  function set(clamps, plateZ, warned = new Set()) {
+    group.clear();
+    if (!clamps || !clamps.length || plateZ == null) return;
+    clamps.forEach((c, i) => {
+      if (!c.poly || c.poly.length < 3) return;
+      const shape = new THREE.Shape(c.poly.map(([x, y]) => new THREE.Vector2(x, y)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: c.height_mm || 20, bevelEnabled: false });
+      const col = warned.has(i) ? 0xd43c3c : 0x2e9e55;
+      const mesh = new THREE.Mesh(geo, fill(col));
+      mesh.position.z = plateZ;
+      mesh.renderOrder = 4;
+      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge(col));
+      lines.computeLineDistances();
+      lines.position.z = plateZ;
+      group.add(mesh, lines);
+    });
+  }
+  return { group, set };
+}

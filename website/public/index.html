@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OtterCNC: say what the part must do</title>
+<meta name="description" content="OtterCNC is free, open-source software that learns your CNC machine, plans the cutting from what the part must achieve, and watches the cut.">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="OtterCNC">
+<meta property="og:description" content="Say what the part must do. OtterCNC plans the cutting against your machine.">
+<meta property="og:image" content="img/mark.svg">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="#top" aria-label="OtterCNC home"><img src="img/logo-dark.svg" alt="OtterCNC" height="34"></a>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#features">Features</a>
+    <a href="#learn">Learn your machine</a>
+    <a href="#open">Get involved</a>
+    <a href="https://github.com/jnarwell/ottercnc">GitHub</a>
+  </nav>
+  <a class="btn btn-cream small" href="#get">Get OtterCNC</a>
+</header>
+
+<main id="top">
+  <section class="hero" data-sec="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Free and open source · Mac · Windows · Linux</p>
+      <h1>Say what the part must do.<br>OtterCNC plans the cutting.</h1>
+      <p class="lede">Feeds, speeds and toolpaths come from a measured model of <em>your</em> machine, not a chart.
+        You give it what a machinist is given: the part, the material, and what matters.</p>
+      <div class="cta">
+        <a class="btn btn-cream" href="#get">Get OtterCNC</a>
+        <a class="btn btn-ghost" href="#how">See how it works</a>
+      </div>
+    </div>
+    <figure class="hero-art">
+      <img src="img/twin.png" alt="OtterCNC's live 3D twin of a Shapeoko 4 XL" width="860" height="500">
+    </figure>
+  </section>
+
+  <section id="how" class="band light" data-sec="how">
+    <h2>From intent to part</h2>
+    <ol class="steps">
+      <li><span class="num">1</span><h3>Learn your machine</h3><p>Guided tests measure stiffness, backlash, spindle speed and chatter, with the gear you have.</p></li>
+      <li><span class="num">2</span><h3>Describe the part</h3><p>Import a model or let your own AI assistant draft it. Mark the features that matter.</p></li>
+      <li><span class="num">3</span><h3>Plan</h3><p>It searches strategies and settings against your machine and shows why it chose the one it did.</p></li>
+      <li><span class="num">4</span><h3>Cut and check</h3><p>Preview, air cut, then cut, while it listens and watches. What you measure tightens the next plan.</p></li>
+    </ol>
+  </section>
+
+  <section id="features" class="band" data-sec="features">
+    <h2>Built around the machine you actually have</h2>
+    <div class="grid">
+      <article><h3>A measured machine</h3><p>Every value carries its confidence and its source: measured, estimated or a default. Plans widen their margins where the machine is unknown.</p></article>
+      <article><h3>Outcome first</h3><p>Ask for a tolerance, a finish or a deadline. You never pick a feed or a speed unless you want to.</p></article>
+      <article><h3>Any common controller</h3><p>Grbl, grblHAL and FluidNC over USB, and LinuxCNC over the network, with one way of working.</p></article>
+      <article><h3>It watches the cut</h3><p>Sound and camera follow the job. It holds and tells you when something is off.</p></article>
+      <article><h3>Bring your own assistant</h3><p>Claude, ChatGPT, Cursor or any MCP client can drive it. Off by default, no API keys, and every move needs your approval.</p></article>
+      <article><h3>Safe by construction</h3><p>Previews, air cuts and hold-to-run gates come before any real cut. STOP is always one key away.</p></article>
+    </div>
+  </section>
+
+  <section id="learn" class="band light split" data-sec="learn">
+    <div>
+      <h2>Learn your machine in an afternoon</h2>
+      <p>A guided wizard says what equipment each test needs, how to set it up, and what it found. Your machine profile is a plain file you can keep, share or compare.</p>
+      <ul class="ticks">
+        <li>Stiffness and deflection at the bit</li>
+        <li>Lost motion and travel on each axis</li>
+        <li>Real spindle speed at every dial setting</li>
+        <li>Where cutting turns unstable</li>
+      </ul>
+    </div>
+    <img class="mark-big" src="img/mark.svg" alt="" width="260" height="260">
+  </section>
+
+  <section class="band forever" data-sec="forever">
+    <h2>Free and open, for good</h2>
+    <p>OtterCNC is free to use for anything, including your business. The app, the formats and the data stay open,
+      so what anyone learns about their machine can make every machine better.</p>
+  </section>
+
+  <section id="open" class="band light" data-sec="involve">
+    <h2>Get involved</h2>
+    <div class="involve">
+      <a href="https://github.com/jnarwell/ottercnc"><h3>Calibrate your machine</h3><p>Run the guided tests and share your profile. Every new machine teaches the planner something.</p><span>Start with Learn →</span></a>
+      <a href="https://github.com/jnarwell/ottercnc"><h3>Test a thesis</h3><p>Open questions about what small machines can do, each with its prediction and the test that settles it.</p><span>See the open theses →</span></a>
+      <a href="https://github.com/jnarwell/ottercnc"><h3>Build on it</h3><p>Adapters, formats and the agent API are Apache-2.0. Add your controller, your sensor or your workflow.</p><span>Read the code →</span></a>
+    </div>
+  </section>
+
+  <section id="get" class="band light get" data-sec="get">
+    <img src="img/mark.svg" alt="" width="96" height="96">
+    <h2>Get OtterCNC</h2>
+    <p>Free, for Mac, Windows and Linux. Early build: it updates itself as it improves.</p>
+    <div class="cta center os-buttons">
+      <a class="btn btn-navy" href="/download/mac" data-t="download mac">Mac</a>
+      <a class="btn btn-navy" href="/download/windows" data-t="download windows">Windows</a>
+      <a class="btn btn-navy" href="/download/linux" data-t="download linux">Linux</a>
+    </div>
+    <p class="small"><a href="/download.html">Other builds and install notes</a> · <a href="https://github.com/jnarwell/ottercnc">Source on GitHub</a></p>
+  </section>
+</main>
+
+<footer class="foot" data-sec="footer">
+  <div class="cols">
+    <div><img src="img/logo-dark.svg" alt="OtterCNC"><p>Free software that learns your CNC machine and plans the cutting from what the part must do.</p></div>
+    <div><h4>Product</h4><ul><li><a href="#how">How it works</a></li><li><a href="#features">Features</a></li><li><a href="#learn">Learn your machine</a></li><li><a href="#get">Get OtterCNC</a></li></ul></div>
+    <div><h4>Community</h4><ul><li><a href="#open">Get involved</a></li><li><a href="https://github.com/jnarwell/ottercnc">Source code</a></li><li><a href="https://github.com/jnarwell/ottercnc/issues">Report a problem</a></li></ul></div>
+    <div><h4>Licences</h4><ul><li>App: GPL-3.0</li><li>Formats and agent API: Apache-2.0</li><li>Profiles and data: CC-BY 4.0</li></ul></div>
+  </div>
+  <p class="base small">OtterCNC is made by Jamie Marwell and contributors. This site counts visits without cookies and never stores your IP address.</p>
+</footer>
+<script src="/a.js" defer></script>
+</body>
+</html>

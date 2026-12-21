@@ -1,0 +1,83 @@
+{
+  "name": "Shapeoko 4 XL",
+  "kind": "router",
+  "controller": "Grbl 1.1",
+  "junction_deviation_mm": 0.02,
+  "axes": [
+    {
+      "name": "X",
+      "steps_per_mm": 40.0,
+      "max_rate_mm_min": 10000.0,
+      "accel_mm_s2": 500.0,
+      "travel_mm": 865.0,
+      "full_step_mm": 0.2,
+      "lost_motion_um": 0.0,
+      "repeat_sigma_um": 0.0,
+      "full_step_amp_um": 0.0,
+      "half_step_amp_um": 0.0,
+      "trip_A_um": 0.0,
+      "trip_L_mm": 5.0,
+      "overtravel_um_by_feed": [],
+      "drift_um_per_min": 0.0,
+      "loop": {
+        "stiffness_N_per_mm": 77.0,
+        "toe_um": 20.0,
+        "band_N": 4.5,
+        "seat_um": 25.0,
+        "creep_frac": 0.018,
+        "creep_tau_s": 10.0
+      }
+    },
+    {
+      "name": "Y",
+      "steps_per_mm": 40.0,
+      "max_rate_mm_min": 10000.0,
+      "accel_mm_s2": 500.0,
+      "travel_mm": 456.0,
+      "full_step_mm": 0.2,
+      "lost_motion_um": 0.0,
+      "repeat_sigma_um": 0.0,
+      "full_step_amp_um": 0.0,
+      "half_step_amp_um": 0.0,
+      "trip_A_um": 0.0,
+      "trip_L_mm": 5.0,
+      "overtravel_um_by_feed": [],
+      "drift_um_per_min": 0.0,
+      "loop": {
+        "stiffness_N_per_mm": 77.0,
+        "toe_um": 20.0,
+        "band_N": 4.5,
+        "seat_um": 25.0,
+        "creep_frac": 0.018,
+        "creep_tau_s": 10.0
+      }
+    },
+    {
+      "name": "Z",
+      "steps_per_mm": 200.0,
+      "max_rate_mm_min": 1000.0,
+      "accel_mm_s2": 270.0,
+      "travel_mm": 95.0,
+      "full_step_mm": 0.04,
+      "lost_motion_um": 0.0,
+      "repeat_sigma_um": 0.0,
+      "full_step_amp_um": 0.0,
+      "half_step_amp_um": 0.0,
+      "trip_A_um": 0.0,
+      "trip_L_mm": 5.0,
+      "overtravel_um_by_feed": [],
+      "drift_um_per_min": 0.0,
+      "loop": {
+        "stiffness_N_per_mm": 77.0,
+        "toe_um": 20.0,
+        "band_N": 4.5,
+        "seat_um": 25.0,
+        "creep_frac": 0.018,
+        "creep_tau_s": 10.0
+      }
+    }
+  ],
+  "sources": {
+    "template": "stock Grbl settings of this machine type; nothing measured. Run Learn to replace the neutral terms with your machine's."
+  }
+}

@@ -1,0 +1,32 @@
+[project]
+name = "studio-desktop"
+version = "0.1.0"
+description = "Studio as a desktop app: a native window around the embedded gserve server (macOS: PyObjC + WKWebView; Windows: pywebview + WebView2; Linux: pywebview + Qt WebEngine)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # the server's own dependencies (tools/pyproject.toml), minus pytest
+    "fonttools>=4.69.1",
+    "mcp>=2.4.0",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
+    "pyserial>=3.5",
+    "shapely>=2.2.0",
+    "sounddevice>=0.5.6",
+    "svgelements>=1.9.6",
+    # STEP import (tools/studioapi/stepimport.py, OpenCascade via build123d): an extra in tools/,
+    # always shipped in the app so end users never run uv (audit 2 A7)
+    "build123d>=0.15",
+    # the desktop shells: macOS PyObjC directly; Windows and Linux through pywebview
+    "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit>=11; sys_platform == 'darwin'",
+    "pywebview>=5.4",
+    "pywebview[qt]>=5.4; sys_platform == 'linux'",
+]
+
+[dependency-groups]
+build = ["pyinstaller>=6.11"]
+test = ["pytest>=9.2.0"]
+
+[tool.uv]
+package = false
+default-groups = ["build", "test"]

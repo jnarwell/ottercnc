@@ -1,0 +1,13 @@
+# Studio test HAL: Mesa 5i25 + 7i77, analog servo drives with motor encoders (closed loop).
+# Shape only (pin names per the hostmot2 manual); written for the studio-bridge tests.
+loadrt [KINS]KINEMATICS
+loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
+loadrt hostmot2
+loadrt hm2_pci config="num_encoders=6 num_pwmgens=0 num_stepgens=0"
+loadrt pid names=pid.x,pid.y,pid.z
+net x-pos-fb hm2_5i25.0.encoder.00.position => joint.0.motor-pos-fb pid.x.feedback
+net y-pos-fb hm2_5i25.0.encoder.01.position => joint.1.motor-pos-fb pid.y.feedback
+net z-pos-fb hm2_5i25.0.encoder.02.position => joint.2.motor-pos-fb pid.z.feedback
+net x-pos-cmd joint.0.motor-pos-cmd => pid.x.command
+net x-output pid.x.output => hm2_5i25.0.7i77.0.1.analogout0
+net probe-in hm2_5i25.0.7i77.0.0.input-20 => motion.probe-input

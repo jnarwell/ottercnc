@@ -1,0 +1,872 @@
+"""Local server for the Shapeoko: holds the port, owns the camera, runs test suites,
+serves the jog/run app.
+
+  uv run python gserve.py          real machine + iPhone camera  -> http://localhost:8765
+  uv run python gserve.py --sim    simulated machine + dial (no hardware touched), moving like the
+                                   fitted model; add --ideal for the old instant, perfect machine
+  options: --camera "USB Camera, iPhone" (camera names in order of preference; default iPhone),
+           --port N (default 8765), --twin-dir PATH (static twin page, default tools/twin),
+           --positions PATH (default positions.json; --sim: sim-runs/positions/sim.json),
+           --portd (the port lives in portd.py, which outlives this server: restarting the app
+           keeps the port open, the board un-reset and homing intact; see PORTD.md. Off by default.
+           With --sim the simulated machine is in portd, so the sim dial does not follow it.
+           portd started from here is fully detached (parent launchd): killing this server or
+           its process tree leaves it running. It can also be started on its own first:
+           uv run python portd.py [--sim]); --portd-idle-close S (a portd started from here exits after
+           S s with no client while the machine is idle)
+           --mic "USB, iPhone, MacBook" (microphone names in order of preference; audio.DEVICE_NAME),
+           --no-mic, --flutes N (tool in the router, default 2), --rpm R (dial's rpm hint).
+           Audio records to <day>/rec/audio (sim: a synthetic router, sim-runs/<date>/rec/audio);
+           live features at /api/audio/status, /api/audio/spectrum; acoustic feed governor per run.
+  The twin page is at /twin/ (tools/twin.py: machines, fast state, positions, planned moves, demos);
+  Studio (the desktop CAM + control app, tools/studio/) is at /studio/.
+
+The camera starts with the server and stays on (live view + recording). The serial
+port opens only when you press Connect. Binds 127.0.0.1 only; Host must be
+localhost:PORT; POSTs must be JSON (no cross-site form posts). Result files are
+served only from under the runs directory.
+
+Data (machines/, jobs/, cam-docs/, calibration/, sim-runs/, run/, the dated session folders)
+lives in the repo, or under STUDIO_DATA_ROOT when that is set (dataroot.py; the desktop app in
+desktop/ sets it). start() / close() let the desktop app embed this server beside its window.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import cv2
+
+import audio as audiomod
+import dataroot
+from calib import Calibration
+from camera import DEVICE_NAME, CameraFeed
+from recorder import Recorder
+from dialmeter import DialMeter
+from executor import DIAL_STEPS, Aborted, Executor
+from policy import Refused
+from program import Prompt, preflight
+from safety import SafetyAbort
+from gaugeread import GaugeReader
+from gaugetest import GaugeTest
+from governor import GovernorLoop
+from jobrun import JobRunner
+from service import Busy, MachineService
+from suites import DEFAULT_SETUP, SETUPS, suites
+
+PORT = 8765
+HERE = Path(__file__).resolve().parent
+ROOT = dataroot.data_root(HERE.parent)  # the repo, or STUDIO_DATA_ROOT (desktop app)
+CAL_LATEST = ROOT / "calibration" / "latest.json"
+JOBS_ROOT = ROOT / "jobs"  # jobs/<date>/<name>/job.nc from cam.jobs
+POSITIONS = ROOT / "positions.json"
+TWIN_DIR = HERE / "twin"
+STUDIO_DIR = HERE / "studio"
+ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+TYPES = {".svg": "image/svg+xml", ".jpg": "image/jpeg", ".json": "application/json",
+         ".csv": "text/csv; charset=utf-8"}
+
+
+def find_port() -> str:
+    """The controller's USB serial device; its name changes when it is replugged.
+    macOS: /dev/cu.usbmodem*. Linux: /dev/ttyACM* (USB CDC; the user must be in the dialout
+    group, or uucp on Arch). Windows: the USB COM ports pyserial lists (COM3, ...)."""
+    import glob
+
+    if sys.platform.startswith("linux"):
+        ports = sorted(glob.glob("/dev/ttyACM*"))
+    elif sys.platform == "win32":
+        from serial.tools import list_ports
+        ports = sorted(p.device for p in list_ports.comports() if p.vid is not None)
+    else:
+        ports = sorted(glob.glob("/dev/cu.usbmodem*"))
+    if not ports:
+        raise SafetyAbort("machine USB not found: check the cable and that the controller is powered")
+    if len(ports) > 1:
+        raise SafetyAbort(f"more than one USB serial device ({', '.join(ports)}): unplug the others")
+    return ports[0]
+
+
+def serial_factory():
+    from grbl import SerialTransport
+
+    return SerialTransport(find_port())
+
+
+def gauge_row(setup: str) -> dict:
+    """The G2 catalog entry written for the setup: which way the pin pushes and where to clear."""
+    t = SETUPS[setup][1]
+    into = f"{t.axis}{'-' if t.toward < 0 else '+'}"
+    out = f"{t.axis}{'+' if t.toward < 0 else '-'}"
+    side = "X" if t.axis == "Y" else "Y"
+    return {**GAUGE_ROW,
+            "purpose": GAUGE_ROW["purpose"].replace("to Y.", f"to {t.axis}."),
+            "setup": (f"Needs: force gauge clamped so its tip faces the pin along {t.axis}: the pin moves {into} "
+                      f"into it. Pin jogged ONTO the gauge (a few N). Display in the camera view; dial NOT needed; "
+                      f"~3 mm clear on the pin's {out} side and 0.5 mm either way along {side} (tip search).")}
+
+
+GAUGE_ROW = {
+    "key": "G2-gauge-machine", "title": "Machine pushes the force gauge: axis search (2 N touches x10), 3 load cycles to 50 N "
+             "with a 30 s hold, a half-load cycle, a coarse-step cycle",
+    "purpose": "Stiffness of the whole drive (motors, belts, frame) from force vs commanded travel, "
+               "hysteresis on the way out, and how square the gauge sits to Y.",
+    "setup": "Needs: force gauge clamped in front of the pin, its tip toward the pin, and the pin jogged "
+             "ONTO the gauge (a few N); its display in the camera view; dial NOT needed; ~3 mm clear behind the pin (+Y).",
+    "est_s": 720, "moves": 0, "reads": 0, "prompts": 0,
+    "max_depth_mm": 2.0, "max_away_mm": 3.5, "max_lateral_mm": 0.5,
+}
+
+
+class App:
+    def __init__(self, svc: MachineService, cam: CameraFeed, runs: Path, record: bool = True,
+                 cal_path: Path | None = CAL_LATEST, jobs_root: Path = JOBS_ROOT,
+                 positions_path: Path = POSITIONS, twin_dir: Path = TWIN_DIR,
+                 positions_machine: str | None = None) -> None:
+        self.svc, self.cam, self.runs = svc, cam, runs
+        try:  # keep-out zones + home checklist: this machine's, from Studio settings (machine_rules)
+            from studioapi import settings as _settings
+            svc.rules_fn = lambda: _settings.machine_rules(self)
+        except AttributeError:  # a portd proxy without the attribute keeps the owner's rules
+            pass
+        self.jobs = JobRunner(svc, jobs_root)
+        self.meter = DialMeter()
+        cam.subscribe(self.meter.on_frame)
+        self.gauge = GaugeReader()
+        cam.subscribe(self.gauge.on_frame)
+        self.gauge_test: GaugeTest | None = None
+        self._gauge_thread: threading.Thread | None = None
+        # evidence for every frame, always on (after the readers, so it sees this frame's verdicts)
+        self.recorder = Recorder(runs.parent / "rec",
+                                 lambda: {**self.meter.last_detail, **self.gauge.last_detail}, self._rec_context)
+        cam.subscribe(self.recorder.on_frame)
+        self.view_zero: float | None = None
+        self.prompt: dict | None = None
+        self._answer: dict = {}
+        self._answered = threading.Event()
+        cal = Calibration.load(cal_path) if cal_path else Calibration()
+        self.ex = Executor(svc, cam, self.meter, runs, cal, self.ask,
+                           cal_paths=(cal_path,) if cal_path else ())
+        self._suite_thread: threading.Thread | None = None
+        self._last_lock_try = 0.0
+        self.record = record
+        from twin import Twin
+        self.twin = Twin(self, positions_path, twin_dir, machine=positions_machine)
+        self.audio = None
+
+    # ---- audio (audio.py, acoustic.py, governor.py)
+    def attach_audio(self, feed) -> None:
+        self.audio = feed
+        self.jobs.governor = GovernorLoop(self.jobs, feed, self.svc.note)
+
+    def start_audio(self, record_dir: Path | None) -> None:
+        if self.audio is not None:
+            self.audio.start(record_dir)
+
+    def sim_audio_context(self) -> dict:
+        link = self.svc.link
+        mp = link.status.mpos if link is not None and link.status is not None else None
+        return {"mpos": mp, "t": link.status.t if mp is not None else None, "zero_z": self.svc.work_zero.get("Z"),
+                "spindle": self.jobs.running() and self.jobs.prog.get("mode") in ("air", "real")}
+
+    def audio_status(self) -> dict:
+        if self.audio is None:
+            return {"available": False, "error": "no audio in this app"}
+        gov = self.jobs.governor.status() if self.jobs.governor is not None else None
+        return {"available": True, **self.audio.health(), "governor": gov}
+
+    def _rec_context(self) -> dict:
+        st, link = self.ex.state, self.svc.link
+        mp = link.status.mpos if link is not None and link.status is not None else None
+        state = link.status.state if link is not None and link.status is not None else None
+        active = bool(st.get("running") or self.svc.st.busy
+                      or (self.gauge_test and self.gauge_test.state.get("running"))
+                      or state not in (None, "Idle", "Alarm"))
+        return {"suite": st.get("suite"), "test": st.get("test"), "msg": st.get("msg"), "active": active,
+                "mpos": None if mp is None else ";".join(f"{v:.3f}" for v in mp)}
+
+    # ---- camera / meter
+    def start_camera(self) -> None:
+        self.cam.start(self.runs / "video" if self.record else None)
+
+    def relock(self, body: dict) -> dict:
+        f = self.cam.latest()
+        if f is None:
+            raise SafetyAbort("no camera frames")
+        if self.ex.state.get("running"):
+            raise Busy("a suite is running; stop it before re-locking the dial")
+        if "x" in body and self.gauge.lock_near(f.gray, float(body["x"]), float(body["y"])):
+            return {"locked": "gauge", "n_at": self.gauge.n_at, "scale": self.gauge.scale}
+        try:
+            if "x" in body:
+                g = self.meter.lock_at(f.gray, float(body["x"]), float(body["y"]))
+            else:
+                g = self.meter.lock(f.gray)
+        except RuntimeError as exc:
+            raise SafetyAbort(str(exc)) from exc
+        self.view_zero = None
+        return {"tilt_ratio": g.tilt_ratio, "ellipse_ok": g.ellipse_ok, "r_px": g.R,
+                "centre": self.meter.recentre_note}
+
+    def gauge_lock(self) -> dict:
+        f = self.cam.latest()
+        if f is None:
+            raise SafetyAbort("no camera frames")
+        try:
+            at = self.gauge.lock(f.gray)
+        except RuntimeError as exc:
+            raise SafetyAbort(str(exc)) from exc
+        return {"n_at": at, "scale": self.gauge.scale}
+
+    def gauge_run(self, body: dict) -> dict:
+        if self.ex.state.get("running") or (self._gauge_thread and self._gauge_thread.is_alive()):
+            raise Busy("a suite or gauge test is already running")
+        if self.gauge.n_at is None:
+            raise SafetyAbort("lock the gauge display first")
+        cap = float(body.get("cap_n", 50.0))
+        if not 1.0 <= cap <= 50.0:
+            raise ValueError(f"force cap {cap:g} N outside 1..50")
+        setup = str(body.get("setup", ""))
+        if setup not in SETUPS:
+            raise ValueError(f"choose a setup ({', '.join(SETUPS)}); got {setup!r}")
+        self.gauge_test = GaugeTest(self.svc, self.gauge, self.runs, cap_n=cap, spec=SETUPS[setup][1])
+        self.svc.note(f"gauge test along setup {setup}: pin moves {SETUPS[setup][1].axis}"
+                      f"{'-' if SETUPS[setup][1].toward < 0 else '+'} into the gauge")
+
+        def work() -> None:
+            self.ex.state.update(suite="gauge", results=[], running=True, test=GAUGE_ROW["key"])
+            try:
+                out = self.gauge_test.run()
+            except Exception as exc:  # run() catches its own; this is a bug net
+                out = {"ok": False, "error": repr(exc)}
+            cyc = out.get("cycles") or []
+            parts = [f"{c['name']}: {1000 * c['stiffness_N_per_um']:.0f} N/mm"
+                     + (f", {c['unreturned_um']:g} um not returned" if "unreturned_um" in c else "")
+                     + (f", hold drop {c['hold_drop_N']:g} N" if "hold_drop_N" in c else "")
+                     for c in cyc if c.get("stiffness_N_per_um")]
+            head = "; ".join(parts) if out.get("ok") and parts else out.get("error", "see summary")
+            res = {"key": GAUGE_ROW["key"], "ok": bool(out.get("ok")), "headline": head,
+                   "dir": str(self.gauge_test.folder) if getattr(self.gauge_test, "folder", None) else ""}
+            self.ex.state.update(results=[res], running=False, test=None,
+                                 msg="suite finished" if res["ok"] else "suite stopped")
+        self._gauge_thread = threading.Thread(target=work, daemon=True)
+        self._gauge_thread.start()
+        return {"started": True, "cap_n": cap}
+
+    def gauge_state(self) -> dict:
+        s = self.gauge.latest()
+        return {"locked": self.gauge.n_at is not None,
+                "newton": None if s is None or s.newton != s.newton else s.newton,
+                "text": s.text if s else None, "margin": round(s.margin, 1) if s else None,
+                "test": dict(self.gauge_test.state) if self.gauge_test else None}
+
+    def dial_state(self) -> dict:
+        s = self.meter.latest()
+        g = self.meter.geometry
+        div = None if s is None or s.div != s.div else s.div
+        if div is not None and self.view_zero is None:
+            self.view_zero = div
+        rel = None if div is None else div - self.view_zero
+        return {"locked": g is not None, "div": None if rel is None else round(rel, 2),
+                "um": None if rel is None else round(rel * self.ex.cal.um_per_div, 1),
+                "conf": None if s is None else round(s.conf, 1), "shift_px": round(self.meter.shift_px, 1),
+                "tilt_ratio": None if g is None else round(g.tilt_ratio, 3)}
+
+    # ---- prompts (called from the suite thread)
+    def ask(self, p: Prompt) -> float | None:
+        self._answered.clear()
+        self.prompt = {"text": p.text, "field": p.field, "unit": p.unit, "since": time.time()}
+        try:
+            while not self._answered.wait(0.2):
+                if self.ex.abort.is_set():
+                    raise Aborted("stopped while waiting for you")
+                wd = self.svc.link.watchdog if self.svc.link else None
+                if wd is not None and wd.tripped:
+                    raise Aborted(f"stopped while waiting for you ({wd.tripped})")
+            if self.ex.abort.is_set():
+                raise Aborted("stopped while waiting for you")
+            return self._answer.get("value")
+        finally:
+            self.prompt = None
+
+    def answer(self, body: dict) -> None:
+        if self.prompt is None:
+            raise Busy("nothing is waiting for an answer")
+        v = body.get("value")
+        if self.prompt["field"]:
+            if v is None or v == "":
+                raise ValueError("type a number first")
+            v = float(v)
+        self._answer = {"value": v}
+        self._answered.set()
+
+    # ---- suites
+    def catalog(self, setup: str = DEFAULT_SETUP) -> dict:
+        out = {}
+        for name, tests in suites(setup).items():
+            rows = []
+            for t in tests:
+                p = preflight(t, self.ex.cal.settle_s, self.ex.cal.n_frames)
+                rows.append({"key": t.key, "title": t.title, "purpose": t.purpose, "setup": t.setup,
+                             "est_s": round(p.est_s), "moves": p.moves, "reads": p.reads,
+                             "prompts": p.prompts, "max_depth_mm": round(p.max_depth_mm, 3),
+                             "max_away_mm": round(p.max_away_mm, 2), "max_lateral_mm": round(p.max_lateral_mm, 2)})
+            out[name] = rows
+        out["gauge"] = [gauge_row(setup)]
+        return out
+
+    def run_suite(self, body: dict) -> dict:
+        name = str(body.get("suite", ""))
+        setup = str(body.get("setup", ""))
+        if setup not in SETUPS:  # no default: every test runs along the setup the operator chose
+            raise ValueError(f"choose a setup ({', '.join(SETUPS)}); got {setup!r}")
+        if name == "gauge":
+            if self.gauge.n_at is None:
+                self.gauge_lock()
+            return self.gauge_run({**body, "setup": setup})
+        all_s = suites(setup)
+        if name not in all_s:
+            raise ValueError(f"unknown suite {name!r}")
+        keys = body.get("tests")
+        tests = [t for t in all_s[name] if not keys or t.key in keys]
+        if not tests:
+            raise ValueError("no tests selected")
+        if self._suite_thread is not None and self._suite_thread.is_alive():
+            raise Busy("a suite is already running")
+        if self.meter.geometry is None and any(isinstance(s, DIAL_STEPS) for t in tests for s in t.steps):
+            raise SafetyAbort("dial not found in the camera view")
+        for t in tests:
+            preflight(t, self.ex.cal.settle_s, self.ex.cal.n_frames)  # refuse before starting
+
+        def work() -> None:
+            try:
+                self.ex.run_suite(name, tests)
+            except Exception as exc:
+                self.ex.state.update(msg=f"suite refused/failed: {exc}", running=False)
+                self.svc.note(f"suite error: {exc!r}")
+        self._suite_thread = threading.Thread(target=work, daemon=True)
+        self._suite_thread.start()
+        return {"started": name, "setup": setup, "tests": [t.key for t in tests]}
+
+    def stop(self) -> None:
+        self.ex.stop()
+        self._answered.set()
+        if self.jobs.running():
+            self.jobs.abort("operator STOP")
+        self.svc.stop()
+
+    def file(self, rel: str) -> tuple[bytes, str]:
+        p = (self.runs / rel).resolve()
+        if self.runs.resolve() not in p.parents or p.suffix not in TYPES or not p.is_file():
+            raise FileNotFoundError(rel)
+        return p.read_bytes(), TYPES[p.suffix]
+
+    def status(self) -> dict:
+        st = self.svc.status()
+        res = [{**r, "dir": str(Path(r["dir"]).relative_to(self.runs)) if r.get("dir") else ""}
+               for r in self.ex.state.get("results", [])]
+        if self.gauge_test and self.gauge_test.state.get("running"):
+            self.ex.state["msg"] = self.gauge_test.state.get("msg", "")
+        return {**st, "camera": {**self.cam.health(), "rec": self.recorder.health()}, "dial": self.dial_state(), "gauge": self.gauge_state(), "prompt": self.prompt,
+                "suite": {**{k: v for k, v in self.ex.state.items() if k != "results"}, "results": res},
+                "cal": {"settle_s": self.ex.cal.settle_s, "n_frames": self.ex.cal.n_frames,
+                        "noise_div": self.ex.cal.noise_div, "um_per_div": round(self.ex.cal.um_per_div, 3),
+                        "gain_source": self.ex.cal.gain_source},
+                "job": self.jobs.status(), "audio": self.audio_status()}
+
+    def overlay(self, img, scale: float) -> None:
+        self.meter.overlay(img, scale)
+        d = self.dial_state()
+        if d["div"] is not None:
+            cv2.putText(img, f"{d['div']:+.2f} div  {d['um']:+.1f} um", (12, 32),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
+
+
+def _line(v) -> int | None:
+    """from_line: absent / null = the whole job, else a positive whole job.nc line number."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 1:
+        raise ValueError("from_line: a job.nc line number (1 or more)")
+    return int(v)
+
+
+def job_post(app: App, what: str, body: dict) -> None:
+    """Job section of the page. Every action is the operator's button press."""
+    jobs, svc = app.jobs, app.svc
+    if what == "load":
+        jobs.load(str(body["id"]))
+    elif what == "unload":
+        jobs.unload()
+    elif what == "zero":
+        if app.ex.state.get("running") or jobs.running():
+            raise Busy("something is running")
+        app.twin._remember_zero(svc.set_work_zero(str(body["axes"])))
+    elif what == "air":
+        jobs.set_air(float(body["mm"]))
+    elif what == "macro":  # operator's button: a stored macro, machines/<id>/macros.json
+        from learn import profile as P
+        mid = P.selected_machine() or "shapeoko-4xl"
+        jobs.run_macro(str(body["name"]), P.machine_dir(mid) / "macros.json")
+    elif what == "heightmap":  # explicit opt-in: {"map": <HeightMap JSON, machine mm>} or {"map": null} = off
+        from prior_art.heightmap import HeightMap, HeightMapError
+        m = body.get("map")
+        try:
+            jobs.use_heightmap(None if m is None else HeightMap.from_json(json.dumps(m)))
+        except HeightMapError as exc:
+            raise ValueError(str(exc)) from exc
+    elif what == "run":
+        if app.ex.state.get("running"):
+            raise Busy("a suite is running")
+        comp = body.get("comp")  # true / false = lost-motion compensation; absent = the job's default
+        if comp is not None and not isinstance(comp, bool):
+            raise ValueError("comp must be true or false")
+        gov = body.get("gov", False)  # the acoustic feed governor checkbox: off unless ticked
+        if not isinstance(gov, bool):
+            raise ValueError("gov must be true or false")
+        jobs.start(str(body["mode"]), confirm=body.get("confirm") is True, comp=comp, gov=gov,
+                   gov_threshold=body.get("gov_db"), require_gates=body.get("require_gates") is True,
+                   from_line=_line(body.get("from_line")))
+    elif what == "previewed":
+        jobs.mark_previewed(body.get("played_s"), body.get("total_s"))
+    elif what == "hold":
+        jobs.hold()
+    elif what == "resume":
+        jobs.resume()
+    elif what == "feed":
+        jobs.feed(str(body["op"]))
+    elif what == "continue":
+        jobs.continue_()
+    elif what == "abort":
+        jobs.abort()
+    else:
+        raise KeyError(f"unknown job action {what!r}")
+
+
+def static_file(root: Path, rel: str) -> tuple[bytes, str]:
+    """A file under root (no escaping it, known types only), as twin.Twin.static."""
+    from twin import STATIC_TYPES
+    root = root.resolve()
+    p = (root / (rel or "index.html")).resolve()
+    if p.is_dir():
+        p = p / "index.html"
+    if (p != root and root not in p.parents) or p.suffix.lower() not in STATIC_TYPES or not p.is_file():
+        raise FileNotFoundError(rel)
+    return p.read_bytes(), STATIC_TYPES[p.suffix.lower()]
+
+
+def make_handler(app: App):
+    from agentapi.routes import mount
+    agent_router = mount(app)  # agent access: approvals, sessions, simulate; refuses agent motion
+    from studioapi import mount as studio_mount
+    studio = studio_mount(app)  # Studio's own routes + the AI-assistant switch for agent requests
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            if ctype.startswith("text/html"):  # the page's session: what makes its API calls "the person's"
+                self.send_header("Set-Cookie", studio.session_cookie())
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; "
+                             "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj) -> None:
+            self._send(code, json.dumps(obj, default=str).encode(), "application/json")
+
+        def _host_ok(self) -> bool:
+            if self.headers.get("Host") not in ALLOWED_HOSTS:
+                self._json(403, {"error": "bad host"})
+                return False
+            return True
+
+        def _mjpeg(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                while True:
+                    jpg = app.cam.jpeg(0.5, app.overlay)
+                    if jpg:
+                        self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                         + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                    time.sleep(0.15)
+            except (BrokenPipeError, ConnectionResetError):
+                return
+
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            path, _, query = self.path.partition("?")
+            if studio.gate(self, "GET", self.path) or studio.get(self, path, query):
+                return
+            if agent_router.get(self, path, query):
+                return
+            if path in ("/twin", "/studio"):
+                self.send_response(301)
+                self.send_header("Location", path + "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path.startswith("/studio/"):  # Studio (tools/studio/): static files only, same rules as /twin/
+                from urllib.parse import unquote
+                try:
+                    body, ctype = static_file(STUDIO_DIR, unquote(path[len("/studio/"):]))
+                    self._send(200, body, ctype)
+                except (FileNotFoundError, OSError):
+                    self._json(404, {"error": "not found"})
+                return
+            if path.startswith("/twin/"):
+                from urllib.parse import unquote
+                try:
+                    body, ctype = app.twin.static(unquote(path[len("/twin/"):]))
+                    self._send(200, body, ctype)
+                except (FileNotFoundError, OSError):
+                    self._json(404, {"error": "not found"})
+                return
+            if path.startswith("/api/") and path in TWIN_GETS:
+                from urllib.parse import parse_qs
+                from twin import handle_get
+                code, obj = handle_get(app.twin, path, {k: v[0] for k, v in parse_qs(query).items()})
+                self._json(code, obj)
+                return
+            if path in ("/", "/index.html"):
+                self._send(200, (HERE / "jog.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/health":  # liveness only (desktop app smoke test, launchers): no machine state
+                self._json(200, {"ok": True, "app": "studio", "port": self.server.server_address[1]})
+            elif path == "/api/status":
+                self._json(200, app.status())
+            elif path == "/api/suites":
+                from urllib.parse import parse_qs
+                setup = parse_qs(query).get("setup", [DEFAULT_SETUP])[0]
+                if setup not in SETUPS:
+                    self._json(400, {"error": f"unknown setup {setup!r}"})
+                else:
+                    self._json(200, app.catalog(setup))
+            elif path == "/api/jobs":
+                from jobrun import list_jobs
+                self._json(200, list_jobs(app.jobs.root))
+            elif path == "/api/job/nc":
+                from urllib.parse import parse_qs
+                from jobrun import JobRefused, job_dir
+                try:
+                    d = job_dir(app.jobs.root, parse_qs(query).get("id", [""])[0])
+                    self._send(200, (d / "job.nc").read_bytes(), "text/plain; charset=utf-8")
+                except (JobRefused, OSError) as exc:
+                    self._json(404, {"error": str(exc)})
+            elif path == "/api/job/ops":  # where a resume may start (resume.py)
+                from jobrun import JobRefused
+                try:
+                    self._json(200, app.jobs.resume_points())
+                except JobRefused as exc:
+                    self._json(409, {"error": str(exc)})
+            elif path == "/api/job/preview.png":
+                try:
+                    self._send(200, app.jobs.preview_png(), "image/png")
+                except (FileNotFoundError, OSError):
+                    self._json(404, {"error": "no preview"})
+            elif path == "/api/audio/status":
+                self._json(200, app.audio_status())
+            elif path == "/api/audio/spectrum":
+                sp = app.audio.spectrum() if app.audio is not None else None
+                self._json(200, sp) if sp else self._json(503, {"error": "no audio spectrum yet"})
+            elif path == "/api/setups":
+                self._json(200, {k: v[0] for k, v in SETUPS.items()})
+            elif path == "/api/live.mjpg":
+                self._mjpeg()
+            elif path == "/api/raw.jpg":  # full resolution, no overlay (for checking fits)
+                f = app.cam.latest()
+                ok, enc = (False, None) if f is None else cv2.imencode(".jpg", f.gray, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                if ok:
+                    self._send(200, enc.tobytes(), "image/jpeg")
+                else:
+                    self._json(503, {"error": "no camera frame yet"})
+            elif path == "/api/live.jpg":
+                jpg = app.cam.jpeg(0.5, app.overlay)
+                if jpg:
+                    self._send(200, jpg, "image/jpeg")
+                else:
+                    self._json(503, {"error": "no camera frame yet"})
+            elif path == "/api/file":
+                from urllib.parse import parse_qs
+                try:
+                    body, ctype = app.file(parse_qs(query).get("p", [""])[0])
+                    self._send(200, body, ctype)
+                except FileNotFoundError:
+                    self._json(404, {"error": "not found"})
+            else:
+                self._json(404, {"error": "not found"})
+
+        def _body_json(self, limit: int):
+            """The JSON body, or None after answering 415 / 413 / 400."""
+            n = int(self.headers.get("Content-Length") or 0)
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                if n:
+                    self.rfile.read(min(n, 65536))
+                self._json(415, {"error": "json only"})
+                return None
+            if n > limit:
+                self._json(413, {"error": f"body over {limit // 1_000_000} MB"})
+                return None
+            try:
+                return json.loads(self.rfile.read(n) or b"{}")
+            except json.JSONDecodeError:
+                self._json(400, {"error": "bad json"})
+                return None
+
+        def do_PUT(self):  # CAM documents (agentapi routes them; nothing else takes PUT)
+            if not self._host_ok():
+                return
+            body = self._body_json(8_000_000)
+            if body is None:
+                return
+            if studio.gate(self, "PUT", self.path):
+                return
+            if not agent_router.put(self, self.path, body):
+                self._json(404, {"error": "not found"})
+
+        def do_DELETE(self):
+            if not self._host_ok():
+                return
+            if studio.gate(self, "DELETE", self.path):
+                return
+            if not agent_router.delete(self, self.path):
+                self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                n = min(int(self.headers.get("Content-Length") or 0), 65536)
+                if n:  # drain the body so the refusal arrives instead of a connection reset
+                    self.rfile.read(n)
+                self._json(415, {"error": "json only"})
+                return
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except json.JSONDecodeError:
+                self._json(400, {"error": "bad json"})
+                return
+            if studio.gate(self, "POST", self.path) or studio.post(self, self.path, body):
+                return
+            if agent_router.post(self, self.path, body):
+                return
+            svc, p = app.svc, self.path
+            from twin import POSTS, handle_post
+            if p in POSTS:
+                try:
+                    code, obj = handle_post(app.twin, p, body)
+                except Exception as exc:
+                    svc.note(f"error: {exc!r}")
+                    code, obj = 500, {"error": repr(exc), "trace": traceback.format_exc()[-800:]}
+                return self._json(code, obj)
+            try:
+                if p == "/api/stop":  # who sent it: an unexplained STOP cost a run (2026-12-18 16:14)
+                    src = (body or {}).get("source") if isinstance(body, dict) else None
+                    svc.note(f"STOP request from {src or 'unknown control'} on "
+                             f"{self.headers.get('Referer', 'no page')} ({self.headers.get('User-Agent', '')[:40]})")
+                    app.stop()
+                elif p == "/api/camera/restart":
+                    app.cam.stop()
+                    app.cam.start(app.cam.record_dir)
+                    if app.cam.error:
+                        raise SafetyAbort(app.cam.error)
+                elif p == "/api/connect":
+                    app.ex.contact_mpos.clear()  # coordinates reset with the board
+                    svc.connect()
+                elif p == "/api/disconnect":
+                    svc.disconnect()
+                elif p == "/api/rearm":
+                    svc.rearm()
+                elif p == "/api/unlock":
+                    svc.unlock()
+                elif p == "/api/home":
+                    if app.ex.state.get("running"):
+                        raise Busy("a suite is running")
+                    app.ex.contact_mpos.clear()  # machine coordinates change at homing
+                    svc.home()
+                elif p == "/api/jog":
+                    svc.jog(str(body["axis"]), float(body["dist"]), float(body["feed"]))
+                elif p == "/api/jog/hold":  # sent every ~0.1 s while a jog button is held
+                    svc.holdjog.hold(str(body["axis"]), int(body["dir"]), float(body["feed"]))
+                elif p == "/api/jog/release":
+                    svc.holdjog.release()
+                elif p == "/api/gauge/lock":
+                    return self._json(200, app.gauge_lock())
+                elif p == "/api/gauge/run":
+                    return self._json(200, app.gauge_run(body))
+                elif p == "/api/dial/zero":
+                    app.view_zero = None
+                elif p == "/api/dial/lock":
+                    return self._json(200, app.relock(body))
+                elif p == "/api/suite/run":
+                    return self._json(200, app.run_suite(body))
+                elif p == "/api/audio/config":
+                    if app.audio is None:
+                        raise ValueError("no audio in this app")
+                    audiomod.configure(app.audio, body)
+                    return self._json(200, app.audio_status())
+                elif p == "/api/prompt":
+                    app.answer(body)
+                elif p.startswith("/api/job/"):
+                    job_post(app, p[len("/api/job/"):], body)
+                else:
+                    return self._json(404, {"error": "not found"})
+                self._json(200, app.status())
+            except (SafetyAbort, Refused, Busy, KeyError, ValueError) as exc:
+                self._json(409, {"error": str(exc)})
+            except Exception as exc:
+                svc.note(f"error: {exc!r}")
+                self._json(500, {"error": repr(exc), "trace": traceback.format_exc()[-800:]})
+
+    return H
+
+
+TWIN_GETS = ("/api/machines", "/api/twin/state", "/api/machine/model", "/api/positions", "/api/demos", "/api/job/path",
+             "/api/fixtures")
+
+
+def serve(app: App, port: int = PORT) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
+
+
+def _opt(argv: list[str], name: str, default: str | None = None) -> str | None:
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 >= len(argv):
+            raise SystemExit(f"{name} needs a value")
+        return argv[i + 1]
+    return default
+
+
+def _portd_service(argv: list[str], sim: bool):
+    """A RemoteService on the running portd, starting one (detached) if there is none."""
+    from portd import default_sock
+    from portd_client import attach_or_spawn
+
+    sock = Path(_opt(argv, "--portd-sock", str(default_sock(sim)))).expanduser()
+    spawn = (["--sim"] + (["--ideal"] if "--ideal" in argv else [])) if sim else []
+    idle = _opt(argv, "--portd-idle-close")  # a portd started from here exits once unattended and idle
+    if idle:
+        spawn += ["--idle-close", str(float(idle))]
+    svc = attach_or_spawn(sock, spawn, name=f"gserve pid {__import__('os').getpid()}")
+    print(f"portd: attached to {sock} (portd pid {svc.info['server_pid']}, {svc.info['label']})", flush=True)
+    return svc
+
+
+SIM_MACHINE_ID = "sim"
+
+
+def sim_positions() -> tuple[Path, str]:
+    """The simulator's own saved positions (path, machine id): its own file, empty at first, never
+    a copy of the real machine's (positions belong to a machine id)."""
+    d = ROOT / "sim-runs" / "positions"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{SIM_MACHINE_ID}.json", SIM_MACHINE_ID
+
+
+def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
+    """Build the app and bind its server (not serving yet): main() below, and the desktop app
+    (desktop/), which serves it from a thread beside its window. --port 0 = any free port; the
+    bound port is srv.server_address[1] and is the one Host may name."""
+    day = ROOT / time.strftime("%Y-%m-%d")
+    port = int(_opt(argv, "--port", str(PORT)))
+    twin_dir = Path(_opt(argv, "--twin-dir", str(TWIN_DIR))).expanduser()
+    if "--sim" in argv:
+        from sim import SimBench
+        bench = SimBench(realistic="--ideal" not in argv)
+        runs = ROOT / "sim-runs" / time.strftime("%Y-%m-%d")
+        pos, pos_machine = sim_positions()
+        svc = _portd_service(argv, True) if "--portd" in argv else MachineService(lambda: bench.grbl, runs)
+        app = App(svc, bench.feed, runs, record=False, cal_path=None,
+                  positions_path=Path(_opt(argv, "--positions", str(pos))).expanduser(), twin_dir=twin_dir,
+                  positions_machine=pos_machine)
+        sim_machines = ROOT / "sim-runs" / "machines"
+        if not sim_machines.exists() and (ROOT / "machines").exists():
+            import shutil
+            shutil.copytree(ROOT / "machines", sim_machines)   # the sim never edits the real profiles
+        app.machines_root = sim_machines
+        from agentapi import simjobs   # posts go to sim-runs/jobs; the real jobs are listed read-only
+        simjobs.setup(app, JOBS_ROOT, ROOT / "sim-runs" / "jobs")
+        if "--no-mic" not in argv:
+            from simaudio import SimAudio
+            app.attach_audio(SimAudio(app.sim_audio_context, flutes=int(_opt(argv, "--flutes", "2"))))
+        audio_dir = runs / "rec" / "audio"
+        label = "SIMULATION (no hardware)"
+    else:
+        if "--sim" not in argv and port != PORT and "--real-port-ok" not in argv:
+            raise SystemExit("the real machine runs on port 8765 only (add --sim for a simulator)")
+        runs = day / "runs"
+        svc = _portd_service(argv, False) if "--portd" in argv else MachineService(serial_factory, day)
+        app = App(svc, CameraFeed(name=_opt(argv, "--camera", DEVICE_NAME)), runs, record="--no-record" not in argv,
+                  positions_path=Path(_opt(argv, "--positions", str(POSITIONS))).expanduser(), twin_dir=twin_dir)
+        if "--no-mic" not in argv:
+            rpm = _opt(argv, "--rpm")
+            app.attach_audio(audiomod.CoreAudioMic(name=_opt(argv, "--mic", audiomod.DEVICE_NAME),
+                                                   flutes=int(_opt(argv, "--flutes", "2")),
+                                                   rpm_hint=float(rpm) if rpm else None))
+        audio_dir = day / "rec" / "audio" if "--no-record" not in argv else None
+        label = "real machine"
+    runs.mkdir(parents=True, exist_ok=True)
+    # a caller that is neither an identified agent nor the Studio / twin page (its session cookie)
+    # is gated like an agent: the assistant switch and pairing token apply to it (audit 2 C11)
+    app.require_ui_session = True
+    app.start_camera()
+    app.start_audio(audio_dir)
+    srv = serve(app, port)
+    port = srv.server_address[1]
+    ALLOWED_HOSTS.update({f"localhost:{port}", f"127.0.0.1:{port}"})
+    if os.environ.get(dataroot.ENV):  # the packaged app (random port): tell its MCP launcher where it is
+        from agentapi.client import write_discovery
+        try:
+            write_discovery(ROOT, port, "--sim" in argv)
+        except OSError as exc:
+            print(f"could not write {ROOT / 'run' / 'studio-url.json'}: {exc}", file=sys.stderr)
+    return app, srv, svc, label
+
+
+def close(app: App, svc) -> None:
+    """What main() does after serving: stop suites, let go of the port, camera and mic."""
+    app.ex.stop()
+    if getattr(svc, "remote", False):
+        svc.close()  # detach only: portd keeps the port (and stops anything still moving)
+    elif svc.link:
+        svc.shutdown()  # in-process: stop anything moving first (as portd on client loss), then close
+    app.cam.stop()
+    if app.audio is not None:
+        app.audio.stop()
+
+
+def main(argv: list[str]) -> None:
+    app, srv, svc, label = start(argv)
+    port = srv.server_address[1]
+    print(f"Shapeoko app ({label}): http://localhost:{port}  (twin: /twin/) - camera on, port closed until Connect",
+          flush=True)
+    import signal
+
+    def _exit(signum, _frame):  # SIGTERM (and Ctrl-Break on Windows) run the same close path
+        raise SystemExit(f"signal {signum}")
+    for name in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _exit)
+    try:
+        srv.serve_forever()
+    finally:
+        close(app, svc)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

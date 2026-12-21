@@ -1,0 +1,168 @@
+/* The decided flow (STUDIO-FLOW.md): locked Control, Machines tab, job tabs (part / plan / setup /
+   cut / check, the guide pane, the step boxes), first run and the assistant dialog. */
+
+.row.wrap { flex-wrap: wrap; }
+.linkbtn { border: 0; background: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; }
+.linkbtn:hover { text-decoration: underline; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); margin-right: 6px; vertical-align: middle; }
+.dot.ok { background: var(--ok); }
+.ok { color: var(--ok); } .bad { color: var(--err); }
+td.ok { color: var(--ok); font-weight: 600; } td.bad, li.bad { color: var(--err); font-weight: 600; }
+
+/* ---- Control before a machine exists */
+.lockpane { display: grid; place-items: center; min-height: 100%; }
+.lockcard { max-width: 560px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 24px 28px; }
+.lockcard h2 { margin: 0 0 6px; }
+.lockcard .row { gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+/* ---- Machines */
+.mlist { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+.mrow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--r); background: none; text-align: left; cursor: default; }
+.mrow:hover { background: var(--bg-3); }
+.mrow.on { background: var(--accent-bg); border-color: #9cc2f0; }
+.mrow .mt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mrow .mt b { overflow-wrap: anywhere; }
+.mactions { display: flex; flex-direction: column; gap: 6px; padding: 10px 2px 4px; border-top: 1px solid var(--line-2); margin-top: 6px; }
+.mactions .btn { justify-content: flex-start; }
+.mpage { max-width: 1100px; }
+.mpage h2 { margin: 0; }
+.mpage > .row:first-child .row { gap: 6px; }
+table.caps tr { cursor: default; }
+table.caps tr:hover td { background: var(--bg-1); }
+table.caps tr.on td { background: var(--accent-bg); }
+
+/* ---- job tab */
+.jobpane { display: flex; flex-direction: column; min-height: 100%; }
+.jobhead { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.jobtitle { font-size: 15px; font-weight: 600; width: 220px; }
+.jobhead .seg { height: 26px; }
+.jobstep { padding: 14px 18px 24px; flex: 1; }
+.steps { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.stepboxes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.stepbox { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); text-align: left; cursor: default; min-width: 0; }
+.stepbox:hover { border-color: var(--text-3); }
+.stepbox .sn { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--bg-3); font-weight: 700; color: var(--text-2); }
+.stepbox .sl { display: flex; flex-direction: column; min-width: 0; }
+.stepbox .sl small { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stepbox.done .sn { background: var(--ok); color: #fff; }
+.stepbox.needs .sn { background: var(--accent); color: #fff; }
+.stepbox.needs .sl small { color: var(--accent); font-weight: 600; }
+.stepbox.stale .sn { background: var(--warn); color: #fff; }
+.stepbox.stale .sl small { color: #9a6700; }
+.stepbox.todo { opacity: .6; }
+.stepbox.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-bg); }
+.stephist { display: flex; gap: 10px; align-items: center; font-size: var(--fs-label); color: var(--text-2); overflow: hidden; white-space: nowrap; }
+.stephist .he { padding: 1px 6px; border-radius: 3px; background: var(--bg-2); }
+
+/* ---- right panel: decisions + the guide */
+#inspector:has(.guide) { display: flex; flex-direction: column; }
+.dcards { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
+.dcard { margin: 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r); background: var(--bg-2); display: flex; flex-direction: column; gap: 6px; }
+.dcard.warn { border-left-color: var(--warn); } .dcard.bad { border-left-color: var(--err); }
+.dcard .row { gap: 6px; }
+.guide { display: flex; flex-direction: column; flex: 1; min-height: 0; border-top: 1px solid var(--line); }
+.gagents { padding: 6px 10px; }
+.glist { flex: 1; min-height: 120px; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; }
+.gentry { padding: 6px 8px; border-radius: 6px; background: var(--bg-2); border: 1px solid var(--line-2); max-width: 94%; }
+.gentry .who { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); margin-bottom: 2px; }
+.gentry .txt { white-space: pre-wrap; user-select: text; }
+.gentry.user { align-self: flex-end; background: var(--accent-bg); border-color: #9cc2f0; }
+.gentry.question { border-left: 3px solid var(--accent); }
+.gentry.action { display: flex; gap: 6px; align-items: center; padding: 2px 6px; background: none; border: 0; color: var(--text-3); font-size: 11px; }
+.gentry.approval { display: flex; gap: 8px; border-color: var(--warn); background: #fff8e6; max-width: 100%; }
+.gentry .row { gap: 6px; margin-top: 6px; }
+.gsend { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line-2); align-items: flex-end; }
+.gin { flex: 1; resize: none; border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--bg-2); user-select: text; }
+
+/* ---- Part */
+.partempty { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; max-width: 1100px; }
+.dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 240px; border: 2px dashed var(--line); border-radius: 8px; background: var(--bg-2); color: var(--text-2); padding: 20px; text-align: center; }
+.dropzone.over { border-color: var(--accent); background: var(--accent-bg); }
+.simplepart { display: flex; flex-direction: column; gap: 10px; }
+.partview { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; height: 100%; }
+.partcanvas { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.partsvg { width: 100%; max-height: 62vh; background: #fbfcfd; border: 1px solid var(--line); border-radius: 6px; }
+.partsvg .stockr { fill: #e9edf2; stroke: #b9c2cd; stroke-width: .4; }
+.partsvg .feat { fill: rgba(9, 105, 218, .08); stroke: #57606a; stroke-width: .6; cursor: pointer; vector-effect: non-scaling-stroke; }
+.partsvg line.feat { stroke-width: 3; }
+.partsvg text.feat { stroke: none; fill: #57606a; }
+.partsvg .feat:hover { fill: rgba(9, 105, 218, .22); stroke: var(--accent); }
+.partsvg .k-profile { fill: rgba(140, 149, 159, .12); }
+.partsvg .m-fit { stroke: #cf222e; fill: rgba(207, 34, 46, .12); }
+.partsvg .m-tolerance { stroke: #bf8700; fill: rgba(191, 135, 0, .12); }
+.partsvg .m-cosmetic { stroke: #8250df; fill: rgba(130, 80, 223, .1); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #8c959f; margin-right: 4px; vertical-align: middle; }
+.swatch.m-fit { background: #cf222e; } .swatch.m-tolerance { background: #bf8700; } .swatch.m-cosmetic { background: #8250df; } .swatch.m-dontcare { background: #8c959f; }
+.legend2 { display: flex; gap: 14px; font-size: var(--fs-label); color: var(--text-2); flex-wrap: wrap; }
+.partside { display: flex; flex-direction: column; gap: 10px; }
+.featlist { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); max-height: 50vh; overflow: auto; }
+.frow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--line-2); }
+.chipbtn { border: 1px solid var(--line); background: var(--bg-1); border-radius: 10px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
+.chipbtn:hover { border-color: var(--accent); }
+
+/* ---- Plan */
+.planview { display: flex; flex-direction: column; gap: 12px; max-width: 980px; }
+.alts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.alt { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); cursor: default; text-align: left; }
+.alt:hover { border-color: var(--text-3); }
+.alt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-bg); }
+.alt .big { font-size: 20px; font-weight: 600; }
+.alt.bad { border-color: var(--err); }
+.planwords { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 10px 16px; user-select: text; }
+.planwords h3 { margin: 4px 0 6px; }
+.planwords ol { margin: 6px 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.hood summary { cursor: pointer; display: flex; gap: 6px; align-items: center; color: var(--text-2); font-weight: 600; padding: 4px 0; }
+.hood[open] summary { color: var(--text); }
+
+/* ---- Setup / Cut / Check */
+.setupview, .cutview, .checkview { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.setuplist { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.setuplist li { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.setuplist li.done { opacity: .7; background: none; }
+.setuplist li .row { gap: 6px; margin-top: 4px; }
+.narr { font-weight: 500; }
+
+/* ---- first run */
+.scrim.fr { display: grid; place-items: center; }
+.firstrun { width: min(820px, 92vw); max-height: min(680px, 88vh); display: flex; flex-direction: column; background: var(--bg-2); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: hidden; }
+.frhead { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.frhead .wizsteps { margin: 0; }
+.frhead .wizsteps .ws { border: 0; background: none; cursor: pointer; font: inherit; white-space: nowrap; }
+.frbody { flex: 0 1 auto; min-height: 220px; overflow: auto; padding: 18px 26px; }
+.firstrun .row .tin { flex: 0 1 320px; }
+.firstrun .row .tin[type="number"] { flex: 0 0 80px; }
+.wizsteps .ws.skipped { color: var(--text-3); }
+.frbody h2 { margin: 0 0 6px; }
+.frfoot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.foundlist { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.found { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.found.dimmed { opacity: .65; }
+.eqgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin-top: 10px; }
+
+/* ---- assistant dialog */
+.modal.wide { width: min(720px, 92vw); max-height: 88vh; display: flex; flex-direction: column; }
+.modal.wide .mb { overflow: auto; }
+.switchrow { gap: 16px; padding: 8px 0; }
+.snippet { background: var(--bg-1); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; user-select: text; font-size: 11px; max-height: 220px; overflow: auto; }
+.token { padding: 3px 8px; background: var(--bg-1); border: 1px solid var(--line); border-radius: 4px; user-select: all; }
+.assistant .seg { display: flex; gap: 2px; margin: 6px 0; }
+.assistant .seg button { border: 1px solid var(--line); background: var(--bg-1); padding: 3px 10px; border-radius: var(--r); cursor: pointer; }
+.assistant .seg button[aria-pressed="true"] { background: var(--accent-bg); border-color: #9cc2f0; }
+.tile .badge { align-self: flex-start; justify-self: start; }
+.firstrun .tiles + .row { margin-top: 14px; }
+table.caps td { vertical-align: top; }
+table.caps td.n, table.caps td.conf { white-space: nowrap; }
+.fld { display: inline-flex; flex-direction: column; gap: 2px; }
+.fld .fl { font-size: var(--fs-label); color: var(--text-2); }
+#toolbar { overflow: hidden; }
+.jobtitle { flex: 1 1 160px; min-width: 140px; max-width: 280px; }
+.setupview h3, .cutview h3, .checkview h3 { margin: 0; }
+.jobsum .pg { grid-template-columns: 86px minmax(0, 1fr); }
+.jobsum .pg > .v { font-size: 12px; }
+.jnext { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+/* fix2 B13: the job header fits two rows in a split view at 1280 px; the title takes what is left */
+.jobhead { gap: 8px; row-gap: 6px; padding: 6px 12px; }
+.jobhead .jobtitle { flex: 1 1 140px; min-width: 120px; max-width: 280px; width: auto; }
+@media (max-width: 1440px) { #viewport.split-mode #viewcube { transform: scale(.75); transform-origin: top right; } }
+.planin { margin-top: 14px; max-width: 720px; } .planin h3 { margin: 0 0 6px; font-size: 13px; } .planin .pg { grid-template-columns: 110px minmax(0,1fr); margin-bottom: 8px; }
+.chipwarn { margin-left: 8px; vertical-align: 2px; }

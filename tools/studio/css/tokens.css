@@ -1,0 +1,96 @@
+/* Studio design tokens (UX-SPEC §1.2). Light ships by default (Jamie, 2026-12-20, §7);
+   dark is the same token set swapped by data-theme="dark". Nothing else uses --stop. */
+:root {
+  --bg-0: #e6e8ec;   /* title bar, status bar */
+  --bg-1: #f4f5f7;   /* panels: browser, inspector, dock, toolbar */
+  --bg-2: #ffffff;   /* inputs, hovered rows */
+  --bg-3: #e1e4e9;   /* pressed, selected-but-unfocused */
+  --line: #cdd1d8;
+  --line-2: #e0e3e8;
+  --text: #1f2328;
+  --text-2: #5b626d;
+  --text-3: #8d949e;
+  --accent: #0b6bd8;
+  --accent-bg: #d8e7fb;
+  --ok: #1f883d;
+  --warn: #b7791f;
+  --err: #cf222e;
+  --info: #0969da;
+  --stop: #d92d2d;
+  --x: #d1453b;
+  --y: #2f8a3f;
+  --z: #2f6fd6;
+  --scene-top: #eef0f3;
+  --scene-bottom: #d9dde3;
+  --float: #ffffff;
+  --shadow: 0 4px 16px #1f232833;
+
+  /* toolpath, "Move type" mode (Fusion colours) */
+  --tp-feed: #3d7bfd;
+  --tp-rapid: #d9a800;
+  --tp-lead: #2fa84f;
+  --tp-ramp: #e5484d;
+  --tp-link: #f0883e;
+  /* binding constraints (Explain) */
+  --b-deflection: #a64fc4;
+  --b-chatter: #d1453b;
+  --b-power: #c98a00;
+  --b-machine: #2f7fe0;
+  --b-life: #2f9e50;
+  --b-tol: #59606b;
+  --b-pin: #9aa1ad;
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, "Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --fs-group: 10px;
+  --fs-label: 11px;
+  --fs-body: 12px;
+  --fs-head: 13px;
+  --fs-title: 15px;
+  --row: 24px;
+  --tree-row: 20px;
+  --pad: 8px;
+  --r: 3px;
+  --r-float: 4px;
+  --t: 100ms;
+
+  --title-h: 36px;
+  --toolbar-h: 34px;
+  --status-h: 22px;
+  --dock-strip-h: 28px;
+  --browser-w: 264px;
+  --inspector-w: 320px;
+  --dock-h: 200px;
+}
+
+[data-theme="dark"] {
+  --bg-0: #16181d;
+  --bg-1: #1d2026;
+  --bg-2: #252932;
+  --bg-3: #2e333d;
+  --line: #353a45;
+  --line-2: #2a2e37;
+  --text: #d7dae0;
+  --text-2: #9aa1ad;
+  --text-3: #6b7280;
+  --accent: #3d8bfd;
+  --accent-bg: #1f3a5f;
+  --ok: #3fb950;
+  --warn: #e3a008;
+  --err: #f85149;
+  --info: #58a6ff;
+  --x: #e5534b;
+  --y: #57ab5a;
+  --z: #539bf5;
+  --scene-top: #2b2f36;
+  --scene-bottom: #1f2227;
+  --float: #252932;
+  --shadow: 0 4px 16px #0008;
+  --tp-rapid: #e8c547;
+  --b-deflection: #c678dd;
+  --b-chatter: #e5534b;
+  --b-power: #e3a008;
+  --b-machine: #58a6ff;
+  --b-life: #3fb950;
+  --b-tol: #d7dae0;
+}

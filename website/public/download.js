@@ -1,0 +1,103 @@
+// download.html: offer the build for this visitor's OS, list the rest. Links work without this
+// script (/download/<os> always redirects to the newest release); with it, the button names the OS and
+// latest.json fills in the version, sizes and versioned URLs.
+(() => {
+  const FEED = "/latest.json";
+  const ASSET = {
+    "macos-arm64": "OtterCNC-mac-apple-silicon.dmg", "macos-x86_64": "OtterCNC-mac-intel.dmg",
+    "windows-x64": "OtterCNC-windows-x64-Setup.exe", "windows-x64-zip": "OtterCNC-windows-x64.zip",
+    "linux-x86_64": "OtterCNC-linux-x86_64.AppImage",
+  };
+  const LABEL = {
+    "macos-arm64": "Download for Mac (Apple silicon)",
+    "macos-x86_64": "Download for Mac (Intel)",
+    "windows-x64": "Download for Windows",
+    "linux-x86_64": "Download for Linux",
+  };
+  const NOTE = {
+    mac: "Unsigned app: right-click OtterCNC → Open the first time.",
+    windows: "Unsigned app: if Windows warns, More info → Run anyway.",
+    linux: "Make it executable (chmod +x), then run it. For USB machines, add yourself to the dialout group once.",
+  };
+  const $ = (id) => document.getElementById(id);
+  const items = () => Array.from(document.querySelectorAll("#dl-list li[data-key]"));
+
+  // Apple silicon or Intel: Chromium says so directly; Safari and Firefox only through the GPU name.
+  async function macArch() {
+    try {
+      const d = navigator.userAgentData;
+      if (d && d.getHighEntropyValues) {
+        const v = await d.getHighEntropyValues(["architecture"]);
+        if (v.architecture) return v.architecture === "arm" ? "arm64" : "x86_64";
+      }
+    } catch (_) { /* fall through */ }
+    try {
+      const gl = document.createElement("canvas").getContext("webgl");
+      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const r = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+      if (/Apple M\d|Apple GPU/i.test(r)) return "arm64";
+      if (/Intel|AMD|Radeon|NVIDIA/i.test(r)) return "x86_64";
+    } catch (_) { /* fall through */ }
+    return "arm64"; // every Mac sold since 2021
+  }
+
+  // The user-agent string first (every browser sends one), the platform hint only when it is vague.
+  async function detect() {
+    const ua = navigator.userAgent || "";
+    const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    const from = (s) => (/iPhone|iPad|iPod|Android/i.test(s) ? "mobile" : /CrOS/.test(s) ? "other"
+      : /Windows|Win32|Win64/i.test(s) ? "windows" : /Macintosh|Mac OS X|^mac/i.test(s) ? "mac"
+      : /Linux|X11/i.test(s) ? "linux" : "");
+    const os = from(ua) || from(plat) || "other";
+    if (os === "mac") return { os, key: `macos-${await macArch()}` };
+    if (os === "windows") return { os, key: "windows-x64" };
+    if (os === "linux") return { os, key: "linux-x86_64" };
+    return { os };
+  }
+
+  const mib = (n) => `${Math.round(n / 1048576)} MB`;
+
+  async function feed() {
+    try {
+      const r = await fetch(FEED, { cache: "no-cache" });
+      if (!r.ok) return null;
+      const f = await r.json();
+      return f && typeof f.version === "string" && f.files ? f : null;
+    } catch (_) {
+      return null; // offline or no release yet: the fixed links still work
+    }
+  }
+
+  async function main() {
+    const [who, f] = await Promise.all([detect(), feed()]);
+    for (const li of items()) {
+      const e = f && f.files[ASSET[li.dataset.key]];
+      const a = li.querySelector("a");
+      if (e) {
+        li.querySelector("span").textContent += ` · ${mib(e.size)}`;
+      } else if (f) {
+        li.classList.add("dl-missing");
+        li.querySelector("span").textContent = "not in this release";
+      }
+    }
+    if (f) $("dl-version").textContent = `Version ${f.version}${f.date ? `, ${f.date}` : ""}. Free and open source.`;
+
+    const btn = $("dl-primary");
+    const li = who.key && document.querySelector(`#dl-list li[data-key="${who.key}"]`);
+    if (li && !li.classList.contains("dl-missing")) {
+      btn.href = li.querySelector("a").href;
+      btn.textContent = LABEL[who.key];
+      btn.dataset.key = who.key;
+      li.classList.add("dl-this");
+    } else {
+      btn.textContent = who.os === "mobile" ? "OtterCNC runs on a computer: see all downloads" : "See all downloads";
+      btn.href = "#all";
+    }
+    if (NOTE[who.os]) {
+      $("dl-note").textContent = NOTE[who.os];
+      $("dl-note").hidden = false;
+    }
+  }
+
+  main();
+})();

@@ -1,0 +1,4 @@
+# Studio test HAL: PathPilot-style 5i25 (public facts only)
+loadrt hostmot2
+loadrt hm2_pci config="firmware=hm2/5i25/7i85s.bit"
+net probe-in hm2_5i25.0.gpio.010.in => motion.probe-input

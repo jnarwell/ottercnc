@@ -1,0 +1,10 @@
+# Studio test HAL: Mesa 7i76E over Ethernet, step/dir axes, spindle encoder
+loadrt [KINS]KINEMATICS
+loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
+loadrt hostmot2
+loadrt hm2_eth board_ip="10.10.10.10" config="num_encoders=1 num_pwmgens=1 num_stepgens=5"
+setp hm2_7i76e.0.watchdog.timeout_ns 5000000
+net x-pos-cmd joint.0.motor-pos-cmd => hm2_7i76e.0.stepgen.00.position-cmd
+net spindle-revs hm2_7i76e.0.encoder.00.position => spindle.0.revs
+net spindle-vel-fb-rps hm2_7i76e.0.encoder.00.velocity => spindle.0.speed-in
+net probe-in hm2_7i76e.0.7i76.0.0.input-20 => motion.probe-input

@@ -1,0 +1,191 @@
+// Plan step: the intent solver (POST /api/intent/solve, async tasks with progress, stage, ETA,
+// cancel) run three ways (fastest / balanced / safest) so the person picks between real
+// trade-offs, then the chosen plan in a machinist's words. Problems become question cards; the
+// test that would tighten the plan most becomes a Learn card; the numbers and the toolpath stay
+// under "Open the hood", closed until asked for.
+import { h, icon, fmt } from '../core/dom.js';
+import { button } from '../ui/components.js';
+import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
+import { planWords, paramWord, plannedChoices, worstError, planErrors } from './flow_logic.js';
+import { plainError, keyWords } from '../core/humane.js';
+import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
+import { trackFromPlan } from '../ws/mfg_sim.js';
+import { bindWord } from '../ws/bindings.js';
+
+
+
+export const ALTS = [['fastest', 'Fastest', 'time'], ['balanced', 'Balanced', 'balanced'], ['accurate', 'Safest', 'accuracy']];
+export function planStep(app, job) {
+  const runs = new Map(); // job name -> {tasks: {alt: {t, res}}, results: {alt: data}, err}
+  let hood = false;
+  const mine = () => { const n = job.name(); if (!runs.has(n)) runs.set(n, { tasks: {}, results: {}, err: null }); return runs.get(n); };
+
+  async function plan() {
+    const doc = job.doc();
+    const setup = doc.setups[0];
+    const { spec, skipped } = toJobSpec(setup);
+    if (!spec.features.length) { job.card({ key: 'plan:none', title: 'Nothing to plan', text: 'The part has no features the planner knows yet.', actions: [{ label: 'Back to the part', run: () => job.go('part') }] }); return; }
+    const r = mine();
+    r.results = {}; r.err = null;
+    job.clearCards('plan:');
+    for (const sk of skipped) job.card({ key: `plan:skip:${sk.id}`, title: `${sk.name} is not planned`, text: sk.why, kind: 'warn', actions: [{ label: 'Understood', run: () => job.clearCards(`plan:skip:${sk.id}`) }] });
+    await Promise.all(ALTS.map(async ([alt, , api]) => {
+      const s = { ...spec, features: spec.features.map(f => ({ ...f, intent: { ...f.intent, priority: api } })) };
+      const ctl = runTask(app, '/api/intent/solve', { job_spec: s }, { onUpdate: t => { r.tasks[alt] = { ...r.tasks[alt], t }; job.paint(); } });
+      r.tasks[alt] = { ctl, t: null };
+      const res = await ctl.promise;
+      delete r.tasks[alt];
+      if (res.ok) r.results[alt] = res.data; else if (!res.cancelled) r.err = res.error;
+      job.paint();
+    }));
+    const pickAlt = doc.job.priority || 'balanced';
+    if (r.results[pickAlt]) choose(pickAlt, { quiet: true });
+    questions();
+    job.paint();
+  }
+  function choose(alt, { quiet = false } = {}) {
+    const res = mine().results[alt];
+    if (!res) return;
+    job.setJob(`plan: ${alt}`, j => ({ ...j, priority: alt, plan: { alt, ok: !!res.ok, plan_id: res.plan_id, time_s: res.predicted_time_s, errors: res.errors || [], at: new Date().toISOString() },
+      stale: (j.stale || []).filter(x => x !== 'plan') }));
+    if (!quiet) job.log('plan', `chose ${alt}: about ${fmtSecs(res.predicted_time_s)}`);
+    job.stale('plan');
+    job.unstale('plan');
+  }
+  function questions() {
+    const r = mine();
+    const res = r.results[(job.doc().job.plan || {}).alt] || r.results.balanced || Object.values(r.results)[0];
+    if (!res) return;
+    for (const e of planErrors(res, job.doc())) job.card({ key: `plan:err:${e}`, kind: 'bad', title: 'The plan cannot hold this', text: e,
+      actions: [{ label: 'Loosen what matters', run: () => job.go('part') }, { label: 'Try Safest', run: () => choose('accurate') }] });
+    // a plan from typical values: one chip on the plan, not a card (the server's sentence is its tooltip)
+    for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
+    const nt = res.next_test;
+    if (nt && nt.test && nt.share_of_variance > 0.2) {
+      const testId = String(nt.test).split(':')[1];
+      job.card({ key: 'plan:learn', title: 'One test would tighten this plan', text: `Your machine's ${paramWord(nt.param)} is ${nt.confidence} and makes up ${Math.round(nt.share_of_variance * 100)} % of this plan's uncertainty. A Learn test on your machine would tighten the plan (and every plan after it).`,
+        actions: [{ label: 'Run the test', kind: 'primary', icon: 'wizard', run: () => { app.setTab('machines'); app.views.machines.select(job.doc().machine); setTimeout(() => app.views.machines.startTest(testId), 400); } }, { label: 'Not now', run: () => job.clearCards('plan:learn') }] });
+    }
+  }
+
+  function render() {
+    const doc = job.doc();
+    if (!doc.setups[0].features.length) return h('div', { class: 'empty' }, 'Bring the part in first.', button('Go to Part', { onClick: () => job.go('part') }));
+    if (!doc.job.material) return h('div', { class: 'card warn' }, 'Pick the material at the top first: the plan depends on it.');
+    const r = mine();
+    const busy = Object.entries(r.tasks);
+    const chosen = doc.job.plan;
+    const stale = (doc.job.stale || []).includes('plan');
+    const parts = [];
+    if (busy.length) {
+      const ts = busy.map(([, v]) => v.t).filter(Boolean);
+      const t = { progress: ts.length ? ts.reduce((a, x) => a + (+x.progress || 0), 0) / ALTS.length : 0, stage: ts[0] ? ts[0].stage : 'starting', elapsed_s: ts[0] ? ts[0].elapsed_s : 0, eta_s: ts.length ? Math.max(...ts.map(x => +x.eta_s || 0)) : null };
+      parts.push(taskBar(t, { label: 'Planning three ways', onCancel: () => busy.forEach(([, v]) => v.ctl && v.ctl.cancel()) }));
+    } else parts.push(h('div', { class: 'row' }, button(chosen ? 'Plan again' : 'Make the plan', { icon: 'solve', tip: 'Plans it three ways (fastest, balanced, safest); about a minute, nothing moves', kind: chosen && !stale && Object.keys(r.results).length ? '' : 'primary', onClick: plan }),
+      stale && chosen ? h('span', { class: 'badge warn' }, 'the part changed since this plan') : null));
+    if (r.err) parts.push(h('div', { class: 'card bad' }, `The planner refused: ${plainError(r.err)}`));
+    // before the first plan: what goes into it, so the page says what pressing the button does (B9)
+    if (!busy.length && !Object.keys(r.results).length) parts.push(inputsEl(doc));
+    const have = ALTS.filter(([a]) => r.results[a]);
+    if (have.length) {
+      parts.push(h('div', { class: 'alts' }, have.map(([a, label]) => {
+        const res = r.results[a];
+        const worst = worstError(res);
+        const none = !plannedChoices(res).length;
+        const b = h('button', { class: `alt${chosen && chosen.alt === a ? ' on' : ''}${res.ok ? '' : ' bad'}`, type: 'button', 'data-alt': a },
+          h('b', {}, label), h('span', { class: 'big mono' }, none ? 'no plan' : fmtSecs(res.predicted_time_s)), worst == null ? null : h('small', {}, `worst predicted error ${fmt(worst * 1000, 0)} µm`), res.ok ? null : h('small', { class: 'bad' }, none ? 'nothing can be planned' : 'cannot hold everything'));
+        b.addEventListener('click', () => { choose(a); job.clearCards('plan:'); questions(); job.paint(); });
+        return b;
+      })));
+    }
+    // no alternative planned anything: say why, in the server's words, where the plan would be
+    if (have.length && !busy.length && have.every(([a]) => !plannedChoices(r.results[a]).length)) {
+      // the server's no_plan rows: its message (feature ids as names) and its next test as the one action
+      const rows = have.flatMap(([a]) => r.results[a].no_plan || []);
+      const why = rows.length ? [...new Set(planErrors({ errors: rows.map(x => x.message) }, doc))] : [...new Set(have.flatMap(([a]) => planErrors(r.results[a], doc)))];
+      const nt = (rows.find(x => x.next_test && x.next_test.test) || {}).next_test;
+      const toMachines = () => { app.setTab('machines'); app.views.machines.select(doc.machine); };
+      parts.push(h('div', { class: 'card bad noplan' }, h('b', {}, `No plan on ${machineName(doc)}`),
+        h('ul', {}, (why.length ? why : ['nothing holds what you asked for']).map(w => h('li', {}, plainError(w)))),
+        h('div', { class: 'row wrap' }, nt ? button(`Measure ${keyWords(nt.param || nt.test).toLowerCase()}`, { icon: 'wizard', kind: 'primary', tip: 'The test that would most help this plan', onClick: toMachines })
+          : button('Loosen what matters', { onClick: () => job.go('part') }))));
+    }
+    const res = chosen && r.results[chosen.alt];
+    if (res && plannedChoices(res).length) {
+      const st = stockFrame(doc.setups[0]);
+      const matName = (MATERIALS.find(m => m.value === doc.job.material) || { label: doc.job.material }).label;
+      const typ = (res.warnings || []).find(x => /^this plan rests on default values/.test(x));
+      parts.push(h('div', { class: 'planwords' }, h('h3', {}, `The plan (${(ALTS.find(x => x[0] === chosen.alt) || [])[1]})`, typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null),
+        h('p', {}, `Cut from ${matName}, a blank of at least ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm, ${doc.job.quantity > 1 ? `${doc.job.quantity} parts, ` : ''}about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
+        h('ol', {}, planWords(res, doc).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text))),
+        h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: res.ok ? '' : 'The plan cannot hold everything yet', onClick: () => job.go('setup') }))));
+      parts.push(hoodEl(res, doc));
+    } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${chosen.alt}, about ${fmtSecs(chosen.time_s)}. Studio keeps a plan's moves only while it is open: plan again to see them and write the job.`));
+    return h('div', { class: 'planview' }, parts);
+  }
+  function inputsEl(doc) {
+    const s0 = doc.setups[0];
+    const st = stockFrame(s0);
+    const matName = (MATERIALS.find(m => m.value === doc.job.material) || { label: doc.job.material }).label;
+    const matters = s0.features.filter(f => ['fit', 'tolerance'].includes(f.matters));
+    const pri = (ALTS.find(a => a[0] === (doc.job.priority || 'balanced')) || [])[1];
+    return h('div', { class: 'planin' }, h('h3', {}, 'What the plan works from'),
+      h('div', { class: 'pg' },
+        h('div', { class: 'l' }, 'Machine'), h('div', { class: 'v' }, machineName(doc)),
+        h('div', { class: 'l' }, 'Material'), h('div', { class: 'v' }, `${matName}, a blank of ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm`),
+        h('div', { class: 'l' }, 'Features'), h('div', { class: 'v' }, `${s0.features.length}: ${s0.features.slice(0, 6).map(f => f.name).join(', ')}${s0.features.length > 6 ? ' …' : ''}`),
+        h('div', { class: 'l' }, 'What matters'), h('div', { class: 'v' }, matters.length ? matters.map(f => `${f.name} ±${fmt(f.intent.tolerance_mm, 2)} mm`).join(', ') : 'nothing marked: every size is cosmetic'),
+        h('div', { class: 'l' }, 'Priority'), h('div', { class: 'v' }, pri)));
+  }
+  function machineName(doc) { const m = (app.settings().machines || []).find(x => x.id === doc.machine); return m ? m.name : 'this machine'; }
+  function hoodEl(res, doc) {
+    const d = h('details', { class: 'hood' }, h('summary', {}, icon('explain', 14), 'Open the hood'));
+    if (hood) d.open = true;
+    d.addEventListener('toggle', () => { if (hood !== d.open) { hood = d.open; job.paint(); } });
+    if (!d.open) return d;
+    d.append(h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Tool', 'Dial', 'Depth/pass', 'Stepover', 'Feed', 'Time', 'Error', 'Chatter risk', 'Bound by'].map(x => h('th', {}, x))),
+      plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, `T${c.tool}`), h('td', { class: 'n' }, c.dial),
+        h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.time_s)),
+        h('td', { class: 'n' }, `${fmt(c.pred_error_mm * 1000, 1)} µm`), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
+      h('div', { class: 'row' }, button('Watch the toolpath', { icon: 'simulate', onClick: () => preview(res, doc) })));
+    return d;
+  }
+  function preview(res, doc) {
+    const tr = trackFromPlan(res, doc, doc.setups[0], app.limits(), 0);
+    if (!tr) return;
+    const wz = (app.getState().twin || {}).work_zero;
+    const off = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2, -app.travel.Y / 2, -app.travel.Z + 20];
+    previewPts = tr.pts.map(p => [p[0] + off[0], p[1] + off[1], p[2] + off[2]]);
+    split = true;
+    app.player.load({ ...tr, pts: previewPts });
+    app.player.play();
+    job.paint();
+  }
+  let previewPts = null, split = false;
+
+  return {
+    get view() { return split ? 'split' : 'center'; },
+    render() { reload(); return render(); },
+    leave() { split = false; previewPts = null; for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
+    drawing() {
+      if (!previewPts) return {};
+      const sm = app.player.track ? app.player.sample() : null;
+      return { toolpath: { pts: previewPts, upTo: sm ? sm.idx : previewPts.length - 1, at: sm ? sm.p : null } };
+    },
+    results: () => mine().results,
+    reload,
+  };
+  /** after a restart: the kept plan from the server, so Setup can write it without planning again */
+  async function reload() {
+      const r = mine(), ch = job.doc().job.plan;
+      if (!ch || !ch.plan_id || r.results[ch.alt] || r.reloading || r.tried === ch.plan_id) return false;
+      r.tried = ch.plan_id;
+      r.reloading = true;
+      const g = await app.get(`/api/intent/plans/${encodeURIComponent(ch.plan_id)}`);
+      r.reloading = false;
+      if (!g.ok) return false;
+      r.results = { ...r.results, [ch.alt]: g.data };
+      job.paint();
+      return true;
+  }
+}

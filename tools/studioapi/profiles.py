@@ -1,0 +1,167 @@
+"""Machine profile files (the open format: learn/profile.py's profile.json in an envelope), the
+community library, and "most valuable next" Learn tests for a machine and the user's goals.
+
+Profile file (.studio-machine.json):
+    {"format": "studio-machine-profile", "version": 1, "exported": "YYYY-MM-DD",
+     "profile": {id, name, kind, controller, params{...}},
+     "equipment": [catalog ids], "notes": "..."}
+Importing validates the profile with learn.profile.validate_profile and never overwrites a machine:
+an existing id gets -2, -3 ...
+"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+from pathlib import Path
+
+from learn import catalog as CAT
+from learn import profile as P
+from learn import programme as PG
+
+FORMAT = "studio-machine-profile"
+VERSION = 1
+LIBRARY = Path(__file__).resolve().parent / "library"
+
+# goal -> {test id: weight}: which tests most improve what the user said they want to make
+GOAL_WEIGHTS: dict[str, dict[str, float]] = {
+    "signs": {"travel-check": 1.0, "scale-x": 0.8, "scale-y": 0.8, "spindle-speed": 0.6, "controller-settings": 0.6},
+    "aluminium": {"lost-motion-x": 1.0, "lost-motion-y": 1.0, "deflection-tool": 1.0, "chatter-map": 1.0,
+                  "stiffness-x": 0.8, "stiffness-y": 0.8, "spindle-speed": 0.8, "tap-test": 0.6, "blind-matrix": 0.6},
+    "steel": {"steel-ladder": 1.0, "stiffness-x": 1.0, "stiffness-y": 1.0, "chatter-map": 0.8, "deflection-tool": 0.8,
+              "spindle-speed": 0.6},
+    "pcb": {"scale-x": 1.0, "scale-y": 1.0, "lost-motion-x": 0.8, "lost-motion-y": 0.8, "travel-check": 0.6},
+    "wood": {"spindle-speed": 1.0, "travel-check": 0.8, "tap-test": 0.6, "motion-timing": 0.6},
+    "learning": {"controller-settings": 1.0, "travel-check": 0.8, "motion-timing": 0.8, "spindle-speed": 0.6},
+}
+GOAL_WORDS = {"signs": "signs and engraving", "aluminium": "aluminium parts", "steel": "steel", "pcb": "PCBs",
+              "wood": "wood", "learning": "learning the machine"}
+
+
+class ProfileFileError(ValueError):
+    pass
+
+
+def export_file(machine_id: str, root: Path | None, equipment: list[str] | None = None) -> dict:
+    prof = P.load_profile(machine_id, root)
+    return {"format": FORMAT, "version": VERSION, "exported": dt.date.today().isoformat(),
+            "profile": prof, "equipment": list(equipment or []),
+            "notes": "Machine profile for Studio. Values marked 'measured' came from tests on this machine; "
+                     "'default' values are typical for the kind, not claims about this machine."}
+
+
+def _free_id(base: str, root: Path | None) -> str:
+    taken = {m["id"] for m in P.list_machines(root)}
+    if base not in taken:
+        return base
+    for n in range(2, 1000):
+        cand = f"{base[:60]}-{n}"
+        if cand not in taken:
+            return cand
+    raise ProfileFileError("too many machines with this id")
+
+
+def import_file(data, root: Path | None, actor: str = "user") -> dict:
+    """Write an imported profile as a new machine. Returns the saved profile."""
+    if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("profile"), dict):
+        raise ProfileFileError(f"not a Studio machine profile file (format must be {FORMAT!r})")
+    if data.get("version") != VERSION:
+        raise ProfileFileError(f"profile file version {data.get('version')!r} is not supported (expected {VERSION})")
+    prof = copy.deepcopy(data["profile"])
+    try:
+        P.validate_profile(prof)
+    except P.ProfileError as exc:
+        raise ProfileFileError(f"profile is not valid: {exc}") from exc
+    prof["id"] = _free_id(prof["id"], root)
+    P.save_profile(prof, root)
+    P.append_history(prof["id"], {"key": None, "before": None, "after": None, "actor": actor,
+                                  "evidence": {"event": "imported", "from_id": data["profile"]["id"],
+                                               "exported": data.get("exported")}}, root)
+    return prof
+
+
+def library(root: Path | None) -> list[dict]:
+    """The community library: files shipped in studioapi/library/ plus a template per machine kind."""
+    out = []
+    import json
+    for f in sorted(LIBRARY.glob("*.json")) if LIBRARY.is_dir() else []:
+        try:
+            d = json.loads(f.read_text())
+            pr = d["profile"]
+            P.validate_profile(copy.deepcopy(pr))
+        except (OSError, ValueError, KeyError, P.ProfileError):
+            continue
+        meas = sum(1 for p in pr["params"].values() if p["confidence"] == "measured")
+        out.append({"key": f.stem, "name": pr["name"], "kind": pr["kind"], "controller": pr["controller"],
+                    "measured": meas, "params": len(pr["params"]), "source": "community", "file": d})
+    for kind in P.KINDS:
+        pr = {"id": f"my-{kind}", "name": f"Generic {kind}", "kind": kind, "controller": "",
+              "params": P.template(kind)}
+        out.append({"key": f"template-{kind}", "name": pr["name"], "kind": kind, "controller": "",
+                    "measured": 0, "params": len(pr["params"]), "source": "template",
+                    "file": {"format": FORMAT, "version": VERSION, "exported": P.TEMPLATE_DATE, "profile": pr,
+                             "equipment": [], "notes": "typical values for the kind, nothing measured"}})
+    return out
+
+
+def create(machine_id: str, name: str, kind: str, controller: str, root: Path | None) -> dict:
+    mid = _free_id(machine_id, root)
+    return P.create_machine(mid, name, kind, controller, root)
+
+
+def ensure_equipment(machine_id: str, owned: list[str], root: Path | None) -> None:
+    known = set(CAT.EQUIPMENT)
+    PG.set_equipment_owned(machine_id, [e for e in owned if e in known], root)
+
+
+def next_tests(machine_id: str, goals: list[str], root: Path | None, limit: int = 6) -> dict:
+    """The programme's recommendations re-ranked for the user's goals, each with why."""
+    st = PG.programme_state(machine_id, root)
+    owned = set(st.get("equipment_owned") or [])
+    rows = []
+    for r in st["recommended"]:
+        t = CAT.get(r["id"])
+        boost = sum(GOAL_WEIGHTS.get(g, {}).get(t.id, 0.0) for g in goals)
+        for_goals = [GOAL_WORDS[g] for g in goals if GOAL_WEIGHTS.get(g, {}).get(t.id)]
+        missing = [CAT.EQUIPMENT[e].label for e in t.equipment if e in CAT.EQUIPMENT and e not in owned and e != "computer"]
+        score = float(r.get("score") or 0) * (1.0 + boost)
+        rows.append({"id": t.id, "title": t.title, "why": t.why, "minutes": t.minutes, "cuts_metal": t.cuts_metal,
+                     "sim_ok": t.sim_ok, "measures": list(t.measures), "blocked_by": r.get("blocked_by") or [],
+                     "score": round(score, 4), "for_goals": for_goals, "missing_equipment": missing,
+                     "status": (st["tests"].get(t.id) or {}).get("status")})
+    rows.sort(key=lambda x: (bool(x["blocked_by"]), bool(x["missing_equipment"]), -x["score"], x["id"]))
+    return {"machine": machine_id, "goals": goals, "tests": rows[:limit], "coverage": st["coverage"],
+            "session": st.get("session")}
+
+
+def capabilities(machine_id: str, root: Path | None) -> dict:
+    """What the machine can hold now: every profile value with confidence, source and age in days."""
+    prof = P.load_profile(machine_id, root)
+    today = dt.date.today()
+    rows = []
+    for k, p in prof["params"].items():
+        try:
+            age = (today - dt.date.fromisoformat(p["date"])).days
+        except ValueError:
+            age = None
+        rows.append({"key": k, "value": p["value"], "unit": p["unit"], "confidence": p["confidence"],
+                     "sigma": p["sigma"], "source": p["source"], "date": p["date"], "age_days": age})
+    return {"id": prof["id"], "name": prof["name"], "kind": prof["kind"], "controller": prof["controller"],
+            "params": rows, "coverage": P.coverage(prof)}
+
+
+def record_check(machine_id: str, body: dict, root: Path | None, actor: str) -> dict:
+    """A part check (measured vs nominal and vs the plan's prediction) as evidence in the machine's
+    history. It changes no profile value: it is the record later fits use."""
+    P.load_profile(machine_id, root)  # 404-style error if unknown
+    rows = body.get("features")
+    if not isinstance(rows, list) or not rows or len(rows) > 500:
+        raise ProfileFileError("features: a list of measured features")
+    keep = ("feature", "what", "nominal_mm", "tolerance_mm", "predicted_error_mm", "measured_mm", "error_mm", "ok")
+    clean = []
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("measured_mm"), (int, float)):
+            raise ProfileFileError("each feature needs measured_mm")
+        clean.append({k: r.get(k) for k in keep})
+    ev = {"event": "part-check", "job": str(body.get("job") or "")[:64], "title": str(body.get("title") or "")[:120], "features": clean}
+    P.append_history(machine_id, {"key": None, "before": None, "after": None, "actor": actor, "evidence": ev}, root)
+    return {"recorded": len(clean), "in_tolerance": sum(1 for r in clean if r.get("ok"))}

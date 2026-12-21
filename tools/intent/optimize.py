@@ -1,0 +1,475 @@
+"""The sweep: every (tool x dial x step-down x engagement x strategy) for each feature,
+evaluated in the fitted model at once (numpy), then the Pareto frontier over
+(time, predicted size error, tool wear), the choice per the feature's priority, and the
+single physical test that would most reduce the uncertainty of the chosen plan.
+
+Strategies: "single" (the clearing passes form the wall: the deflection budget applies to
+the outer pass) and "rough+finish A" (roughing leaves A mm, then a light full-depth-where-
+stable finish pass at ae = A carries the deflection budget).
+"""
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+
+import numpy as np
+
+from cam.ops import LINK_CLEAR, SLOPE
+from cam.tools import SAFE_Z, TOOLS
+from intent import model as M
+from intent.profile import Profile, learn_test
+from intent.spec import BALANCED_MARGIN, BALANCED_TIME_CAP, Feature, JobSpec
+
+AP_GRID = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0)
+X_GRID = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)
+ALLOWANCES = (0.0, 0.1, 0.2)  # 0 = single strategy
+LOST_AREA_MAX = 0.02          # a tool that leaves more than this share of a pocket uncut is out
+
+
+@dataclass(frozen=True)
+class Geo:
+    """Path-length stats of one feature for one tool and allowance."""
+    ok: bool
+    why: str
+    clear_len: float      # mm of clearing path per level (incl. the wall ring)
+    wall_len: float       # mm of the outermost (wall) ring per level
+    rings: float          # ring entries per level
+    finish_len: float     # mm of the finish ring
+    x_fixed: float | None  # immersion forced by the geometry (slot, helix) or None
+
+
+def geometry(f: Feature, tool, allowance: float) -> Geo:
+    r = tool.r
+    if f.kind in ("profile", "face", "engrave"):
+        from intent import kinds
+        return kinds.geometry(f, tool, allowance)
+    if f.kind == "slot":
+        if allowance:
+            return Geo(False, "slot: width is the tool, no finish allowance", 0, 0, 0, 0, 1.0)
+        L = f.area().length
+        return Geo(L > 0, "slot of zero length" if L <= 0 else "", 2 * L, 2 * L, 1, 0.0, 1.0)
+    if f.kind == "bore":
+        d = f.geometry["dia"]
+        dr = d - 2 * allowance
+        if dr - tool.dia < 0.2 * tool.dia:
+            return Geo(False, f"bore {d:.2f} too small for a helix with {tool.dia:.2f} tool", 0, 0, 0, 0, 1.0)
+        c = math.pi * (dr - tool.dia)
+        return Geo(True, "", c, c, 1, math.pi * (d - tool.dia) if allowance else 0.0, 1.0)
+    area = f.area()
+    rough = area.buffer(-allowance) if allowance else area
+    reach = rough.buffer(-r)
+    if reach.is_empty or reach.area < 1e-3:
+        hint = (" (text: make it an engrave or vcarve feature)" if "text" in f.geometry
+                else ": use a smaller end mill")
+        return Geo(False, f"{tool.key}: every part of the pocket is narrower than the "
+                          f"{tool.dia:.3f} mm tool{hint}", 0, 0, 0, 0, None)
+    lost = area.difference(area.buffer(-r).buffer(r)).area / max(area.area, 1e-9)
+    if lost > LOST_AREA_MAX:
+        return Geo(False, f"{tool.key}: leaves {100 * lost:.0f}% of the pocket uncut", 0, 0, 0, 0, None)
+    perim = reach.length
+    inr = 2 * reach.area / max(perim, 1e-9)
+    fin = area.buffer(-r).length if allowance else 0.0
+    return Geo(True, "", reach.area, perim, inr, fin, None)  # clear_len filled per x below
+
+
+def _grid_values(grid, pinned: float | None, hi: float | None = None) -> list[float]:
+    """The sweep's grid plus a pinned value (so a pin off the grid is still evaluated)."""
+    vals = [v for v in grid if hi is None or v <= hi + 1e-9]
+    if pinned is not None and (hi is None or pinned <= hi + 1e-9) and not any(abs(v - pinned) < 1e-9 for v in vals):
+        vals.append(pinned)
+    return sorted(vals)
+
+
+def _default_onset_ap(onset: dict, conf: str, sf: float) -> tuple[float, ...]:
+    """With no chatter map at all (a new machine: onset is the model's assumed default), the
+    stable step-down can sit below the grid's smallest; add it (rounded down to 5 um) so the
+    sweep still finds the honest, slow, wide-margin plan instead of none. Measured or scaled
+    maps keep the grid as it is."""
+    if conf != "default" or not onset:
+        return ()
+    ap = math.floor(sf * min(onset.values()) / 0.005) * 0.005
+    return (round(ap, 3),) if 0.0 < ap < AP_GRID[0] - 1e-9 else ()
+
+
+def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
+    """All candidates for one feature: flat numpy arrays."""
+    from intent import kinds
+    mat = spec.material
+    it = f.intent
+    fin = it.finish_class()
+    sf = M.CHATTER_SF_FINE if fin == "fine" else M.CHATTER_SF
+    dials = np.array(sorted(int(d) for d in m.dial_rpm))
+    pin = f.pin or {}
+    cols = {k: [] for k in ("tool", "dial", "ap", "x", "allow", "f_clear", "f_wall", "bind", "head", "time",
+                            "t_cut", "err", "delta", "wear", "risk", "ok", "why", "ap_f", "n_f", "f_ramp")}
+    has_walls = kinds.walls(f)
+    for tk in kinds.tools_for(f, spec):
+        tool = TOOLS[tk]
+        if tool.kind == "vee":
+            depth_v = kinds.depth_for(f, tool)
+            aps = np.array(_grid_values(AP_GRID, pin.get("ap"), depth_v) or [depth_v])
+            kinds.vee_grid(f, spec, m, tool, aps, dials, cols, pin)
+            continue
+        K = M.cut_k(m, mat, tool)
+        onset, onset_conf, _ = M.onset_table(m, mat, tool)
+        comp_c = m.worst_compliance(tk)
+        ap_extra = _default_onset_ap(onset, onset_conf, sf)
+        for A in ALLOWANCES:
+            g = geometry(f, tool, A)
+            xs = np.array([g.x_fixed]) if g.x_fixed is not None else np.array(_grid_values(X_GRID, pin.get("ae")))
+            aps = np.array(_grid_values(AP_GRID + ap_extra, pin.get("ap"), min(f.depth, tool.flute_len)) or [f.depth])
+            D, AP, X = np.meshgrid(dials, aps, xs, indexing="ij")
+            D, AP, X = D.ravel(), AP.ravel(), X.ravel()
+            n = len(D)
+            if not g.ok:
+                _append_fail(cols, tk, D, AP, X, A, g.why)
+                continue
+            rpm = m.rpm(D)
+            on = np.array([onset[str(d)] for d in D])
+            budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma,
+                                            spec.deflection_comp)
+            # roughing / clearing (non-wall) feed
+            lim_c = M.feed_limits(m, mat, tool, K.value, rpm, AP, X, None, A if A else None, comp_c)
+            f_clear, b_clear, _ = M.resolve(lim_c)
+            # the slot-like moments (ring entries, ramps): full immersion
+            lim_s = M.feed_limits(m, mat, tool, K.value, rpm, AP, 1.0, None, None, comp_c)
+            f_slot, _, _ = M.resolve(lim_s)
+            f_ramp = np.minimum(f_slot, tool.plunge / SLOPE)
+            if A:
+                x_f = min(1.0, A / tool.dia)
+                ap_f = np.minimum(f.depth, sf * M.a_lim(on, x_f))
+                n_f = np.ceil(f.depth / np.maximum(ap_f, 1e-6) - 1e-9)
+                ap_f = f.depth / n_f
+                lim_w = M.feed_limits(m, mat, tool, K.value, rpm, ap_f, x_f, budget, None, comp_c)
+                xw, apw = np.full(n, x_f), ap_f
+            else:
+                ap_f, n_f = np.zeros(n), np.zeros(n)
+                lim_w = M.feed_limits(m, mat, tool, K.value, rpm, AP, X, budget, None, comp_c)
+                xw, apw = X, AP
+            f_wall, b_wall, head = M.resolve(lim_w)
+            if not has_walls:  # no size wall (face, engrave): the clearing feed everywhere
+                f_wall, b_wall, head = M.resolve(lim_c)
+            over_pin = np.zeros(n, bool)
+            if pin.get("feed") is not None:  # a pinned feed may be slower than the model allows, never faster
+                pf = pin["feed"]
+                over_pin = pf > np.minimum(f_clear, f_wall) + 1e-9
+                f_clear, f_wall = np.minimum(f_clear, pf), np.minimum(f_wall, pf)
+                b_wall = np.where(over_pin, b_wall, M.LIMITS.index("chip_max"))
+            # gates
+            x_chat = 1.0  # the chatter map is full slot and every clearing op touches full immersion
+            chat_lim = sf * M.a_lim(on, x_chat)
+            risk = np.maximum(AP / (M.a_lim(on, x_chat)), (apw / M.a_lim(on, xw)) if A else 0)
+            fmin_c = M.min_chip_feed(mat, tool, rpm, X)
+            fmin_w = M.min_chip_feed(mat, tool, rpm, xw)
+            vc = M.vc_m_min(tool, rpm)
+            # time
+            levels = np.ceil(f.depth / AP - 1e-9)
+            accel = m.accel_xy
+            if f.kind in ("pocket", "face"):
+                clear_len = g.clear_len / (X * tool.dia) + g.wall_len
+                rings = np.maximum(1.0, np.ceil(g.rings / (X * tool.dia)))
+            elif f.kind == "bore":
+                pitch = np.minimum(AP, g.clear_len * SLOPE)
+                levels = f.depth / pitch
+                clear_len = np.full(n, g.clear_len)
+                rings = np.full(n, 1.0) / np.maximum(levels, 1)
+            else:
+                clear_len, rings = np.full(n, g.clear_len), np.full(n, 1.0)
+            ramp_len = (LINK_CLEAR + AP) / SLOPE
+            wall_len = g.wall_len if not A else 0.0
+            t_level = ((clear_len - wall_len) / f_clear + wall_len / np.maximum(f_wall, 1e-9)
+                       + rings * (ramp_len / f_ramp + 4 * (f_clear / 60.0) / accel / 60.0
+                                  + 2 * LINK_CLEAR / m.feed_z_max))
+            t_cut = levels * t_level * 60.0
+            t_fin = (n_f * (g.finish_len / np.maximum(f_wall, 1e-9) + (LINK_CLEAR + ap_f) / SLOPE / f_ramp) * 60.0
+                     if A else 0.0)
+            t_air = 2 * (SAFE_Z + f.depth) / m.feed_z_max * 60.0 * (levels + n_f)
+            total = t_cut + t_fin + t_air
+            # predicted error at the wall-forming pass
+            delta = M.deflection_mm(m, K.value, tool, rpm, apw, xw, f_wall, comp_c)
+            if not has_walls:
+                delta = np.zeros(n)
+            res = M.residual_mm(delta, K.rel_sigma, spec.deflection_comp)
+            err = M.size_error_mm(m, res, spec.lost_motion_comp)
+            wear = (t_cut + t_fin) / 60.0 / M.tool_life_min(tool, mat, rpm)
+            why = np.full(n, "", dtype=object)
+            floor = math.hypot(m.grid_um(), m.lm_residual_um(spec.lost_motion_comp)) / 1000.0
+            fails = [
+                (over_pin, "pin: feed over the ceiling the model allows here"),
+                (np.full(n, budget <= 0.0), f"tolerance: under the machine floor (step grid + lost motion = "
+                                            f"+/-{floor:.3f} mm)"),
+                (AP > chat_lim + 1e-9, "chatter: step-down past the measured onset"),
+                ((A > 0) & (apw > sf * M.a_lim(on, xw) + 1e-9), "chatter: finish pass past onset"),
+                (f_clear < fmin_c, "min chip: the edge would rub at this rpm"),
+                (f_wall < fmin_w, "min chip / deflection budget: no feed both cuts and holds the wall"),
+                (vc > mat.vc_max, f"heat: {mat.key} surface speed over {mat.vc_max:g} m/min"),
+                (err > it.tolerance_mm + 1e-12, "tolerance: predicted size error over the tolerance"),
+                (wear > it.max_tool_wear, "tool wear over the feature's allowance"),
+            ]
+            ok = np.ones(n, bool)
+            for bad, txt in fails:
+                why = np.where(ok & bad, txt, why)
+                ok &= ~bad
+            bind = np.array([M.LIMITS[i] for i in b_wall], dtype=object)
+            if pin.get("feed") is not None:
+                bind = np.where(over_pin, bind, "pin").astype(object)
+            for k, v in (("tool", np.full(n, tk, dtype=object)), ("dial", D), ("ap", AP), ("x", X),
+                         ("allow", np.full(n, A)), ("f_clear", f_clear), ("f_wall", f_wall), ("bind", bind),
+                         ("head", head), ("time", total), ("t_cut", t_cut + t_fin), ("err", err),
+                         ("delta", delta), ("wear", wear), ("risk", risk), ("ok", ok), ("why", why),
+                         ("ap_f", np.broadcast_to(ap_f, (n,))), ("n_f", np.broadcast_to(n_f, (n,))),
+                         ("f_ramp", f_ramp)):
+                cols[k].append(np.asarray(v))
+    return {k: np.concatenate(v) if v else np.array([]) for k, v in cols.items()}
+
+
+def _append_fail(cols, tk, D, AP, X, A, why):
+    n = len(D)
+    nan = np.full(n, np.nan)
+    for k, v in (("tool", np.full(n, tk, dtype=object)), ("dial", D), ("ap", AP), ("x", X), ("allow", np.full(n, A)),
+                 ("f_clear", nan), ("f_wall", nan), ("bind", np.full(n, "", dtype=object)), ("head", nan),
+                 ("time", np.full(n, np.inf)), ("t_cut", nan), ("err", np.full(n, np.inf)), ("delta", nan),
+                 ("wear", np.full(n, np.inf)), ("risk", nan), ("ok", np.zeros(n, bool)),
+                 ("why", np.full(n, why, dtype=object)), ("ap_f", nan), ("n_f", nan), ("f_ramp", nan)):
+        cols[k].append(np.asarray(v))
+
+
+def pareto(obj: np.ndarray) -> np.ndarray:
+    """Indices of non-dominated rows of obj (n x k, lower is better)."""
+    n = len(obj)
+    if n == 0:
+        return np.array([], int)
+    keep = np.ones(n, bool)
+    for s in range(0, n, 512):
+        blk = obj[s:s + 512]
+        le = (obj[None, :, :] <= blk[:, None, :]).all(-1)
+        lt = (obj[None, :, :] < blk[:, None, :]).any(-1)
+        keep[s:s + 512] = ~(le & lt).any(1)
+    idx = np.flatnonzero(keep)
+    _, first = np.unique(np.round(obj[idx], 9), axis=0, return_index=True)  # drop exact duplicates
+    return np.sort(idx[first])
+
+
+def choose(g: dict, priority: str, mask: np.ndarray | None = None, tol: float | None = None) -> int | None:
+    """The candidate the priority picks among the feasible ones (and the mask).
+    time: fastest; balanced: among plans at most BALANCED_TIME_CAP x the fastest, the fastest
+    that leaves >= BALANCED_MARGIN of the tolerance unused, else the one with the most margin
+    (when the machine floor eats the tolerance, 25 % may cost 4-10x the time); accuracy: least predicted error (most margin), then
+    fastest; tool_life: least wear, then fastest."""
+    ok = g["ok"] & (mask if mask is not None else True)
+    idx = np.flatnonzero(ok)
+    if not len(idx):
+        return None
+    t, e, w = g["time"][idx], g["err"][idx], g["wear"][idx]
+    if priority == "balanced" and tol is not None:
+        # never more than BALANCED_TIME_CAP x the fastest plan; inside that, the fastest with
+        # the margin, else the most margin there is (a tolerance near the machine floor)
+        near = np.flatnonzero(t <= BALANCED_TIME_CAP * t.min() + 1e-9)
+        roomy = near[e[near] <= (1.0 - BALANCED_MARGIN) * tol + 1e-12]
+        if len(roomy):
+            return int(idx[roomy[np.lexsort((e[roomy], np.round(t[roomy], 1)))[0]]])
+        return int(idx[near[np.lexsort((t[near], np.round(e[near] * 1e6)))[0]]])
+    if priority == "accuracy" or priority == "balanced":
+        key = np.lexsort((t, np.round(e * 1e6)))  # best error to the micron, then fastest
+    elif priority == "tool_life":
+        key = np.lexsort((t, w / w.min() // 0.01 if w.min() > 0 else w))  # least wear to 1 %, then fastest
+    else:
+        key = np.lexsort((e, np.round(t, 1)))
+    return int(idx[key[0]])
+
+
+FIXED_AE = ("slot", "bore", "profile", "engrave", "vcarve", "chamfer")
+
+
+def pin_mask(f: Feature, g: dict) -> tuple[np.ndarray, str | None]:
+    """Rows matching the feature's pins (all rows when none), and a refusal when a pin cannot
+    apply to this kind at all."""
+    pin = f.pin or {}
+    n = len(g["ok"])
+    m = np.ones(n, bool)
+    if not pin:
+        return m, None
+    if "ae" in pin and f.kind in FIXED_AE and abs(pin["ae"] - 1.0) > 1e-9:
+        return np.zeros(n, bool), (f"pin ae {pin['ae']:g}: a {f.kind} cuts at full immersion (ae = 1.0), "
+                                   f"its width is set by the geometry")
+    if "tool" in pin:
+        m &= g["tool"] == pin["tool"]
+    if "dial" in pin:
+        m &= g["dial"] == pin["dial"]
+    if "ap" in pin:
+        m &= np.abs(g["ap"] - pin["ap"]) < 1e-9
+    if "ae" in pin and f.kind not in FIXED_AE:
+        m &= np.abs(g["x"] - pin["ae"]) < 1e-9
+    st = pin.get("strategy")
+    if st == "single":
+        m &= g["allow"] == 0
+    elif st == "rough+finish":
+        m &= g["allow"] > 0
+    elif st:
+        a = float(st.split()[1])
+        m &= np.abs(g["allow"] - a) < 1e-9
+    if not m.any():
+        return m, f"no candidate matches the pins {pin} (tool not usable for a {f.kind}, or dial unknown)"
+    return m, None
+
+
+def row(g: dict, i: int) -> dict:
+    out = {}
+    for k, v in g.items():
+        x = v[i]
+        out[k] = x.item() if hasattr(x, "item") else x
+    return out
+
+
+def best_test(spec: JobSpec, m: M.Machine, chosen: list[dict]) -> dict:
+    """Which one measurement would shrink the chosen plan's predicted-error uncertainty most."""
+    p = m.profile
+    terms: dict[str, float] = {}
+    mat = spec.material
+    for c in chosen:
+        if c is None:
+            continue
+        tool = TOOLS[c["tool"]]
+        d2 = (2 * c["delta"] * 1000.0) ** 2  # size drift, um^2
+        K = M.cut_k(m, mat, tool)
+        terms["cut_force_k_n_per_mm2"] = terms.get("cut_force_k_n_per_mm2", 0) + d2 * K.rel_sigma ** 2
+        for key in ("stiffness_x_n_per_mm", "stiffness_y_n_per_mm"):
+            terms[key] = terms.get(key, 0) + d2 * (p.rel_sigma(key) ** 2) * 0.5
+        terms["deflection_tool_mm_per_n"] = terms.get("deflection_tool_mm_per_n", 0) + d2 * (
+            p.rel_sigma("deflection_tool_mm_per_n", c["tool"]) * m.compliance(c["tool"], 0, 0)
+            / m.worst_compliance(c["tool"])) ** 2
+        terms["spindle_dial_rpm"] = terms.get("spindle_dial_rpm", 0) + d2 * p.rel_sigma(
+            "spindle_dial_rpm", str(int(c["dial"]))) ** 2
+        terms["lost_motion_x_um"] = terms.get("lost_motion_x_um", 0) + M.abs_sigma(p, "lost_motion_x_um") ** 2
+        _, oconf, _ = M.onset_table(m, mat, tool)
+        clipped = int(c["dial"]) in (p.value("mic_clipped_dials") or [])
+        if oconf != "measured" or clipped:  # unmeasured stability: weigh the chance of chatter as a size hit
+            terms["chatter_onset_ap_mm"] = terms.get("chatter_onset_ap_mm", 0) + (
+                c["risk"] * c.get("tol_um", 50.0)) ** 2
+    if not terms:
+        return {}
+    key = max(terms, key=terms.get)
+    tot = sum(terms.values())
+    tool = chosen[0]["tool"] if chosen and chosen[0] else None
+    sub = tool if key in ("chatter_onset_ap_mm", "deflection_tool_mm_per_n", "cut_force_k_n_per_mm2") else None
+    return {"param": key, "test": learn_test(key, sub), "confidence": p.confidence(key),
+            "share_of_variance": round(terms[key] / tot, 3),
+            "ranking": sorted(({"param": k, "variance_um2": round(v, 1)} for k, v in terms.items()),
+                              key=lambda r: -r["variance_um2"])}
+
+
+def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=None) -> dict:
+    """The Optimize workspace's report. Returns the per-feature frontier and choice, the
+    job-level choice (one tool when spec.single_tool), counts, wall time and the next test.
+    progress(done, total, stage) is called after each feature's grid (combinations done)."""
+    t0 = time.perf_counter()
+    m = M.Machine.of(profile)
+    grids, done = {}, 0
+    nf = len(spec.features)
+    for k, f in enumerate(spec.features):
+        grids[f.id] = _feature_grid(f, spec, m)
+        done += len(grids[f.id]["ok"])
+        if progress:
+            progress(k + 1, nf, f"sweep {k + 1}/{nf} features, {done:,} combinations")
+    tried = int(sum(len(g["ok"]) for g in grids.values()))
+    masks, refusals = {}, {}
+    for f in spec.features:
+        masks[f.id], refusals[f.id] = pin_mask(f, grids[f.id])
+    tools = list(spec.tools)
+    pick: dict[str, int | None] = {}
+    job_tool = None
+
+    def pick_one(f, extra=None):
+        mk = masks[f.id] & (extra if extra is not None else True)
+        return choose(grids[f.id], f.intent.priority, mk, f.intent.tolerance_mm)
+
+    if spec.single_tool:
+        best = None
+        for tk in tools:
+            sel = {f.id: pick_one(f, grids[f.id]["tool"] == tk) for f in spec.features}
+            if any(v is None for v in sel.values()):
+                continue
+            tot = sum(grids[fid]["time"][i] for fid, i in sel.items())
+            if best is None or tot < best[0]:
+                best = (tot, tk, sel)
+        if best is not None:
+            _, job_tool, pick = best
+    if not pick:
+        pick = {f.id: pick_one(f) for f in spec.features}
+    feats = {}
+    chosen_rows = []
+    for f in spec.features:
+        g = grids[f.id]
+        ok = np.flatnonzero(g["ok"])
+        obj = np.stack([g["time"][ok], g["err"][ok], g["wear"][ok]], 1) if len(ok) else np.zeros((0, 3))
+        front = ok[pareto(obj)] if len(ok) else np.array([], int)
+        front = front[np.argsort(g["time"][front])][:frontier_max]
+        i = pick.get(f.id)
+        ch = row(g, i) if i is not None else None
+        if ch is not None:
+            ch["tol_um"] = f.intent.tolerance_mm * 1000.0
+        chosen_rows.append(ch)
+        reasons = {}
+        for w in g["why"][~g["ok"]]:
+            reasons[w] = reasons.get(w, 0) + 1
+        fx = {"tried": int(len(g["ok"])), "feasible": int(g["ok"].sum()),
+              "frontier": [_public(row(g, j)) for j in front],
+              "chosen": _public(ch) if ch else None,
+              "chosen_on_frontier": bool(i is not None and i in set(front.tolist())),
+              "rejected": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
+              "priority": f.intent.priority, "tolerance_mm": f.intent.tolerance_mm}
+        if f.pin:
+            fx["pins"] = dict(f.pin)
+            fx["pin"] = _pin_report(f, g, masks[f.id], refusals[f.id], ch)
+        feats[f.id] = fx
+    rep = {"tried": tried, "wall_s": round(time.perf_counter() - t0, 3), "job_tool": job_tool,
+           "features": feats, "next_test": best_test(spec, m, chosen_rows),
+           "feasible": all(c is not None for c in chosen_rows),
+           "predicted_time_s": round(float(sum(c["time"] for c in chosen_rows if c)), 1)}
+    rep["_chosen"] = {f.id: c for f, c in zip(spec.features, chosen_rows)}
+    return rep
+
+
+def _pin_report(f: Feature, g: dict, mask: np.ndarray, refusal: str | None, ch: dict | None) -> dict:
+    """What the pins cost against the unpinned choice, or why they are refused."""
+    free_i = choose(g, f.intent.priority, None, f.intent.tolerance_mm)
+    free = _public(row(g, free_i)) if free_i is not None else None
+    out = {"pins": dict(f.pin), "unpinned": free, "honoured": ch is not None}
+    if ch is None:
+        if refusal:
+            out["refused"] = refusal
+        else:
+            reasons: dict = {}
+            for w in g["why"][mask & ~g["ok"]]:
+                reasons[w] = reasons.get(w, 0) + 1
+            top = sorted(reasons.items(), key=lambda kv: -kv[1])
+            out["refused"] = ("the pinned plan breaks " + "; ".join(f"{k} ({v} of {int(mask.sum())})" for k, v in top[:3])
+                              if top else "no feasible plan with these pins")
+        return out
+    if free is not None:
+        pc = _public(ch)
+        out["cost"] = {"time_s": round(pc["time_s"] - free["time_s"], 1),
+                       "pred_error_mm": round(pc["pred_error_mm"] - free["pred_error_mm"], 4),
+                       "tool_wear": float(f"{pc['tool_wear'] - free['tool_wear']:.3g}"),
+                       "text": (f"pinned: {pc['time_s']:.0f} s, +/-{pc['pred_error_mm']:.3f} mm; unpinned "
+                                f"{free['time_s']:.0f} s, +/-{free['pred_error_mm']:.3f} mm")}
+    return out
+
+
+def _public(r: dict | None) -> dict | None:
+    if r is None:
+        return None
+    out = {"tool": r["tool"], "dial": int(r["dial"]), "ap_mm": round(r["ap"], 3), "ae_frac": round(r["x"], 3),
+           "strategy": "single" if not r["allow"] else f"rough+finish {r['allow']:g} mm",
+           "allowance_mm": r["allow"], "feed_clear": round(r["f_clear"]), "feed_wall": round(r["f_wall"]),
+           "binding": r["bind"], "time_s": round(r["time"], 1), "pred_error_mm": round(r["err"], 4),
+           "wall_drift_mm": round(r["delta"], 4), "tool_wear": float(f"{r['wear']:.3g}"),
+           "chatter_risk": round(r["risk"], 3)}
+    if r["allow"]:
+        out["finish_ap_mm"] = round(r["ap_f"], 3)
+        out["finish_passes"] = int(r["n_f"])
+    # send these back as the feature's "pin" to make this point the feature's plan
+    out["pins"] = {"tool": out["tool"], "dial": out["dial"], "ap": float(r["ap"]), "ae": float(r["x"]),
+                   "strategy": "single" if not r["allow"] else f"rough+finish {r['allow']:g} mm"}
+    return out

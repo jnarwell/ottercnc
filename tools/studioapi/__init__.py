@@ -1,0 +1,429 @@
+"""Studio's own routes (the new flow: first run, machines, jobs, the assistant integration).
+Mounted by gserve.make_handler before agentapi's router: each GET/POST/PUT/DELETE is offered to
+gate() first (the AI assistant switch and pairing token for agent requests), then to get()/post().
+
+  GET  /api/studio/settings                    the user's settings (studioapi/settings.py)
+  POST /api/studio/settings {field: value}     validated patch
+  GET  /api/assistant                          switch, pairing token, connected assistants, how to connect
+  POST /api/assistant/token                    a new pairing token (the old one stops working)
+  GET  /api/discover                           serial controllers (read-only probe), this server's machine
+  POST /api/discover/bridge {host, port}       a LinuxCNC studio-bridge at that address?
+  GET  /api/studio/library                     community profiles + a template per kind
+  POST /api/studio/machines {from, ...}        add a machine (this-server | library | file | serial | bridge)
+  POST /api/studio/machines/<id>/remove        take it off the user's list (the profile stays)
+  GET  /api/studio/machines/<id>/page          capabilities, next tests for the user's goals, history
+  GET  /api/studio/machines/<id>/export        the profile file
+  POST /api/studio/machines/<id>/check {job, title, features[]}  measured vs predicted -> profile history
+  GET  /api/studio/machines/<id>/rules         its keep-out zones and home checklist (none / generic by default)
+  POST /api/studio/machines/<id>/keep-out {name, why?, x?, y?, z?}   add a zone, or replace the one of that name
+  POST /api/studio/machines/<id>/keep-out/<name>/remove
+  POST /api/studio/machines/<id>/home-checklist {items: [..]}   ([] = the generic list)
+  POST /api/studio/gcode/preview {name, text}  the transform (spindle/tool/inch/home lines rewritten), nothing written
+  POST /api/studio/gcode {name, text, approved_by?|reviewed_by?, source_sha256?}   a G-code file as a runnable job
+       (a file with changes needs a person's approved_by + the previewed source_sha256; that is its review)
+  GET  /api/studio/capabilities                optional features this server has (STEP import)
+  POST /api/studio/import/step {name, data_b64}       STEP -> 2.5D draft (needs build123d)
+  GET  /api/guide/<job>[?since=&wait=]         the job's guide entries
+  POST /api/guide/<job>/post {text, kind?, options?, answer_to?}
+  POST /api/jobs/<job>/draft {draft, base_rev?}       agent-drafted part into the job document
+"""
+from __future__ import annotations
+
+import secrets
+import time
+from http.cookies import CookieError, SimpleCookie
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from . import settings as S
+
+AGENT_HEADER = "X-Studio-Agent"
+SESSION_COOKIE = "studio_ui"
+UNIDENTIFIED = "unidentified local process"
+STEP_MISSING = ("STEP import is not included in this copy of Studio (the downloadable app includes it). "
+                "Export the part as DXF or SVG, or install Studio from the download page.")
+GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide")
+TOKEN_HEADER = "X-Studio-Token"
+
+
+def _agent(h) -> str | None:
+    v = (h.headers.get(AGENT_HEADER) or "").strip()
+    return v[:80] or None
+
+
+class Router:
+    def __init__(self, app) -> None:
+        self.app = app
+        from intent import camdocs
+        from .guide import Guide
+        self.guide = Guide(lambda: camdocs.root_for(app))
+        self.ui_session = secrets.token_urlsafe(24)  # per launch; the Studio/twin pages get it as a cookie
+
+    def session_cookie(self) -> str:
+        return f"{SESSION_COOKIE}={self.ui_session}; Path=/; HttpOnly; SameSite=Strict"
+
+    def _has_session(self, h) -> bool:
+        jar = SimpleCookie()
+        try:
+            jar.load(h.headers.get("Cookie") or "")
+        except CookieError:
+            return False
+        m = jar.get(SESSION_COOKIE)
+        return m is not None and secrets.compare_digest(m.value, self.ui_session)
+
+    def _unidentified(self, h, method: str, path: str) -> bool:
+        """No agent header and no page session, on a server that asks for one: a local process.
+        It is treated as an agent (the switch, the token, agent rules downstream), except for plain
+        reads of machine state, which recorders and sidecars use."""
+        if not getattr(self.app, "require_ui_session", False) or self._has_session(h):
+            return False
+        if method == "GET" and not path.startswith(GATED_READS):
+            return False
+        return True
+
+    # ------------------------------------------------------------ helpers
+    @property
+    def sim(self) -> bool:
+        from agentapi import simjobs
+        return simjobs.is_sim(self.app)
+
+    @property
+    def mroot(self) -> Path | None:
+        return getattr(self.app, "machines_root", None)
+
+    def gate(self, h, method: str, raw_path: str) -> bool:
+        """True (and answered) when an agent request must be refused: assistant off, or no token."""
+        agent = _agent(h)
+        path = raw_path.partition("?")[0]
+        if not agent and self._unidentified(h, method, path):
+            agent = UNIDENTIFIED
+            h.headers[AGENT_HEADER] = agent  # every router downstream applies the agent rules
+        if not agent:
+            return False
+        st = S.load(self.app)
+        a = st["assistant"]
+        if not a["enabled"]:
+            h._json(403, {"error": "the AI assistant is off in Studio (a person turns it on in Studio: "
+                                   "Help > AI assistant…)", "assistant": "off"})
+            return True
+        if a["require_token"] and (h.headers.get(TOKEN_HEADER) or "") != (a.get("token") or ""):
+            h._json(401, {"error": "Studio needs the pairing token: set STUDIO_TOKEN for the MCP server "
+                                   "(Studio: Help > AI assistant…)", "assistant": "token"})
+            return True
+        hint = None
+        for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
+            if path.startswith(pre):
+                hint = path[len(pre):].split("/")[0] or None
+        self.guide.record_action(agent, method, path, hint)
+        return False
+
+    def get(self, h, path: str, query: str) -> bool:
+        try:
+            return self._get(h, path, {k: v[0] for k, v in parse_qs(query).items()})
+        except (ValueError, KeyError, TypeError) as exc:
+            h._json(400, {"error": str(exc).strip("'\"")})
+            return True
+
+    def post(self, h, raw_path: str, body) -> bool:
+        path = raw_path.partition("?")[0]
+        try:
+            return self._post(h, path, body if isinstance(body, dict) else {})
+        except (ValueError, KeyError, TypeError) as exc:
+            h._json(400 if not isinstance(exc, FileExistsError) else 409, {"error": str(exc).strip("'\"")})
+            return True
+
+    # ------------------------------------------------------------ GET
+    def _get(self, h, path: str, q: dict) -> bool:
+        app = self.app
+        if path == "/api/studio/settings":
+            h._json(200, {**S.public(S.load(app)), "default_machine": S.default_machine(app)})
+        elif path == "/api/assistant":
+            h._json(200, self.assistant(h))
+        elif path == "/api/discover":
+            from .discover import discover
+            h._json(200, discover(app, self.sim))
+        elif path == "/api/studio/library":
+            from .profiles import library
+            h._json(200, {"profiles": library(self.mroot)})
+        elif path == "/api/studio/capabilities":
+            step = _has_build123d()
+            h._json(200, {"step_import": step, "sim": self.sim,
+                          "step_import_why": None if step else STEP_MISSING})
+        elif path.startswith("/api/studio/machines/") and path.endswith("/rules"):
+            import machine_rules as MR
+            mid = path[len("/api/studio/machines/"):-len("/rules")]
+            h._json(200, {"machine": mid, **MR.resolve(S.machine_entry_rules(app, mid)).public()})
+        elif path.startswith("/api/studio/machines/") and path.endswith(("/page", "/export")):
+            mid, _, what = path[len("/api/studio/machines/"):].rpartition("/")
+            from learn import profile as P
+            from . import profiles as PR
+            st = S.load(app)
+            try:
+                if what == "export":
+                    h._json(200, PR.export_file(mid, self.mroot, st["equipment"]))
+                else:
+                    goals = [g for g in (q.get("goals") or ",".join(st["goals"])).split(",") if g in S.GOALS]
+                    hist = P.read_history(mid, self.mroot)[-40:]
+                    h._json(200, {"capabilities": PR.capabilities(mid, self.mroot),
+                                  "next": PR.next_tests(mid, goals, self.mroot),
+                                  "history": list(reversed(hist))})
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
+        elif path.startswith("/api/guide/"):
+            job = path[len("/api/guide/"):].strip("/")
+            from .guide import GuideError
+            try:
+                h._json(200, self.guide.read(job, int(q.get("since", 0)), float(q.get("wait", 0)), _agent(h)))
+            except GuideError as exc:
+                h._json(400, {"error": str(exc)})
+        else:
+            return False
+        return True
+
+    # ------------------------------------------------------------ POST
+    def _post(self, h, path: str, b: dict) -> bool:
+        app, agent = self.app, _agent(h)
+        if path == "/api/studio/settings":
+            if agent:
+                return self._human(h, "settings belong to the person at this computer")
+            h._json(200, S.update(app, b))
+        elif path == "/api/assistant/token":
+            if agent:
+                return self._human(h, "only a person makes a new pairing token")
+            S.new_token(app)
+            h._json(200, self.assistant(h))
+        elif path == "/api/discover/bridge":
+            from .discover import probe_bridge
+            h._json(200, probe_bridge(str(b.get("host", "")), int(b.get("port", 0) or 0)))
+        elif path == "/api/studio/machines":
+            if agent:
+                return self._human(h, "a person adds machines")
+            h._json(200, self.add_machine(b))
+        elif path.startswith("/api/studio/machines/") and ("/keep-out" in path or path.endswith("/home-checklist")):
+            if agent:
+                return self._human(h, "keep-out zones and the home checklist belong to the person at the machine")
+            h._json(200, self.edit_rules(path[len("/api/studio/machines/"):], b))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/remove"):
+            if agent:
+                return self._human(h, "a person removes machines")
+            mid = path[len("/api/studio/machines/"):-len("/remove")]
+            st = S.load(app)
+            h._json(200, S.update(app, {"machines": [m for m in st["machines"] if m["id"] != mid]}))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/check"):
+            mid = path[len("/api/studio/machines/"):-len("/check")]
+            from .profiles import record_check
+            h._json(200, record_check(mid, b, self.mroot, agent or "studio"))
+        elif path == "/api/studio/gcode/preview":
+            from .gcode import ImportRefused, preview
+            try:
+                pv = preview(app, str(b.get("name") or "imported"), b.get("text"))
+                pv.pop("_text")
+                h._json(200, pv)
+            except ImportRefused as exc:
+                h._json(409, {"error": str(exc)})
+        elif path == "/api/studio/gcode":
+            from .gcode import ImportRefused, save
+            who = b.get("approved_by") or b.get("reviewed_by")
+            if agent and who:
+                return self._human(h, "only a person can approve or say they checked a G-code file")
+            try:
+                h._json(200, save(app, str(b.get("name") or "imported"), b.get("text"), who,
+                                  b.get("source_sha256")))
+            except ImportRefused as exc:
+                pv = {k: v for k, v in (exc.preview or {}).items() if k != "_text"}
+                h._json(409, {**pv, "error": str(exc)})
+        elif path == "/api/studio/import/step":
+            from .stepimport import StepError, step_to_draft
+            try:
+                h._json(200, step_to_draft(b.get("data_b64"), str(b.get("name") or "part.step")))
+            except StepError as exc:
+                h._json(409, {"error": str(exc)})
+        elif path.startswith("/api/guide/") and path.endswith("/post"):
+            from .guide import GuideError
+            job = path[len("/api/guide/"):-len("/post")]
+            try:
+                h._json(200, self.guide.post(job, b, agent))
+            except GuideError as exc:
+                h._json(400, {"error": str(exc)})
+        elif path.startswith("/api/jobs/") and path.endswith("/draft"):
+            h._json(*self.draft(path[len("/api/jobs/"):-len("/draft")], b, agent))
+        else:
+            return False
+        return True
+
+    @staticmethod
+    def _human(h, why: str) -> bool:
+        h._json(403, {"error": why, "human_only": True})
+        return True
+
+    # ------------------------------------------------------------ actions
+    def assistant(self, h) -> dict:
+        st = S.load(self.app)
+        a = st["assistant"]
+        port = h.server.server_address[1] if getattr(h, "server", None) else None
+        url = f"http://localhost:{port}" if port else None
+        return {"enabled": a["enabled"], "require_token": a["require_token"], "token": a.get("token"),
+                "agents": self.guide.connected(), "url": url,
+                "tools_dir": str(Path(__file__).resolve().parents[1]), "sim": self.sim,
+                "mcp_launch": mcp_launch(url, a.get("token") if a["require_token"] else None)}
+
+    def edit_rules(self, rest: str, b: dict) -> dict:
+        """rest: '<id>/keep-out', '<id>/keep-out/<name>/remove' or '<id>/home-checklist'."""
+        import machine_rules as MR
+        from urllib.parse import unquote
+        mid, _, what = rest.partition("/")
+        cur = S.machine_entry_rules(self.app, mid)
+        try:
+            if what == "keep-out":
+                nxt = MR.with_zone(cur, b)
+            elif what.startswith("keep-out/") and what.endswith("/remove"):
+                nxt = MR.without_zone(cur, unquote(what[len("keep-out/"):-len("/remove")]))
+            elif what == "home-checklist":
+                items = b.get("items")
+                nxt = {k: v for k, v in cur.items() if k != "home_checklist"}
+                if items:
+                    nxt = {**nxt, "home_checklist": items}
+            else:
+                raise ValueError(f"unknown rules route {what!r}")
+        except MR.RulesError as exc:
+            raise ValueError(str(exc)) from None
+        S.set_machine_rules(self.app, mid, nxt)
+        svc = getattr(self.app, "svc", None)
+        if svc is not None and hasattr(svc, "apply_rules"):
+            svc.apply_rules()
+        return {"machine": mid, **MR.resolve(S.machine_entry_rules(self.app, mid)).public()}
+
+    def add_machine(self, b: dict) -> dict:
+        from learn import profile as P
+        from . import profiles as PR
+        src = b.get("from")
+        root = self.mroot
+        st = S.load(self.app)
+        if src == "this-server":
+            from twin import handle_get
+            code, ms = handle_get(self.app.twin, "/api/machines", {})
+            own = ms[0] if code == 200 and ms else {"id": "machine", "name": "Machine", "kind": "router", "controller": ""}
+            known = {m["id"].replace("-", ""): m["id"] for m in P.list_machines(root)}
+            mid = known.get(own["id"].replace("-", ""))
+            if not mid:
+                mid = PR.create(P.check_id(own["id"].lower()), own["name"], own.get("kind") or "router",
+                                own.get("controller") or "", root)["id"]
+                self._seed_from_model(mid)
+            name = f"{own['name']} (simulator)" if self.sim else own["name"]
+            conn = {"kind": "this-server", "label": "simulator in this Studio" if self.sim else "this Studio's machine port"}
+        elif src in ("library", "file"):
+            if src == "library":
+                lib = {x["key"]: x for x in PR.library(root)}
+                if b.get("key") not in lib:
+                    raise ValueError(f"no library profile {b.get('key')!r}")
+                data = lib[b["key"]]["file"]
+            else:
+                data = b.get("file")
+            prof = PR.import_file(data, root)
+            mid, name = prof["id"], prof["name"]
+            conn = {"kind": "profile-only"}
+        elif src == "bridge":   # LinuxCNC: pair with studio-bridge (controllers.lcnc_api), then remember it here
+            from controllers import lcnc_api
+            host, port = str(b.get("host") or ""), int(b.get("port_number") or 0) or lcnc_api.D.DEFAULT_PORT
+            if not str(b.get("code") or "").strip():
+                raise ValueError("pairing code: studio-bridge prints a 6-digit code on the LinuxCNC computer "
+                                 "(`studio-bridge pair` makes a new one)")
+            try:
+                got = lcnc_api.pair(self.app, host, port, str(b["code"]), b.get("name"), b.get("kind"))
+            except (lcnc_api.D.PairError, lcnc_api.M.MachineError, lcnc_api.LinuxCNCError) as exc:
+                raise ValueError(str(exc)) from exc
+            mid, name = got["machine"], got["name"]
+            conn = {"kind": "linuxcnc", "host": host, "port_number": port}
+        elif src == "serial":
+            name = str(b.get("name") or ("LinuxCNC machine" if src == "bridge" else "Grbl machine"))[:80]
+            kind = b.get("kind") or ("mill" if src == "bridge" else "router")
+            base = "-".join(x for x in "".join(c if c.isalnum() else " " for c in name.lower()).split())[:50] or "machine"
+            fw = str(b.get("firmware") or ("linuxcnc" if src == "bridge" else ""))
+            mid = PR.create(base, name, kind, fw, root)["id"]
+            conn = ({"kind": "serial", "port": str(b.get("port") or ""), "firmware": fw} if src == "serial"
+                    else {"kind": "linuxcnc", "host": str(b.get("host") or ""), "port_number": int(b.get("port_number") or 0) or 7781})
+        else:
+            raise ValueError("from: this-server | library | file | serial | bridge")
+        ms = [m for m in st["machines"] if m["id"] != mid] + [{"id": mid, "name": name, "connection": conn}]
+        out = S.update(self.app, {"machines": ms})
+        if st["equipment"]:
+            try:
+                PR.ensure_equipment(mid, st["equipment"], root)
+            except Exception:  # noqa: BLE001 - equipment is a convenience; the machine is added
+                pass
+        return {**out, "added": mid}
+
+    # controller settings the server's machine model holds -> profile keys (audit 2 C14)
+    MODEL_KEYS = {"travel_mm": "travel_{a}_mm", "steps_per_mm": "steps_per_mm_{a}",
+                  "max_rate_mm_min": "max_rate_{a}_mm_min", "accel_mm_s2": "accel_{a}_mm_s2"}
+
+    def _seed_from_model(self, mid: str) -> None:
+        """A machine added from this server starts from the machine the server drives (its model
+        file: the controller's travel, steps, rates and accelerations), not the generic router
+        template. Confidence 'estimated': the settings are read, nothing about this machine's
+        stiffness or lost motion is claimed."""
+        from learn import profile as P
+        twin = getattr(self.app, "twin", None)
+        try:
+            model = twin.model()
+        except Exception:  # noqa: BLE001 - no model file: the template stands
+            return
+        name = Path(str(getattr(twin, "model_path", "model"))).name
+        src = f"machine model {name} (the controller settings this server drives)"
+        new = {}
+        for a, ax in (model.get("axes") or {}).items():
+            for mk, pk in self.MODEL_KEYS.items():
+                key = pk.format(a=a.lower())
+                v = ax.get(mk)
+                if key in P.KEYS and isinstance(v, (int, float)) and v > 0:
+                    new[key] = P.make_param(key, float(v), confidence="estimated", source=src)
+        if new:
+            P.apply_update(mid, new, {"event": "seeded from the server's machine model", "file": name},
+                           "studio", self.mroot)
+
+    def draft(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
+        from intent import camdocs
+        from .draft import DraftError, apply
+        root = camdocs.root_for(self.app)
+        try:
+            env = camdocs.get(root, job)
+        except (FileNotFoundError, camdocs.DocError) as exc:
+            return 404, {"error": f"no job document {job!r} ({exc})"}
+        base = b.get("base_rev", env["rev"])
+        try:
+            doc = apply(env["doc"], b.get("draft"))
+            r = camdocs.put(root, job, doc, base_rev=base, by=agent or "studio")
+        except camdocs.Conflict as exc:
+            return 409, {"error": str(exc)}
+        except (DraftError, camdocs.DocError) as exc:
+            return 400, {"error": str(exc)}
+        feats = doc["setups"][0]["features"]
+        if agent:
+            self.guide.post(job, {"text": f"Drafted the part: {', '.join(f['name'] for f in feats)[:600]}"}, agent)
+        return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats], "t": time.time()}
+
+
+def mcp_launch(url: str | None, token: str | None) -> dict:
+    """How an assistant starts Studio's MCP server (audit 2 C10). Packaged: the app itself with
+    --mcp, which finds the running Studio's port at each launch (no uv, no checkout, no stale
+    URL). From source: uv run in tools/, with this server's URL."""
+    import sys
+    env = {"STUDIO_TOKEN": token} if token else {}
+    if getattr(sys, "frozen", False):
+        return {"command": sys.executable, "args": ["--mcp"], "env": env}
+    tools = str(Path(__file__).resolve().parents[1])
+    return {"command": "uv", "args": ["run", "--directory", tools, "python", "-m", "agentapi.mcp_server"],
+            "env": {**({"STUDIO_URL": url} if url else {}), **env}}
+
+
+def _has_build123d() -> bool:
+    import importlib.util
+    return importlib.util.find_spec("build123d") is not None
+
+
+def mount(app) -> Router:
+    r = getattr(app, "studioapi", None)
+    if r is None:
+        r = Router(app)
+        app.studioapi = r
+    return r

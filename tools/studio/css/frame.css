@@ -1,0 +1,141 @@
+/* App frame (UX-SPEC §1.1): fixed desktop frame, min 1280×760; panels resize and collapse,
+   nothing reflows. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg-0); color: var(--text); font: var(--fs-body)/1.35 var(--font);
+  -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden; }
+body { min-width: 1280px; min-height: 760px; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-2); }
+.dim { color: var(--text-3); }
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--bg-3) transparent; }
+[hidden] { display: none !important; }
+
+#app {
+  height: 100vh; display: grid;
+  grid-template-rows: var(--title-h) var(--toolbar-h) 1fr 0 var(--dock-h) var(--status-h);
+}
+#app.dock-collapsed { --dock-h: var(--dock-strip-h); }
+#app.no-toolbar { --toolbar-h: 0px; }
+#app.no-dock { --dock-h: 0px; }
+#app.no-dock #dock, #app.no-dock [data-split="dock"] { visibility: hidden; overflow: hidden; border: 0; }
+
+/* ---------------------------------------------------------------- title bar */
+#titlebar { display: flex; align-items: center; justify-content: space-between; background: var(--bg-0);
+  border-bottom: 1px solid var(--line); padding: 0 6px; gap: 8px; position: relative; z-index: 30; }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.tb-right { gap: 8px; }
+.tb-sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+#docTabs { display: flex; height: 36px; align-items: flex-end; gap: 1px; margin-left: 4px; }
+.doctab { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--bg-1);
+  border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r) var(--r) 0 0; color: var(--text-2); cursor: default; max-width: 220px; }
+.doctab[aria-selected="true"] { color: var(--text); background: var(--bg-2); }
+.doctab .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.state-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 1px solid var(--line);
+  border-radius: var(--r); color: var(--text-2); font-size: var(--fs-label); white-space: nowrap; }
+.state-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.state-chip.ok i { background: var(--ok); } .state-chip.warn i { background: var(--warn); }
+.state-chip.run i { background: var(--info); box-shadow: 0 0 0 3px #0969da33; } .state-chip.bad i { background: var(--err); }
+.state-chip b { font-weight: 600; color: var(--text); }
+.stop { height: 28px; min-width: 88px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0;
+  border-radius: var(--r); background: var(--stop); color: #fff; font-weight: 700; letter-spacing: .06em; cursor: pointer;
+  position: relative; z-index: 1000; }
+.stop .sq { width: 10px; height: 10px; background: #fff; border-radius: 1px; }
+.stop:hover { background: #e83a3a; } .stop.pressed, .stop:active { background: #a81f1f; }
+
+/* ---------------------------------------------------------------- toolbar (Control only: one line, every button acts) */
+#toolbar { display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--bg-1); border-bottom: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none; position: relative; z-index: 20; }
+#app.no-toolbar #toolbar { visibility: hidden; overflow: hidden; border: 0; padding: 0; }
+.tgroup { display: flex; align-items: center; gap: 1px; padding: 0 6px 0 0; margin-right: 4px; border-right: 1px solid var(--line-2); }
+.tgroup:last-child { border-right: 0; }
+.tcmd { height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r);
+  background: none; color: var(--text); cursor: default; white-space: nowrap; font-size: var(--fs-label); }
+.tcmd:hover:not([aria-disabled="true"]) { background: var(--bg-2); border-color: var(--line); }
+.tcmd[aria-pressed="true"] { background: var(--accent-bg); border-color: #9cc2f0; }
+.tcmd[aria-disabled="true"] { opacity: .4; }
+.tcmd.danger svg { color: var(--err); }
+
+/* ---------------------------------------------------------------- tab row */
+#tabRow { display: flex; align-items: flex-end; height: var(--title-h); gap: 1px; min-width: 0; overflow: hidden; }
+.tab { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; background: var(--bg-1); border: 1px solid var(--line);
+  border-bottom: 0; border-radius: var(--r) var(--r) 0 0; color: var(--text-2); cursor: default; max-width: 220px; min-width: 0; flex: none; }
+.tab.pinned { padding: 0 9px; }
+.tab .tl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab[aria-selected="true"] { color: var(--text); background: var(--bg-0); box-shadow: inset 0 2px 0 var(--accent); }
+.tab .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--text-2); flex: none; }
+.tab .tx { width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); border-radius: 3px; padding: 0; }
+.tab .tx:hover { background: var(--bg-3); color: var(--text); }
+.tab.dragging { opacity: .5; }
+.tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.tabadd { height: 28px; width: 28px; align-self: flex-end; display: grid; place-items: center; border: 0; background: none; color: var(--text-2); border-radius: var(--r); }
+.tabadd:hover { background: var(--bg-2); color: var(--text); }
+
+/* ---------------------------------------------------------------- body columns */
+#body { display: grid; grid-template-columns: var(--browser-w) 0 1fr 0 var(--inspector-w); min-height: 0; }
+#body.no-browser { grid-template-columns: 0 0 1fr 0 var(--inspector-w); }
+#body.no-inspector { grid-template-columns: var(--browser-w) 0 1fr 0 0; }
+#body.no-browser.no-inspector { grid-template-columns: 0 0 1fr 0 0; }
+#browser, #inspector { background: var(--bg-1); min-width: 0; min-height: 0; overflow: hidden; }
+#browser { display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+#inspector { border-left: 1px solid var(--line); }
+#body.no-browser #browser, #body.no-inspector #inspector { visibility: hidden; }
+.panehead { height: 24px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 8px;
+  font-size: var(--fs-label); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line-2); }
+#browserBody { flex: 1; min-height: 0; }
+#browserLower { flex: 0 0 180px; border-top: 1px solid var(--line); }
+.vsplit, .hsplit { position: relative; z-index: 15; }
+.vsplit::before { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
+.hsplit::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; }
+.vsplit:hover::before, .vsplit.drag::before, .hsplit:hover::before, .hsplit.drag::before { background: #0b6bd855; }
+
+/* ---------------------------------------------------------------- dock */
+#dock { display: flex; flex-direction: column; background: var(--bg-1); border-top: 1px solid var(--line); min-height: 0; }
+#dockTabs { height: var(--dock-strip-h); flex: none; display: flex; align-items: stretch; gap: 1px; padding: 0 6px; border-bottom: 1px solid var(--line-2); }
+.dtab { border: 0; background: none; color: var(--text-2); padding: 0 12px; display: flex; align-items: center; gap: 6px; font-size: var(--fs-label);
+  position: relative; cursor: default; }
+.dtab:hover { color: var(--text); }
+.dtab[aria-selected="true"] { color: var(--text); }
+.dtab[aria-selected="true"]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--accent); }
+.dtab .badge { margin-left: 2px; }
+#dockTabs .spacer { flex: 1; }
+#dockBody { flex: 1; min-height: 0; position: relative; }
+#app.dock-collapsed #dockBody { display: none; }
+
+/* ---------------------------------------------------------------- status bar */
+#statusbar { display: flex; align-items: stretch; background: var(--bg-0); border-top: 1px solid var(--line); font-size: var(--fs-label);
+  color: var(--text-2); white-space: nowrap; overflow: hidden; }
+.sb { display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-right: 1px solid var(--line-2); background: none;
+  color: inherit; cursor: default; }
+button.sb:hover { background: var(--bg-2); color: var(--text); }
+.sb .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.sb .dot.ok { background: var(--ok); } .sb .dot.bad { background: var(--err); } .sb .dot.warn { background: var(--warn); } .sb .dot.run { background: var(--info); }
+.sb .ax { font-weight: 700; } .ax-x { color: var(--x); } .ax-y { color: var(--y); } .ax-z { color: var(--z); }
+.sb .v { font-family: var(--mono); color: var(--text); min-width: 58px; text-align: right; }
+.sb.rec .dot { background: var(--err); animation: pulse 1.6s infinite; }
+.sb.rec.off .dot { animation: none; background: var(--text-3); }
+.sb.hint { flex: 1; justify-content: flex-end; border-right: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.meter { width: 36px; height: 6px; background: var(--bg-3); border-radius: 1px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--ok); width: 0; }
+@keyframes pulse { 50% { opacity: .35; } }
+/* many tabs: job tabs shrink to a minimum, then the row scrolls; the right side (STOP) never moves */
+.tb-left { flex: 1 1 auto; }
+.tb-right { flex: none; }
+#tabRow { overflow: hidden; }
+#tabRow::-webkit-scrollbar { display: none; }
+.tab:not(.pinned) { flex: 0 1 180px; min-width: 120px; }
+.tab[hidden] { display: none; }
+.tabmore { height: 28px; width: 28px; align-self: flex-end; display: grid; place-items: center; border: 0; background: none; color: var(--text-2); border-radius: var(--r); flex: none; }
+.tabmore:hover { background: var(--bg-2); color: var(--text); }
+.tb-left { min-width: 0; overflow: hidden; }
+.tab.pinned, .tabadd { flex: none; }
+#app { grid-template-columns: minmax(0, 1fr); }
+#app > * { min-width: 0; }
+/* title bar: machine chip, state chip, STOP; the bell shows only when something is new */
+#bell:has(.dot[hidden]) { display: none; }
+#machineSwitch .picker { height: 26px; border-color: transparent; background: var(--bg-2); border-radius: 13px; padding: 0 10px; font-weight: 600; }
+#machineSwitch .picker:hover:not(:disabled) { border-color: var(--line); }
+.picker .caret { display: inline-flex; color: var(--text-2); }
+#statusbar { overflow: hidden; } .sb[hidden] { display: none; } .sb { white-space: nowrap; flex: none; }

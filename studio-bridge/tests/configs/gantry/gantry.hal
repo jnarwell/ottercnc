@@ -1,0 +1,6 @@
+# Studio test HAL: parport steppers, written for tests
+loadrt [KINS]KINEMATICS
+loadrt [EMCMOT]EMCMOT servo_period_nsec=[EMCMOT]SERVO_PERIOD num_joints=[KINS]JOINTS
+loadrt hal_parport cfg="0 out"
+loadrt stepgen step_type=0,0,0,0
+net probe-in parport.0.pin-15-in => motion.probe-input

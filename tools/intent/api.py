@@ -1,0 +1,259 @@
+"""Plain functions for the HTTP / MCP / CLI layers to mount. JSON in, JSON out. Errors raise
+ValueError subclasses (ProfileError, SpecError, EmitRefused) whose message is safe to show.
+
+    profile_get(machine_id)        -> profile dict
+    optimize(job_spec)             -> sweep report (frontier, chosen, tried, wall_s, next test)
+    solve(job_spec)                -> plan dict (choices, per-feature and per-segment explain,
+                                      "plan_id": the plan's fingerprint)
+    emit(plan, out_dir)            -> [job.json dicts + "dir"]: writes THE solved plan (held by
+                                      plan_id, never re-solved); refuses a plan whose content no
+                                      longer matches its plan_id, or whose profile moved
+
+Each takes progress(fraction, stage) for background tasks (see agentapi.tasks).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+from intent import emit as E, optimize as O, profile as P, solve as S, spec as SP
+
+PLAN_CACHE_MAX = 32
+_PLANS: "OrderedDict[str, S.Plan]" = OrderedDict()
+_PLANS_LOCK = threading.Lock()
+
+
+def profile_get(machine_id: str = "shapeoko-4xl", root: Path | None = None) -> dict:
+    return P.load(machine_id, root or P.MACHINES).to_dict()
+
+
+def _load(job_spec: dict, root: Path | None):
+    s = SP.from_dict(job_spec)
+    return s, P.load(s.machine, root or P.MACHINES)
+
+
+def _fingerprint(profile: P.Profile) -> str:
+    return hashlib.sha256(json.dumps(profile.to_dict(), sort_keys=True).encode()).hexdigest()[:16]
+
+
+def plan_fingerprint(plan: dict) -> str:
+    """Hash of everything a plan dict says except its own id (what emit verifies)."""
+    from agentapi.approvals import canonical  # integral floats -> int, 9 significant digits, sorted keys
+    body = {k: v for k, v in plan.items() if k != "plan_id"}
+    return hashlib.sha256(canonical(body).encode()).hexdigest()[:20]
+
+
+def optimize(job_spec: dict, root: Path | None = None, progress=None) -> dict:
+    s, prof = _load(job_spec, root)
+    rep = O.sweep(s, prof, progress=(lambda k, n, st: progress(k / max(n, 1), st)) if progress else None)
+    rep.pop("_chosen", None)
+    return rep
+
+
+def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
+    return {
+        "job_spec": SP.to_dict(plan.spec), "machine": plan.profile.id, "profile_fingerprint": _fingerprint(plan.profile),
+        "ok": plan.ok, "errors": plan.errors, "warnings": plan.warnings, "no_plan": plan.no_plan,
+        "choices": {fid: fx.get("chosen") for fid, fx in plan.features.items()},
+        "features": plan.features,
+        "next_test": plan.report.get("next_test"),
+        "optimize": {"tried": plan.report["tried"], "wall_s": plan.report["wall_s"]},
+        "predicted_time_s": plan.report.get("predicted_time_s"),
+        "jobs": [{"name": tj.name, "tool": tj.tool.key, "dials": tj.dials, "moves": len(tj.moves()),
+                  "segments": tj.segments,
+                  # tool-centre moves in work mm, aligned with segments (Studio draws and plays them)
+                  "path": [[round(m[0], 3), round(m[1], 3), round(m[2], 3), round(m[3] or 0)] for m in tj.moves()],
+                  "pauses": {str(k): v for k, v in tj.pauses.items()}} for tj in plan.jobs],
+    }
+
+
+def solve(job_spec: dict, root: Path | None = None, progress=None) -> dict:
+    s, prof = _load(job_spec, root)
+    plan = S.solve(s, prof, progress)
+    d = json.loads(json.dumps(_plan_dict(plan, job_spec), default=_plain))  # what the client will hold
+    d["plan_id"] = plan_fingerprint(d)
+    with _PLANS_LOCK:
+        _PLANS[d["plan_id"]] = plan
+        _PLANS.move_to_end(d["plan_id"])
+        while len(_PLANS) > PLAN_CACHE_MAX:
+            _PLANS.popitem(last=False)
+    return d
+
+
+def _stable(plan: dict) -> str:
+    """The plan's content without what changes between identical solves (the sweep's wall time)."""
+    from agentapi.approvals import canonical
+    body = {k: v for k, v in plan.items() if k not in ("plan_id", "optimize")}
+    body["tried"] = (plan.get("optimize") or {}).get("tried")
+    return hashlib.sha256(canonical(body).encode()).hexdigest()
+
+
+def _resolve_again(plan: dict, s, prof, progress=None) -> S.Plan:
+    """A plan this server no longer holds (Studio restarted, A10): solve its spec again against
+    the same profile and use it only if it is the same plan the person reviewed."""
+    again = S.solve(s, prof, progress)
+    d = json.loads(json.dumps(_plan_dict(again, plan["job_spec"]), default=_plain))
+    if _stable(d) != _stable(plan):
+        raise E.EmitRefused("this plan cannot be rebuilt exactly as it was reviewed (the planner changed): "
+                            "solve again")
+    return again
+
+
+# ---- plans kept on disk, so a reopened job shows its plan without solving (audit 2 A10)
+PLAN_ID = __import__("re").compile(r"^[0-9a-f]{20}$")
+
+
+def plans_dir(app) -> Path:
+    from intent import camdocs
+    return camdocs.root_for(app) / "plans"
+
+
+def keep_plan(app, plan: dict) -> None:
+    d = plans_dir(app)
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{plan['plan_id']}.json.tmp"
+    tmp.write_text(json.dumps(plan))
+    tmp.replace(d / f"{plan['plan_id']}.json")
+
+
+def kept_plan(app, plan_id: str) -> dict:
+    if not PLAN_ID.match(plan_id or ""):
+        raise KeyError("no plan with that id")
+    try:
+        return json.loads((plans_dir(app) / f"{plan_id}.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise KeyError("no plan with that id") from exc
+
+
+def _plain(o):
+    if hasattr(o, "item"):
+        return o.item()
+    return str(o)
+
+
+def emit(plan: dict, out_dir: str | Path, root: Path | None = None, progress=None) -> list[dict]:
+    """Write the plan solve() returned. Nothing is re-solved: the server holds the solved plan
+    under plan_id; the dict sent back must hash to that id (so what the user reviewed is what
+    is written) and the machine profile must be the one it was solved against."""
+    if not isinstance(plan, dict) or "job_spec" not in plan:
+        raise E.EmitRefused("plan must be the dict solve() returned")
+    s, prof = _load(plan["job_spec"], root)
+    if plan.get("profile_fingerprint") != _fingerprint(prof):
+        raise E.EmitRefused("the machine profile changed since this plan was solved: solve again")
+    pid = plan.get("plan_id")
+    if not pid:
+        raise E.EmitRefused("plan has no plan_id: send the plan exactly as solve returned it")
+    if plan_fingerprint(plan) != pid:
+        raise E.EmitRefused("the plan was changed after solving (its content no longer matches plan_id): solve again")
+    with _PLANS_LOCK:
+        held = _PLANS.get(pid)
+    if held is None:
+        held = _resolve_again(plan, s, prof, progress)
+    metas = E.emit(held, Path(out_dir), progress)
+    return [{k: v for k, v in m.items() if k != "intent"} for m in metas]
+
+
+# ---- HTTP hand-off (agentapi.routes delegates /api/intent/* here) ------------------------------
+from agentapi import simjobs as _simjobs  # noqa: E402
+from agentapi.tasks import SHARED as _SHARED  # noqa: E402
+
+TASKS = _SHARED
+
+
+def _machines_root(app) -> Path | None:
+    """--sim: the copy Learn writes (app.machines_root), so a sim Learn session moves the sim's CAM."""
+    return getattr(app, "machines_root", None)
+
+
+def _default_machine(app) -> str:
+    """The user's active machine when a request names none (audit 2 C13); the seed id only when
+    the user has none at all."""
+    from studioapi.settings import default_machine
+    return default_machine(app) or "shapeoko-4xl"
+
+
+def _post(app, b: dict, root: Path | None, progress=None) -> dict:
+    name = str(b.get("name", ""))
+    if app is None or getattr(app, "jobs", None) is None:
+        raise ValueError("posting needs the server's job runner")
+    if "plan" not in b:
+        raise KeyError("plan")
+    _simjobs.refresh(app)
+    out = _simjobs.post_dir(app, name, bool(b.get("overwrite")))
+    existed = out.exists()
+    try:
+        metas = emit(b["plan"], out, root, progress)
+    except Exception:
+        if not existed and out.exists():  # a refused or cancelled post leaves nothing behind
+            import shutil
+            shutil.rmtree(out, ignore_errors=True)
+        raise
+    return {"jobs": metas, "dir": str(out), "name": out.name, "renamed": out.name != name,
+            "job_ids": _simjobs.job_ids(app, out), "sim": _simjobs.is_sim(app)}
+
+
+def handle(app, method: str, path: str, query: dict, body, agent: str | None):
+    """GET  /api/intent/profile[?machine=id]
+       POST /api/intent/optimize {job_spec, async?}   /api/intent/solve {job_spec, async?}
+       POST /api/intent/emit {plan, name, overwrite?, async?} -> jobs/<today>/<name>/ (sim:
+            sim-runs/jobs/sim-<today>/<name>/); an existing <name> becomes <name>-2, -3 ...
+            unless overwrite is true
+       async: true -> 202 {"task": id}; GET /api/intent/tasks[/<id>]; POST /api/intent/tasks/<id>/cancel
+       GET  /api/intent/plans/<plan_id>: a solved plan, kept on disk (cam-docs/plans/), so a reopened
+            job shows its plan after a restart; emitting it re-solves and checks it is the same plan
+    None of these move the machine, so agents may call them; running the emitted job still
+    goes through the job runner's checks and, for agents, an approval."""
+    q = {k: (v[0] if isinstance(v, list) else v) for k, v in (query or {}).items()}
+    b = body if isinstance(body, dict) else {}
+    route = path[len("/api/intent"):].strip("/")
+    root = _machines_root(app)
+    try:
+        if method == "GET" and route == "profile":
+            return 200, profile_get(q.get("machine") or _default_machine(app), root)
+        if method == "GET" and route.startswith("plans/"):
+            try:
+                return 200, kept_plan(app, route[len("plans/"):])
+            except KeyError:
+                return 404, {"error": "no plan with that id on this server (solve the job again)"}
+        if method == "GET" and route == "tasks":
+            return 200, {"tasks": TASKS.list()}
+        if method == "GET" and route.startswith("tasks/"):
+            return 200, TASKS.get(route[len("tasks/"):]).to_dict()
+        if method != "POST":
+            return None
+        if route.startswith("tasks/") and route.endswith("/cancel"):
+            return 200, TASKS.cancel(route[len("tasks/"):-len("/cancel")]).to_dict()
+        if route in ("optimize", "solve"):
+            spec = b.get("job_spec", b)
+            if isinstance(spec, dict) and not spec.get("machine"):
+                spec = {**spec, "machine": _default_machine(app)}
+        if route == "optimize":
+            work = lambda rep: optimize(spec, root, rep)  # noqa: E731
+        elif route == "solve":
+            def work(rep, spec=spec):
+                d = solve(spec, root, rep)
+                try:
+                    keep_plan(app, d)
+                except OSError:  # a plan that cannot be kept is still a plan
+                    pass
+                return d
+        elif route == "emit":
+            if not _simjobs.NAME.match(str(b.get("name", ""))):
+                return 400, {"error": "name must be lowercase letters, digits and dashes"}
+            work = lambda rep: _post(app, b, root, rep)  # noqa: E731
+        else:
+            return None
+        if b.get("async") is True:
+            if route != "emit":
+                SP.from_dict(spec)  # a bad spec is a 400 now, not a failed task later
+            t = TASKS.start(route, work, {"by": agent} if agent else None)
+            return 202, {"task": t.id, "state": t.state}
+        return 200, work(None)
+    except KeyError as exc:
+        msg = str(exc).strip("'\"")
+        return (404, {"error": msg}) if msg.startswith("no task") else (400, {"error": f"missing field {exc}"})
+    except ValueError as exc:
+        return 400, {"error": str(exc)}

@@ -1,0 +1,42 @@
+// Text from the server or the browser shown to a person: no file paths, no Python exception
+// names, no errno, no internal ids (B3). The full text still goes to the Console.
+
+const KNOWN = [
+  // a missing lost-motion calibration: say what to do, not which file is missing
+  [/comp(ensation)?[^.]*(\.json)?[^.]*(No such file|not found|missing|unavailable)|No such file[^']*'[^']*comp\.json'|no compensation file/i,
+    'no lost-motion calibration yet: run the lost-motion test on Machines'],
+];
+
+/** a reason or error as a person reads it */
+export function plainError(text) {
+  if (text == null) return '';
+  let s = String(text);
+  for (const [re, say] of KNOWN) if (re.test(s)) return say;
+  s = s
+    .replace(/\[Errno \d+\]\s*/g, '')
+    .replace(/\b(TypeError|ValueError|KeyError|AttributeError|RuntimeError|IndexError|AssertionError|ZeroDivisionError|Exception)\b:?\s*/g, '')
+    .replace(/'?(\/(private|Users|home|tmp|var|opt|Volumes|Applications)[^\s'",)]*)'?/g, (_, p) => `"${p.split('/').filter(Boolean).pop()}"`)
+    .replace(/[A-Za-z]:\\[^\s'",)]+/g, p => `"${p.split('\\').pop()}"`)
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  // a bare interpreter message with no words a person can act on
+  if (/not supported between instances|object has no attribute|NoneType|unexpected keyword|Traceback/i.test(s))
+    return 'Studio hit an internal error and logged it.';
+  return s;
+}
+
+/** a snake_case key as words: "max_rate_x_mm_min" -> "max rate X (mm/min)" */
+export function keyWords(k) {
+  const units = { n_per_mm2: 'N/mm²', n_per_mm: 'N/mm', n_per_um: 'N/µm', um_per_n: 'µm/N', mm_min: 'mm/min', mm_s2: 'mm/s²', mm_s: 'mm/s', um: 'µm', mm: 'mm', n: 'N', w: 'W', rpm: 'rpm', s: 's', deg: '°', pct: '%', hz: 'Hz' };
+  let s = String(k);
+  let unit = '';
+  for (const [suf, u] of Object.entries(units)) { if (s.endsWith(`_${suf}`)) { unit = u; s = s.slice(0, -suf.length - 1); break; } }
+  const words = s.split('_').map(w => (/^[xyz]$/.test(w) ? w.toUpperCase() : w)).join(' ');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${unit ? ` (${unit})` : ''}`;
+}
+
+/** a description for people: drops bracketed lab notes that carry numbers or settings,
+ *  e.g. "(12-13: $131=850 on a 456 mm axis)", and keeps plain-word asides such as "(the cutting force)" */
+export function plainNote(text) {
+  return String(text == null ? '' : text).replace(/\s*\([^()]*(\d|\$)[^()]*\)/g, '').replace(/\s+([.,;:])/g, '$1').trim();
+}

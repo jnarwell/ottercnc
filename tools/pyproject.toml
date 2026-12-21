@@ -1,0 +1,20 @@
+[project]
+name = "tools"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fonttools>=4.69.1",
+    "mcp>=2.4.0",
+    "numpy>=2.5.5",
+    "opencv-python-headless>=5.1.0.95",
+    "pyserial>=3.5",
+    "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
+    "shapely>=2.2.0",
+    "sounddevice>=0.5.6",
+    "svgelements>=1.9.6",
+]
+
+[project.optional-dependencies]
+# STEP import in Studio (OpenCascade via build123d): uv sync --extra step
+step = ["build123d>=0.15"]

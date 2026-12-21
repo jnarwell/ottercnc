@@ -1,0 +1,424 @@
+"""What every shell shares: the server's life, first run, files opened from outside, page
+storage, recent files, the quit-mid-motion rule, machine switch, and the smoke test.
+
+A shell (shell_mac.py: PyObjC + WKWebView; shell_web.py: pywebview on Windows and Linux) owns
+the window, the menus and the dialogs, and implements the small Shell protocol below. The
+page side of every call is bridge.js; calls are JsCall(body, args) so each shell can run them
+its own way (WKWebView callAsyncJavaScript with arguments; pywebview evaluate_js of
+js_expr(call)).
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import NamedTuple, Protocol
+
+from . import about, fileopen, paths, server, update
+
+SEEDED_FLAG = "__studio_desktop_seeded"
+STORAGE_SAVE_S = 15.0
+MAX_RECENT = 10
+MACHINE_LABELS = {"simulator": "Simulator", "usb": "Shapeoko 4 XL (USB serial)"}
+OPEN_TYPES = ["svg", "dxf", "nc", "gcode", "ngc", "tap", "studio"]
+SMOKE_TIMEOUT_S = 90.0
+BRIDGE_JS = Path(__file__).with_name("bridge.js")
+WEBSITE = "https://ottercnc.org"
+CHIP_TRIES, CHIP_RETRY_S = 30, 2.0  # the update chip waits up to a minute for the page
+
+NAVY, CREAM = "#0A3042", "#FFF4E0"  # brand/BRAND.md
+LOADING_HTML = """<!DOCTYPE html><html><body style="margin:0;background:#0A3042;color:#FFF4E0;
+font:13px -apple-system,'Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh">
+<div style="text-align:center"><div style="font-size:17px;font-weight:600;letter-spacing:.02em">OtterCNC</div>
+<div style="margin-top:8px;opacity:.75">Starting the {machine}…</div></div></body></html>"""
+ERROR_HTML = """<!DOCTYPE html><html><body style="margin:0;background:#0A3042;color:#FFF4E0;
+font:13px -apple-system,'Segoe UI',system-ui,sans-serif;padding:40px"><h2 style="font-size:15px">OtterCNC could
+not start its server</h2><pre style="white-space:pre-wrap;color:#ffb4a8">{error}</pre>
+<p style="opacity:.75">Log: {log}. Machine &gt; Machine lets you pick another machine.</p></body></html>"""
+FIRST_RUN_TITLE = "Welcome to OtterCNC: which machine?"
+FIRST_RUN_TEXT = ("Start with the Simulator if you are new: it is a complete Shapeoko 4 XL in software, "
+                  "every workspace works and nothing physical moves. Choose the real machine when a "
+                  "Shapeoko is plugged in over USB; its port opens only when you press Connect. "
+                  "You can switch later in Machine > Machine.")
+QUIT_TITLE = "Quit and STOP the machine?"
+
+
+def quit_text(why: list[str]) -> str:
+    return (f"In progress: {'; '.join(why)}.\n\nQuitting stops the machine now (feed hold, then reset). "
+            "Homing is lost and the job does not resume by itself.")
+
+
+class JsCall(NamedTuple):
+    body: str  # an async function body; `await` allowed; names in args are in scope
+    args: dict
+
+
+def js_expr(call: JsCall) -> str:
+    """One expression running the call (for shells that can only evaluate a string)."""
+    names = ", ".join(call.args)
+    return f"(async ({{{names}}}) => {{ {call.body} }})({json.dumps(call.args)})"
+
+
+class Shell(Protocol):
+    def run_js(self, call: JsCall, done=None) -> None: ...  # done(result, error_text | None)
+    def on_ui(self, fn, *args) -> None: ...                 # run fn on the UI thread
+    def show_page(self, url: str) -> None: ...
+    def show_html(self, html: str) -> None: ...
+    def alert(self, title: str, text: str) -> None: ...
+    def request_quit(self) -> None: ...                     # the normal quit path (asks if busy)
+
+
+def _html(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# ------------------------------------------------------------------ files kept in the data root
+def load_storage(root: Path) -> dict:
+    try:
+        d = json.loads((root / "ui" / "localstorage.json").read_text())
+        return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def storage_seed_js(root: Path) -> str:
+    """Put the saved page storage back before the page's scripts run (once per web view)."""
+    snap = load_storage(root)
+    return ("(()=>{try{if(localStorage.getItem(%s))return;const s=%s;for(const k in s)"
+            "localStorage.setItem(k,s[k]);localStorage.setItem(%s,'1');}catch(e){}})();"
+            % (json.dumps(SEEDED_FLAG), json.dumps(snap), json.dumps(SEEDED_FLAG)))
+
+
+def save_storage(root: Path, text) -> bool:
+    if not text:
+        return False
+    try:
+        data = json.loads(str(text))
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    data.pop(SEEDED_FLAG, None)
+    paths.write_json_atomic(root / "ui" / "localstorage.json", data)
+    return True
+
+
+def load_recent(root: Path) -> list[str]:
+    try:
+        d = json.loads((root / "recent.json").read_text())
+        return [str(x) for x in d if isinstance(x, str)][:MAX_RECENT] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def add_recent(root: Path, path: Path) -> None:
+    p = str(Path(path).resolve())
+    rec = [p] + [x for x in load_recent(root) if x != p]
+    paths.write_json_atomic(root / "recent.json", rec[:MAX_RECENT])
+
+
+def clear_recent(root: Path) -> None:
+    paths.write_json_atomic(root / "recent.json", [])
+
+
+def relaunch_command(pid: int, frozen: bool, executable: str, argv: list[str],
+                     platform: str = sys.platform) -> list[str]:
+    """The command that starts a new copy once `pid` has exited (machine switch)."""
+    keep, skip = [], False
+    for a in argv:  # the machine comes from settings.json on the next start
+        if skip or a == "--machine":
+            skip = a == "--machine"
+            continue
+        keep.append(a)
+    if platform == "win32":
+        return ["powershell", "-NoProfile", "-Command",
+                f"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath "
+                f"{json.dumps(executable)}" + (f" -ArgumentList {json.dumps(subprocess.list2cmdline(keep))}"
+                                               if keep else "")]
+    if frozen and platform == "darwin":
+        bundle = Path(executable).resolve().parents[2]  # Studio.app/Contents/MacOS/Studio
+        tail = f'open -n "{bundle}"'
+    else:
+        target = os.environ.get("APPIMAGE") or executable  # an AppImage relaunches itself
+        tail = " ".join(f'"{a}"' for a in [target, *keep])
+    return ["/bin/sh", "-c", f"while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; {tail}"]
+
+
+def relaunch() -> None:
+    cmd = relaunch_command(os.getpid(), paths.frozen(), sys.executable,
+                           sys.argv[1:] if paths.frozen() else sys.argv)
+    flags = {"creationflags": 0x00000008} if sys.platform == "win32" else {"start_new_session": True}
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     close_fds=True, **flags)
+
+
+# ------------------------------------------------------------------ the controller
+@dataclass
+class Controller:
+    root: Path
+    settings: paths.Settings
+    opts: dict
+    shell: object = None
+    embedded: server.Embedded | None = None
+    pending: list = field(default_factory=list)
+    quitting: bool = False
+    relaunch_after_quit: bool = False
+    exit_code: int = 0
+    last_storage: str | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @property
+    def machine_label(self) -> str:
+        return MACHINE_LABELS[self.settings.machine]
+
+    # ---- first run and machine choice
+    def needs_first_run(self) -> bool:
+        return not self.settings.first_run_done and not self.opts.get("machine_given") \
+            and not self.opts.get("smoke")
+
+    def finish_first_run(self, machine: str | None) -> None:
+        if machine in paths.MACHINES:
+            self.settings = self.settings.with_(machine=machine)
+        self.settings = self.settings.with_(first_run_done=True)
+        self.settings.save(self.root)
+
+    def switch_machine(self, machine: str) -> bool:
+        """Save the choice and quit for a relaunch; False when nothing changes."""
+        if machine == self.settings.machine or machine not in paths.MACHINES:
+            return False
+        self.settings = self.settings.with_(machine=machine)
+        self.settings.save(self.root)
+        self.relaunch_after_quit = True
+        return True
+
+    def set_update_check(self, on: bool) -> None:
+        self.settings = self.settings.with_(update_check=bool(on))
+        self.settings.save(self.root)
+
+    # ---- server
+    def start_server(self) -> None:
+        """Blocking (call from a worker thread); tells the shell when the page can load."""
+        t0 = time.time()
+        try:
+            argv = paths.server_argv(self.settings, ideal=self.opts.get("ideal", False),
+                                     portd=self.opts.get("portd"))
+            emb = server.start(self.root, argv)
+        except BaseException as exc:  # SystemExit from gserve's argument checks too
+            err = "".join(traceback.format_exception_only(type(exc), exc)).strip()
+            print(f"desktop: server failed: {err}\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+            self.exit_code = 1
+            self.shell.on_ui(self.shell.show_html, ERROR_HTML.format(error=_html(err), log=_html(
+                str(self.root / "logs"))))
+            if self.opts.get("smoke"):
+                self.smoke_result(False, f"server failed: {err}")
+            return
+        print(f"desktop: server up in {time.time() - t0:.2f} s", flush=True)
+        self.embedded = emb
+        self.shell.on_ui(self.shell.show_page, emb.url)
+        if self.opts.get("smoke"):
+            threading.Thread(target=self.smoke, name="studio-smoke", daemon=True).start()
+        elif self.settings.update_check:
+            threading.Thread(target=self.check_for_update, name="update-check", daemon=True).start()
+
+    # ---- update check (settings.json "update_check", default on)
+    def check_for_update(self, url: str | None = None) -> update.Update | None:
+        """One GET of the release feed; a newer build puts one quiet chip in the page."""
+        found = update.check(about.version_info(), url)
+        if found is not None:
+            self.show_update_chip(found)
+        return found
+
+    def show_update_chip(self, found: update.Update, tries: int = CHIP_TRIES) -> None:
+        """The page may still be loading (or be the Starting page): try again until it takes."""
+        def done(result, err):
+            if (err is not None or not result) and tries > 1 and not self.quitting:
+                threading.Timer(CHIP_RETRY_S, self.show_update_chip, (found, tries - 1)).start()
+        self.shell.on_ui(self.shell.run_js, JsCall(
+            "return window.studioDesktop ? await window.studioDesktop.updateChip(v, page) : false;",
+            {"v": found.version, "page": found.page}), done)
+
+    def page_loaded(self) -> None:
+        """The Studio page (not the loading page) finished loading: hand it the queued files."""
+        with self._lock:
+            pending, self.pending = self.pending, []
+        for p in pending:
+            self.open_file(p)
+
+    # ---- files from outside
+    def open_file(self, path: Path) -> None:
+        if self.embedded is None:  # before the server is up: after the page loads
+            with self._lock:
+                self.pending.append(Path(path))
+            return
+        app = self.embedded.app
+        try:
+            o = fileopen.open_path(Path(path), Path(app.jobs.root), getattr(app, "jobs_post_prefix", ""))
+        except fileopen.OpenRefused as exc:
+            self.shell.on_ui(self.shell.alert, "OtterCNC can't open this file", str(exc))
+            return
+        add_recent(self.root, Path(path))
+        if o.kind == "design":
+            call = JsCall("return await window.studioDesktop.importDesign(n, t);", {"n": o.name, "t": o.text})
+        elif o.kind == "doc":
+            call = JsCall("return await window.studioDesktop.openDoc(t, n);", {"n": o.name, "t": o.text})
+        else:
+            call = JsCall("return await window.studioDesktop.loadJob(id, n);", {"id": o.job_id, "n": o.name})
+        self.shell.on_ui(self.shell.run_js, call)
+
+    # ---- quitting
+    def busy_reasons(self) -> list[str]:
+        return self.embedded.busy_reasons() if self.embedded is not None else []
+
+    def store_page_storage(self, text) -> None:
+        if text and text != self.last_storage and save_storage(self.root, text):
+            self.last_storage = str(text)
+
+    def shutdown(self) -> None:
+        """Stop the machine if anything is in progress, close the server; relaunch if asked.
+        Safe to call more than once."""
+        with self._lock:
+            emb, self.embedded = self.embedded, None
+        if emb is not None:
+            why = emb.shutdown("Studio quit")
+            if why:
+                print(f"desktop: quit mid-motion, machine stopped ({'; '.join(why)})", flush=True)
+        if self.relaunch_after_quit:
+            self.relaunch_after_quit = False
+            relaunch()
+
+    # ---- smoke test (CI: --smoke-test)
+    def smoke(self) -> None:
+        """Health and page checks on the running app, then the normal quit path."""
+        emb, t0 = self.embedded, time.time()
+        try:
+            base = f"http://127.0.0.1:{emb.port}"
+            h = json.loads(urllib.request.urlopen(base + "/api/health", timeout=10).read())
+            assert h.get("ok") is True, f"/api/health said {h}"
+            html = urllib.request.urlopen(emb.url, timeout=10).read()
+            assert b"<title>Studio</title>" in html, "/studio/ is not the Studio page"
+            ready = threading.Event()
+            state: dict = {}
+
+            def got(result, err):
+                if result:
+                    try:
+                        state.update(json.loads(str(result)))
+                    except ValueError:
+                        pass
+                if state.get("ready"):
+                    ready.set()
+            while not ready.is_set() and time.time() - t0 < SMOKE_TIMEOUT_S:
+                self.shell.on_ui(self.shell.run_js, JsCall(
+                    "return window.studioDesktop ? window.studioDesktop.state() : null;", {}), got)
+                ready.wait(1.0)
+            assert ready.is_set(), "the page never reported ready"
+            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}")
+        except Exception as exc:
+            self.smoke_result(False, repr(exc))
+        self.shell.on_ui(self.shell.request_quit)
+
+    def smoke_result(self, ok: bool, msg: str) -> None:
+        self.exit_code = 0 if ok else 1
+        out = {"ok": ok, "msg": msg, "platform": sys.platform, "shell": type(self.shell).__name__,
+               "t": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        paths.write_json_atomic(self.root / "logs" / "smoke.json", out)
+        print(f"desktop: smoke {'PASS' if ok else 'FAIL'}: {msg}", flush=True)
+        if not ok:
+            self.shell.on_ui(self.shell.request_quit)
+
+
+def smoke_watchdog(seconds: float) -> None:
+    """A smoke test that hangs must still end (CI): hard exit 2."""
+    def bite():
+        time.sleep(seconds)
+        print("desktop: smoke test timed out", flush=True)
+        os._exit(2)
+    threading.Thread(target=bite, name="smoke-watchdog", daemon=True).start()
+
+
+# ------------------------------------------------------------------ one instance (Windows, Linux)
+class InstanceGate:
+    """Windows and Linux start a new process for each double-clicked file. The first OtterCNC
+    listens on 127.0.0.1 (port and a random token in run/instance.json, owner-only); a later
+    one hands its files over and exits, so one server owns the machine. macOS needs none of
+    this: LaunchServices sends open events to the running app."""
+
+    def __init__(self, root: Path) -> None:
+        self.file = root / "run" / "instance.json"
+        self.sock = None
+        self.token = ""
+
+    def forward(self, files: list[Path]) -> bool:
+        import socket
+        try:
+            d = json.loads(self.file.read_text())
+            with socket.create_connection(("127.0.0.1", int(d["port"])), timeout=2) as s:
+                s.sendall((json.dumps({"token": d["token"], "open": [str(p) for p in files]}) + "\n").encode())
+                return s.makefile().readline().strip() == "ok"
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def listen(self, on_open) -> None:
+        import secrets
+        import socket
+        self.token = secrets.token_hex(16)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(4)
+        paths.write_json_atomic(self.file, {"port": self.sock.getsockname()[1], "token": self.token,
+                                            "pid": os.getpid()})
+        try:
+            os.chmod(self.file, 0o600)
+        except OSError:
+            pass
+        threading.Thread(target=self._serve, args=(on_open,), name="studio-instance", daemon=True).start()
+
+    def _serve(self, on_open) -> None:
+        while self.sock is not None:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    conn.settimeout(2)
+                    msg = json.loads(conn.makefile().readline())
+                    ok = isinstance(msg, dict) and msg.get("token") == self.token
+                    files = [Path(p) for p in msg.get("open", []) if isinstance(p, str)] if ok else []
+                    conn.sendall(b"ok\n" if ok else b"no\n")
+                except (OSError, ValueError):
+                    continue
+            if ok:
+                on_open(files)
+
+    def close(self) -> None:
+        s, self.sock = self.sock, None
+        if s is not None:
+            s.close()
+            try:
+                if json.loads(self.file.read_text()).get("token") == self.token:
+                    self.file.unlink()
+            except (OSError, ValueError):
+                pass
+
+
+def open_with_system(path: Path | str, platform: str = sys.platform) -> None:
+    """A document, folder or https URL in the system's own app (Explorer, the file manager, a
+    text viewer, the browser)."""
+    if platform == "win32":
+        os.startfile(str(path))  # noqa: S606 - a local path we chose
+    else:
+        subprocess.Popen(["open" if platform == "darwin" else "xdg-open", str(path)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def doc_path(rel: str) -> Path:
+    """A repo document: bundled flat in <bundle>/docs, or read from the repo from source."""
+    return paths.code_dir() / "docs" / Path(rel).name if paths.frozen() else paths.REPO / rel

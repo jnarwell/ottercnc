@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- File types OtterCNC opens. AppImageLauncher / appimaged register this with the desktop; by hand:
+     xdg-mime install --novendor ottercnc-mime.xml && update-mime-database ~/.local/share/mime -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ottercnc-document">
+    <comment>OtterCNC document</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.studio"/>
+  </mime-type>
+  <mime-type type="text/x-gcode">
+    <comment>G-code program</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.nc"/>
+    <glob pattern="*.gcode"/>
+    <glob pattern="*.ngc"/>
+    <glob pattern="*.tap"/>
+  </mime-type>
+  <mime-type type="image/vnd.dxf">
+    <comment>DXF drawing</comment>
+    <glob pattern="*.dxf"/>
+  </mime-type>
+</mime-info>

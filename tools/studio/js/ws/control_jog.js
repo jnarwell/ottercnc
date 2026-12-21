@@ -1,0 +1,241 @@
+// Jog (UX-SPEC §2.5 inspector 2): mode [Continuous | Step | Go to]; step chips; feed chips; XY
+// pad (3×3, centre = go to work XY 0) and a Z column (Z+, Z−, Z safe). Same server paths as the
+// twin:
+//   Continuous = POST /api/jog/hold {axis, dir, feed} now and every 100 ms while held,
+//                POST /api/jog/release on release, blur or hidden (the server stops by itself
+//                if the heartbeat stops, and ignores a second axis).
+//   Step       = POST /api/jog {axis, dist, feed} (the server caps the step and feed).
+// The chips come from the server's caps in force now (GET /api/twin/state limits: they change with
+// homing and the session speed limit), so nothing here offers a value the server would clamp or
+// refuse. Room to the limits (homed box, keep-out zones, excursion cap) is shown under the pad.
+//   Go to      = a server plan (/api/move/plan), previewed, then run by id.
+import { h, icon, fmt } from '../core/dom.js';
+import { segmented, chips, stepper, button } from '../ui/components.js';
+import { toast } from '../ui/overlay.js';
+
+const BEAT_MS = 100;
+const STEP_CHIPS = [0.01, 0.1, 1, 10];
+const HOLD_FEEDS = [100, 300, 1000, 2500];
+const STEP_FEEDS = [300, 1000, 2500, 5000, 10000];
+const AX = ['X', 'Y', 'Z'];
+const KEY_DIR = { ArrowRight: 'X+', ArrowLeft: 'X−', ArrowUp: 'Y+', ArrowDown: 'Y−', PageUp: 'Z+', PageDown: 'Z−' };
+const axisOf = d => d[0];
+const signOf = d => (d[1] === '+' ? 1 : -1);
+
+export function createJog(app, { onGoto }) {
+  const pref = (k, d) => { const v = Number(localStorage.getItem(`studio.jog.${k}`)); return Number.isFinite(v) && v > 0 ? v : d; };
+  let step = pref('step', 1), feedC = pref('feedC', 1000), feedS = pref('feedS', 1000);
+  const feedOf = () => (mode() === 'step' ? feedS : feedC);
+  let goto = { x: null, y: null, z: null, frame: 'work' };
+  let held = null; // {token, dir, msg, timer}
+  const FALLBACK = { jog_feed_xy: 1000, jog_feed_z: 300, step_cap_mm: { X: 10, Y: 10, Z: 5 }, step_feed_max: 1000, step_feed: { X: 1000, Y: 1000, Z: 1000 } };
+  const lim = () => { const l = (app.getState().twin || {}).limits || (app.getState().model && app.getState().model.limits) || {}; return { ...FALLBACK, ...Object.fromEntries(Object.entries(l).filter(([, v]) => v != null)) }; };
+  const stepFeedCap = a => (lim().step_feed && lim().step_feed[a]) || lim().step_feed_max;
+  /** why a jog can't run now ('' = it can); the server decides again */
+  function jogWhy() {
+    const s = app.getState(), t = s.twin || {};
+    if (s.link !== 'ok') return 'the server is not answering';
+    if (!t.connected) return 'not connected: Connect first (Machine section)';
+    if (t.tripped) return `stopped (${t.tripped}): Re-arm, then Home`;
+    if (t.state === 'Alarm') return 'alarm: Home, or Unlock to jog near here';
+    if ((s.jobStatus || {}).running || (t.motion && t.motion.kind !== 'jog')) return 'a job or move is running';
+    if (t.limits && t.limits.known === false) return `machine speed limits unknown: motion refused${t.limits.error ? ` (${t.limits.error})` : ''}`;
+    return '';
+  }
+  function refuse(what, why) { app.refuse(what, why); }
+  const mode = () => app.getState().jog;
+  const padButtons = [];
+
+  // ---------------------------------------------------------------- continuous
+  async function beat() {
+    if (!held) return;
+    const r = await app.post('/api/jog/hold', held.msg);
+    if (!r.ok && held) { stopHold('refused'); refuse(`jog ${held ? held.dir : ''}`.trim(), r.error); }
+  }
+  function startHold(token, dir) {
+    if (held) { if (held.dir !== dir) toast('One axis at a time: release the other first', 'info'); return; }
+    const why = jogWhy();
+    if (why) { refuse(`jog ${dir}`, why); return; }
+    const a = axisOf(dir);
+    const f = Math.min(feedC, a === 'Z' ? lim().jog_feed_z : lim().jog_feed_xy);
+    held = { token, dir, msg: { axis: a, dir: signOf(dir), feed: f }, timer: setInterval(beat, BEAT_MS) };
+    beat();
+    mark();
+  }
+  function stopHold(why = 'release') {
+    if (!held) return;
+    clearInterval(held.timer);
+    held = null;
+    app.post('/api/jog/release', { why });
+    mark();
+  }
+  function releaseToken(token) { if (held && held.token === token) stopHold(); }
+
+  // ---------------------------------------------------------------- step
+  async function doStep(dir) {
+    const why = jogWhy();
+    if (why) { refuse(`step ${dir}`, why); return; }
+    const a = axisOf(dir);
+    const cap = lim().step_cap_mm[a];
+    const dist = Math.min(step, cap);
+    const f = Math.min(feedS, stepFeedCap(a));
+    const room = roomFor(dir);
+    if (room != null && room < STEP_EPS) { refuse(`step ${dir}`, `${dir} is at its limit (${limitName(a)})`); return; }
+    flash(dir);
+    await app.act('/api/jog', { axis: a, dist: signOf(dir) * dist, feed: f }, { what: `step ${dir}` });
+  }
+  const STEP_EPS = 0.004;
+  function roomFor(dir) {
+    const r = (app.getState().twin || {}).jog_room;
+    const v = r && r[axisOf(dir).toLowerCase()];
+    return v ? v[signOf(dir) < 0 ? 0 : 1] : null;
+  }
+  const limitName = a => ((app.getState().twin || {}).homed ? 'homed box / keep-out zones' : '150 mm from where you connected');
+  function press(token, dir) { if (mode() === 'step') doStep(dir); else startHold(token, dir); }
+
+  function mark() { for (const b of padButtons) b.classList.toggle('held', !!held && b.dataset.jog === held.dir); }
+  function flash(dir) {
+    const b = padButtons.find(x => x.dataset.jog === dir);
+    if (!b) return;
+    b.classList.add('held');
+    setTimeout(() => b.classList.remove('held'), 160);
+  }
+
+  // ---------------------------------------------------------------- UI
+  function padButton(dir, ic, rot, col, row, keys) {
+    const b = h('button', { class: 'jogb', type: 'button', 'data-jog': dir, 'aria-label': dir, 'data-tip': `Jog ${dir}`, 'data-key': keys,
+      style: { gridColumn: col, gridRow: row } }, ic ? h('span', { class: 'arr', style: { transform: `rotate(${rot}deg)` } }, icon(ic, 16)) : null, h('span', { class: 'jl' }, dir));
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); b.focus({ preventScroll: true }); b.setPointerCapture(e.pointerId); press(`p${e.pointerId}`, dir); });
+    b.addEventListener('pointerup', e => releaseToken(`p${e.pointerId}`));
+    b.addEventListener('lostpointercapture', e => releaseToken(`p${e.pointerId}`));
+    b.addEventListener('pointercancel', () => stopHold());
+    b.addEventListener('keydown', e => { if ([' ', 'Enter'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) press('button', dir); } });
+    b.addEventListener('keyup', e => { if ([' ', 'Enter'].includes(e.key)) releaseToken('button'); });
+    b.addEventListener('blur', () => releaseToken('button'));
+    padButtons.push(b);
+    return b;
+  }
+
+  const roomRefs = {};
+  function render() {
+    padButtons.length = 0;
+    const l = lim();
+    const why = jogWhy();
+    const sw = segmented([{ value: 'continuous', label: 'Continuous', tip: 'Hold a button or arrow key to move; release to stop' }, { value: 'step', label: 'Step', tip: 'One step per press' }, { value: 'goto', label: 'Go to', tip: 'Plan a move to coordinates, preview it, then run' }],
+      mode(), v => { stopHold('mode'); app.set({ jog: v }); localStorage.setItem('studio.jog.mode', v); }, { full: true, label: 'Jog mode' });
+    if (mode() === 'goto') return h('div', { class: 'jog' }, sw, h('div', { class: 'gap8' }), gotoForm());
+    const cont = mode() !== 'step';
+    const xyCap = cont ? l.jog_feed_xy : Math.min(stepFeedCap('X'), stepFeedCap('Y'));
+    const zCap = cont ? l.jog_feed_z : stepFeedCap('Z');
+    const list = [...new Set([...(cont ? HOLD_FEEDS : STEP_FEEDS).filter(v => v < xyCap), xyCap])].filter(v => v > 0);
+    const cur = cont ? feedC : feedS;
+    const feedChips = chips(list.map(v => ({ value: v, label: String(v), tip: `${v} mm/min${v === xyCap ? ' (the most the server allows now)' : ''}; Z at most ${zCap}` })), list.includes(cur) ? cur : null,
+      v => { if (cont) { feedC = v; localStorage.setItem('studio.jog.feedC', String(v)); } else { feedS = v; localStorage.setItem('studio.jog.feedS', String(v)); } }, { label: 'Jog feed' });
+    const steps = STEP_CHIPS.filter(v => v <= Math.max(l.step_cap_mm.X, l.step_cap_mm.Y));
+    const stepChips = chips(steps.map((v, i) => ({ value: v, label: String(v), tip: `${v} mm (Alt+${i + 1})${v > l.step_cap_mm.Z ? `; Z steps at most ${l.step_cap_mm.Z} mm` : ''}` })), step,
+      v => { step = v; localStorage.setItem('studio.jog.step', String(v)); }, { label: 'Step distance' });
+    const pad = h('div', { class: 'jogpad', role: 'group', 'aria-label': 'Jog XY' },
+      padButton('Y+', 'goto', -90, 2, 1, '↑'), padButton('X−', 'goto', 180, 1, 2, '←'), padButton('X+', 'goto', 0, 3, 2, '→'), padButton('Y−', 'goto', 90, 2, 3, '↓'),
+      h('button', { class: 'jogb centre', type: 'button', style: { gridColumn: 2, gridRow: 2 }, 'aria-label': 'Go to work XY 0', 'data-tip': 'Go to work X0 Y0 at the current Z (preview first)', onclick: () => gotoWorkXY0() }, icon('zero', 16)));
+    const zcol = h('div', { class: 'jogz', role: 'group', 'aria-label': 'Jog Z' },
+      padButton('Z+', 'goto', -90, 1, 1, 'Shift+↑ / PgUp'), padButton('Z−', 'goto', 90, 1, 3, 'Shift+↓ / PgDn'),
+      h('button', { class: 'jogb', type: 'button', style: { gridColumn: 1, gridRow: 2 }, 'aria-label': 'Z safe', 'data-tip': 'Z to safe height: preview a move to the top of the homed box', onclick: () => zSafe() }, h('span', { class: 'jl' }, 'Z safe')));
+    // greyed with the reason, but still pressable: a press explains the refusal (C6)
+    for (const b of padButtons) { b.classList.toggle('off', !!why); b.dataset.tip = why ? `Jog ${b.dataset.jog}: ${why}` : `Jog ${b.dataset.jog}`; }
+    roomRefs.line = h('div', { class: 'jogroom mono', 'data-live': 'room', 'aria-live': 'polite' });
+    roomRefs.held = h('div', { class: 'note', 'data-live': 'held' });
+    const el = h('div', { class: 'jog' }, sw,
+      h('div', { class: 'pg jogpg' },
+        mode() === 'step' ? h('div', { class: 'l' }, 'Step (mm)') : null, mode() === 'step' ? h('div', { class: 'v' }, stepChips) : null,
+        h('div', { class: 'l' }, 'Feed (mm/min)'), h('div', { class: 'v' }, feedChips)),
+      h('div', { class: 'padrow', 'data-tip': mode() === 'step' ? `One step per press: at most ${l.step_cap_mm.X} mm XY, ${l.step_cap_mm.Z} mm Z` : `Hold to move, release to stop: up to ${xyCap} mm/min XY, ${zCap} Z` }, pad, zcol),
+      roomRefs.line, roomRefs.held,
+      );
+    patch();
+    return el;
+  }
+  /** the room line and the held-jog line, in place (no element replaced) */
+  function patch() {
+    if (!roomRefs.line || !roomRefs.line.isConnected) return;
+    const t = app.getState().twin || {};
+    const r = t.jog_room;
+    if (!r) { roomRefs.line.textContent = ''; roomRefs.held.textContent = ''; return; }
+    const hj = t.hold_jog;
+    const zone = hj ? hj.slow_zone_mm : null;
+    // only what matters: a direction with little room left (the full numbers are in the tooltip)
+    const NEAR_MM = 10;
+    const near = AX.flatMap(a => { const [m, p] = r[a.toLowerCase()]; return [[`${a}−`, m], [`${a}+`, p]]; }).filter(([, v]) => v < NEAR_MM);
+    roomRefs.line.title = AX.map(a => { const [m, p] = r[a.toLowerCase()]; return `${a} −${fmtRoom(m)} / +${fmtRoom(p)} mm`; }).join(' · ');
+    roomRefs.line.replaceChildren(...(near.length ? [h('span', { class: 'near' }, t.homed ? 'At limit: ' : 'At edge: '), near.map(([d]) => d).join(' ')] : []));
+    roomRefs.line.dataset.tip = near.map(([d, v]) => `${d} ${fmtRoom(v)} mm left`).join(', ');
+    if (hj) {
+      const dir = `${hj.axis}${hj.dir > 0 ? '+' : '−'}`;
+      const left = roomFor(dir);
+      roomRefs.held.className = `note ${hj.at_limit ? 'warn' : left != null && left < zone ? 'warn' : ''}`;
+      roomRefs.held.textContent = hj.at_limit ? `${dir}: at the limit (${limitName(hj.axis)}). Release, or jog the other way.`
+        : `${dir} at ${Math.round(hj.feed_now || hj.feed)} mm/min · ${left == null ? '?' : fmtRoom(left)} mm to the limit${left != null && left < zone + 0.01 ? ' · slowing' : ` · slows in the last ${zone} mm`}`;
+    } else roomRefs.held.textContent = '';
+  }
+  const fmtRoom = v => (v > 999 ? '∞' : v >= 100 ? v.toFixed(0) : v.toFixed(1));
+
+  function gotoForm() {
+    const tw = app.getState().twin || {};
+    const s = app.unitScale(), u = app.units();
+    const st = (k, i) => stepper({ value: goto[k], step: 1, unit: u, unitScale: s, digits: 3, label: `Go to ${k.toUpperCase()}`, allowEmpty: true, placeholder: 'keep', onChange: v => { goto = { ...goto, [k]: v }; } });
+    const fr = segmented([{ value: 'work', label: 'Work', disabled: tw.work_zero && tw.work_zero.every(v => v != null) ? '' : 'Set work zero first' }, { value: 'machine', label: 'Machine' }], goto.frame, v => { goto = { ...goto, frame: v }; }, { full: true, label: 'Coordinates' });
+    const fill = button('Here', { icon: 'pin', kind: 'ghost', tip: 'Fill with the current position', onClick: () => {
+      const p = goto.frame === 'work' ? tw.wpos : tw.mpos;
+      if (!p) return;
+      goto = { ...goto, x: p[0], y: p[1], z: p[2] };
+      app.workspace('control').refresh();
+    } });
+    return h('div', {},
+      h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Frame'), h('div', { class: 'v' }, fr),
+        ...['x', 'y', 'z'].flatMap((k, i) => [h('div', { class: 'l' }, h('b', { class: `ax-${k}` }, k.toUpperCase())), h('div', { class: 'v' }, st(k, i))])),
+      h('div', { class: 'row', style: { marginTop: '6px' } }, fill, h('span', { class: 'grow' }),
+        button('Preview', { icon: 'simulate', kind: 'primary', tip: 'Ask the server to plan the move; it plays in the twin; Run after watching it', onClick: () => previewGoto() })));
+  }
+
+  function previewGoto() {
+    const tw = app.getState().twin || {};
+    const base = goto.frame === 'work' ? tw.wpos : tw.mpos;
+    if (!base) { app.refuse('go to', 'not connected'); return; }
+    const t = ['x', 'y', 'z'].map((k, i) => (goto[k] == null ? base[i] : goto[k]));
+    onGoto({ target: { x: t[0], y: t[1], z: t[2] }, frame: goto.frame, title: `Go to ${goto.frame} ${t.map(v => fmt(v, 2)).join(' ')}` });
+  }
+  function gotoWorkXY0() {
+    const tw = app.getState().twin || {};
+    if (!(tw.work_zero && tw.work_zero[0] != null && tw.work_zero[1] != null)) { app.refuse('go to work XY 0', 'set work zero XY first'); return; }
+    onGoto({ target: { x: 0, y: 0, z: tw.wpos ? tw.wpos[2] : 0 }, frame: 'work', title: 'Go to work X0 Y0' });
+  }
+  function zSafe() {
+    const tw = app.getState().twin || {};
+    if (!tw.box || !tw.mpos) { app.refuse('Z safe', 'needs the machine homed'); return; }
+    onGoto({ target: { x: tw.mpos[0], y: tw.mpos[1], z: tw.box.hi[2] }, frame: 'machine', title: 'Z to safe height' });
+  }
+
+  // ---------------------------------------------------------------- keyboard (Control, nothing else focused)
+  function canKeyJog(e) {
+    const t = e.target;
+    if (app.getState().ws !== 'control' || mode() === 'goto') return false;
+    return t === document.body || !!(t.closest && t.closest('#viewport, [data-jog], .jogpad, .jogz'));
+  }
+  function key(e) {
+    if (e.altKey && /^Digit[1-4]$/.test(e.code)) { step = STEP_CHIPS[+e.code.slice(5) - 1]; localStorage.setItem('studio.jog.step', String(step)); app.workspace('control').refresh(); return true; }
+    if (!(e.key in KEY_DIR) || e.metaKey || e.ctrlKey || e.altKey || !canKeyJog(e)) return false;
+    const dir = e.shiftKey && e.key === 'ArrowUp' ? 'Z+' : e.shiftKey && e.key === 'ArrowDown' ? 'Z−' : KEY_DIR[e.key];
+    if (!e.repeat) press(e.key, dir);
+    return true;
+  }
+  // macOS: a key released while Cmd is down sends no keyup, and the page keeps beating, so a hold
+  // would run to the excursion cap (CNCjs #167, gSender #489/#423). Any modifier ends a hold,
+  // decided in the capture phase before anything else sees the key.
+  const modifierStop = e => { if (held && (e.key === 'Meta' || e.metaKey || e.ctrlKey || e.altKey)) stopHold('modifier'); };
+  document.addEventListener('keydown', modifierStop, true);
+  document.addEventListener('keyup', e => { if (e.key === 'Meta') stopHold('meta'); releaseToken(e.key); });
+  window.addEventListener('blur', () => stopHold('blur'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopHold('hidden'); });
+
+  return { render, key, patch, held: () => !!held, stop: () => stopHold('mode'), uiSig: () => [step, feedC, feedS, goto, jogWhy()],
+    step: dir => doStep(dir), stepSize: a => Math.min(step, lim().step_cap_mm[a]), why: () => jogWhy() };
+}

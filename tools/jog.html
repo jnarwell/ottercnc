@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shapeoko bench</title>
+<style>
+  :root { --bg:#14171a; --panel:#1d2125; --line:#2c3238; --ink:#e6e8ea; --dim:#8b949c;
+          --ok:#3fb27f; --warn:#e0a63a; --bad:#e5484d; --acc:#4c8dff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 8px 0 0; font-weight:600; }
+  .pill { padding:2px 10px; border-radius:99px; font-size:12px; font-weight:600; background:var(--line); white-space:nowrap; }
+  .ok { background:#16382a; color:var(--ok); } .warn { background:#3a2e14; color:var(--warn); } .bad { background:#3d1719; color:var(--bad); }
+  main { display:grid; grid-template-columns: 330px 1fr; gap:14px; padding:14px 16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:14px; }
+  h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 8px; }
+  .pos { display:grid; grid-template-columns: 24px 1fr; gap:2px 8px; font: 600 26px/1.15 ui-monospace, Menlo, monospace; }
+  .pos span:nth-child(odd) { color:var(--dim); font-size:16px; align-self:center; }
+  .meta { color:var(--dim); font-size:12px; margin-top:6px; }
+  .err { color:var(--bad); font-size:12px; margin-top:6px; min-height:16px; white-space:pre-wrap; }
+  button { background:#2a3036; color:var(--ink); border:1px solid #3a4148; border-radius:6px; padding:8px 10px; font:600 13px system-ui; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--acc); }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+  #stop { width:100%; background:var(--bad); border-color:var(--bad); color:#fff; font-size:20px; padding:16px; margin-top:10px; }
+  .pad { display:grid; grid-template-columns: repeat(3, 62px) 16px 62px; grid-template-rows: repeat(3, 48px); gap:6px; margin-top:10px; }
+  select, input[type=number] { background:#2a3036; color:var(--ink); border:1px solid #3a4148; border-radius:6px; padding:6px; font:13px system-ui; }
+  label { color:var(--dim); font-size:12px; }
+  .live { display:grid; grid-template-columns: 1fr 230px; gap:12px; align-items:start; }
+  #live { width:100%; border-radius:6px; background:#000; aspect-ratio:16/9; object-fit:contain; }
+  .big { font: 600 34px ui-monospace, Menlo, monospace; }
+  .tests { display:grid; gap:6px; margin-top:8px; }
+  .test { display:grid; grid-template-columns: 22px 1fr auto; gap:8px; padding:8px; border:1px solid var(--line); border-radius:6px; }
+  .test .t { font-weight:600; color:var(--ink); font-size:13px; } .test .p { color:var(--dim); font-size:12px; }
+  .tabs button.on { border-color:var(--acc); color:#fff; }
+  #prompt { border:2px solid var(--warn); background:#2a2412; display:none; }
+  #prompt .txt { font-size:16px; margin-bottom:8px; }
+  #hold { font: 700 28px system-ui; color:var(--warn); text-align:center; padding:10px; display:none; }
+  .res { border-top:1px solid var(--line); padding:10px 0; }
+  .res .h { font-weight:600; color:var(--ink); } .res .flag { color:var(--warn); font-size:12px; }
+  .res img { max-width:100%; border-radius:6px; margin-top:6px; background:#1d2125; }
+  progress { width:100%; height:8px; }
+  #jdfm { font: 12px ui-monospace, Menlo, monospace; color:var(--dim); white-space:pre-wrap; max-height:140px; overflow:auto; margin:6px 0; }
+  #jprev { max-width:100%; max-height:220px; object-fit:contain; border-radius:6px; background:#fff; margin-top:6px; display:block; }
+  #jprog { font: 600 14px ui-monospace, Menlo, monospace; margin-top:8px; white-space:pre-wrap; }
+  #jpause { border:2px solid var(--warn); background:#2a2412; padding:8px; border-radius:6px; margin-top:8px; display:none; }
+  #aud { display:grid; grid-template-columns: 1fr 320px; gap:12px; align-items:start; }
+  #spec { width:100%; height:96px; background:#000; border-radius:6px; display:block; image-rendering:pixelated; }
+  #alev { height:8px; background:#2a3036; border-radius:4px; overflow:hidden; margin:4px 0 6px; }
+  #alev div { height:100%; width:0; background:var(--ok); }
+  #afeat { font: 12px/1.45 ui-monospace, Menlo, monospace; color:var(--ink); white-space:pre-wrap; }
+  #log { font: 12px ui-monospace, Menlo, monospace; color:var(--dim); white-space:pre-wrap; max-height:150px; overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shapeoko 4 XL · bench</h1>
+  <span id="conn" class="pill">offline</span>
+  <span id="state" class="pill">—</span>
+  <span id="cam" class="pill">camera</span>
+  <span id="mic" class="pill" title="microphone">mic</span>
+  <span id="cal" class="pill" title="measurement calibration in use">cal</span>
+  <span id="trip" class="pill bad" hidden></span>
+  <span class="meta" id="busy"></span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Machine position (controller count, not a measurement)</h2>
+      <div class="pos"><span>X</span><span id="x">—</span><span>Y</span><span id="y">—</span><span>Z</span><span id="z">—</span></div>
+      <div class="meta" id="age"></div>
+      <div class="meta" id="homed">not homed: positions count from Connect, jog capped 150 mm</div>
+      <div class="row" title="Saves the current machine position (homed only). Go to it from the twin page (/twin/).">
+        <input id="posname" placeholder="name this position" style="flex:1;min-width:0">
+        <button id="possave">Save position</button>
+      </div>
+      <div class="meta" id="poslist"></div>
+      <div class="row">
+        <button id="connect" title="Opens the port. The board resets and may twitch: be at the power switch.">Connect</button>
+        <button id="disconnect">Disconnect</button>
+        <button id="unlock" title="$X - clears the boot alarm, no motion">Unlock</button>
+        <button id="home" title="$H as Carbide Motion Initialize: Z up first, then X/Y to the back-right corner. Clear the path; be at the power switch.">Home</button>
+        <button id="rearm" title="After STOP or a watchdog trip, once the machine is still">Re-arm</button>
+      </div>
+      <button id="stop" title="Stops motion and any running suite. Esc also stops.">STOP (Esc)</button>
+      <div class="err" id="err"></div>
+    </section>
+    <section>
+      <h2>Jog</h2>
+      <div class="row">
+        <label><input type="radio" name="jmode" value="step" checked> Step</label>
+        <label><input type="radio" name="jmode" value="hold"> Hold (moves while held)</label>
+        <label>Step <select id="step"></select> mm</label>
+        <label>Feed <select id="feed"><option>10</option><option>30</option><option selected>60</option><option>300</option><option>1000</option><option>3000</option><option>6000</option><option>10000</option></select></label>
+      </div>
+      <div class="pad">
+        <span></span><button data-j="Y+1">Y+ back</button><span></span><span></span><button data-j="Z+1">Z+</button>
+        <button data-j="X-1">X−</button><span></span><button data-j="X+1">X+</button><span></span><span></span>
+        <span></span><button data-j="Y-1">Y− front</button><span></span><span></span><button data-j="Z-1">Z−</button>
+      </div>
+      <div class="meta" id="jogcaps">Caps: 10 mm a move (Z 5); speed limits from the controller once connected.</div>
+      <div class="meta">Feed above an axis's cap is sent at the cap. Hold: moves at Feed while the button is held, stops on release or if this page goes quiet (&lt;0.6 s).</div>
+      <div class="row" style="margin-top:6px">
+        <label title="A lower limit for this session: jobs, jogs and planned moves. Never above the machine's own.">Session speed limit XY <input id="slxy" type="number" min="1" step="100" style="width:80px"></label>
+        <label>Z <input id="slz" type="number" min="1" step="50" style="width:70px"> mm/min</label>
+        <button id="slset">Set</button><button id="slclear" title="Back to the machine's own limits">Clear</button>
+      </div>
+      <div class="meta" id="speeds">speed limits: not connected</div>
+    </section>
+    <section>
+      <h2>Log</h2>
+      <div id="log"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Live dial</h2>
+      <div class="live">
+        <img id="live" alt="live camera">
+        <div>
+          <div class="big" id="div">—</div>
+          <div class="meta">divisions from view zero</div>
+          <div class="big" id="um" style="font-size:22px">—</div>
+          <div class="meta" id="dmeta"></div>
+          <div class="row"><button id="zero">Zero view</button><button id="recam" title="Reload the live picture">Reconnect camera</button><span class="meta">Click the dial in the picture to lock on it.</span></div>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>Sound (live spectrogram 50 Hz–20 kHz, log; newest at the right)</h2>
+      <div id="aud">
+        <canvas id="spec" width="600" height="128"></canvas>
+        <div>
+          <div id="alevt" class="meta">—</div><div id="alev"><div></div></div>
+          <div id="afeat">—</div>
+          <div class="row"><label>flutes <select id="aflutes"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+            <label>dial rpm <input type="number" id="arpm" placeholder="search" min="8000" max="35000" step="500" style="width:80px"></label></div>
+        </div>
+      </div>
+    </section>
+    <section id="prompt">
+      <h2>Waiting for you</h2>
+      <div class="txt" id="ptext"></div>
+      <div class="row"><input type="number" id="pval" step="any" style="width:120px"><span id="punit" class="meta"></span>
+        <button class="primary" id="pgo">Continue</button></div>
+    </section>
+    <div id="hold"></div>
+    <section>
+      <h2>Test suites</h2>
+      <div class="row tabs" id="setups" title="Where the indicator is: every test moves the pin into the tip along this axis"></div>
+      <div class="meta" id="setupnote"></div>
+      <div class="row"><span class="pill" id="gread" title="Force gauge, read from its display by the camera">gauge not locked</span></div>
+      <div class="row tabs" id="tabs"></div>
+      <div class="tests" id="tests"></div>
+      <div class="row">
+        <button class="primary" id="run">Run</button>
+        <span class="meta" id="est"></span>
+      </div>
+      <div class="meta" id="prog"></div>
+      <progress id="bar" value="0" max="1" hidden></progress>
+    </section>
+    <section id="job">
+      <h2>Job (cut a .nc from jobs/)</h2>
+      <div class="row"><select id="jsel" style="min-width:260px"><option value="">— choose a job —</option></select>
+        <button id="jrefresh">Refresh list</button></div>
+      <div id="jbody" style="display:none">
+        <img id="jprev" alt="job preview">
+        <div id="jdfm"></div>
+        <div class="meta" id="jzero"></div>
+        <div class="row">
+          <button id="jzxy" title="Work zero X and Y = where the machine is now (held by this app, not written to Grbl)">Set work zero XY here</button>
+          <button id="jzz" title="Work zero Z = where the tool is now (touch the plate top first)">Set work zero Z here</button>
+          <button id="jzr" title="Put back the last work zero set (after a STOP/Abort reset and a re-home). Z only holds if the same tool is still in.">Restore last zero</button>
+        </div>
+        <div class="meta" id="jcheck"></div>
+        <div class="row">
+          <label title="Sender-side lost-motion compensation (calibration/comp.json): a take-up move at each X/Y reversal. MPos then reads the motor, up to the lost motion away from the tool."><input type="checkbox" id="jcomp"> lost-motion compensation <span id="jcompv"></span></label>
+        </div>
+        <div class="row">
+          <label title="Opt-in, this run only. Lowers the feed override in 10% steps (never below 50%, never above your setting) while the chatter metric is over the threshold, and steps back toward your setting after 3 s of quiet. Never stops or moves the machine; no audio = it does nothing. Threshold blank = learned from this job's air cut run with the router ON."><input type="checkbox" id="jgov"> acoustic feed governor</label>
+          <label>threshold <input type="number" id="jgovdb" placeholder="from air cut" step="1" style="width:100px"> dB</label>
+          <span class="meta" id="jgovv"></span>
+        </div>
+        <div class="row">
+          <label>Air cut Z + <input type="number" id="jair" value="10" min="1" max="50" step="1" style="width:60px"> mm</label>
+          <button id="jaircut" title="Same path with every Z raised, spindle off: check the path in the air first">Air cut</button>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="jconfirm"> router is ON at speed and the plate is clamped</label>
+          <button class="primary" id="jrun" title="Real cut: needs homing, work zero, DFM OK and the box ticked">Run (real cut)</button>
+        </div>
+        <div class="row">
+          <button id="jhold">Hold</button><button id="jresume">Resume</button>
+          <button data-f="-10">Feed −10%</button><button data-f="100">Feed 100%</button><button data-f="+10" title="Up to Grbl's 200%, refused if any axis of this job would pass its speed limit">Feed +10%</button>
+          <button id="jabort" style="background:var(--bad);border-color:var(--bad);color:#fff" title="= STOP: feed hold + reset; home again before cutting">Abort</button>
+        </div>
+        <div id="jpause"><span id="jptext"></span> <button class="primary" id="jcont">Continue</button></div>
+        <div id="jprog"></div>
+      </div>
+    </section>
+    <section>
+      <h2>Results</h2>
+      <div id="results" class="meta">none yet</div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const post = async (path, body = {}) => {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: 'bad reply' }));
+  $('err').textContent = r.ok ? '' : (j.error || 'error');
+  return j;
+};
+let catalog = {}, tab = null, shownResults = '', setup = localStorage.getItem('setup') || 'Y-', setups = {};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function fmtS(s) { return s >= 90 ? (s / 60).toFixed(1) + ' min' : Math.round(s) + ' s'; }
+function renderTests() {
+  const ts = catalog[tab] || [];
+  const tot = ts.reduce((a, t) => a + t.est_s, 0);
+  $('tests').innerHTML = `<div class="test" style="grid-template-columns:1fr auto">
+    <div><div class="t">${esc(tab)} — ${ts.length} parts, about ${fmtS(tot)}</div>
+    ${ts.map(t => `<div class="p">• ${esc(t.title)} <span style="opacity:.7">(${fmtS(t.est_s)})</span></div>`).join('')}
+    <div class="p" style="margin-top:6px">${[...new Set(ts.map(t => t.setup))].map(x => esc(/^Needs:/.test(x) ? x : 'Needs: ' + x)).join('<br>')}</div></div>
+    <div class="p" style="text-align:right">in ≤ ${Math.max(...ts.map(t => t.max_depth_mm))} mm<br>out ≤ ${Math.max(...ts.map(t => t.max_away_mm))} mm<br>side ≤ ${Math.max(...ts.map(t => t.max_lateral_mm))} mm</div></div>`;
+  $('est').textContent = '';
+}
+async function loadSetups() {
+  setups = await (await fetch('/api/setups')).json();
+  if (!(setup in setups)) setup = Object.keys(setups)[0];
+  const row = $('setups'); row.innerHTML = '';
+  Object.keys(setups).forEach(k => {
+    const b = document.createElement('button'); b.textContent = 'setup ' + k; b.className = k === setup ? 'on' : '';
+    b.onclick = () => { setup = k; localStorage.setItem('setup', k); loadSetups(); loadCatalog(); };
+    row.appendChild(b);
+  });
+  $('setupnote').textContent = setups[setup];
+}
+async function loadCatalog() {
+  catalog = await (await fetch('/api/suites?setup=' + encodeURIComponent(setup))).json();
+  const tabs = $('tabs'); tabs.innerHTML = '';
+  Object.keys(catalog).forEach(n => {
+    const b = document.createElement('button'); b.textContent = n; b.className = n === tab ? 'on' : '';
+    b.onclick = () => { tab = n; [...tabs.children].forEach(c => c.className = c === b ? 'on' : ''); renderTests(); };
+    tabs.appendChild(b);
+  });
+  if (!tab) { tab = Object.keys(catalog)[0]; tabs.children[0].className = 'on'; }
+  renderTests();
+}
+function renderResults(rs) {
+  const key = JSON.stringify(rs); if (key === shownResults) return; shownResults = key;
+  if (!rs.length) { $('results').textContent = 'none yet'; return; }
+  $('results').innerHTML = rs.map(r => `<div class="res"><div class="h">${r.ok ? '✓' : '✗'} ${esc(r.key)} — ${esc(r.headline || r.error || '')}</div>
+    ${r.error ? `<div class="flag">${esc(r.error)}</div>` : ''}
+    ${(r.flags || []).map(f => `<div class="flag">⚑ ${esc(f)}</div>`).join('')}
+    ${(r.plots || []).map(p => `<img src="/api/file?p=${encodeURIComponent(r.dir + '/' + p)}">`).join('')}</div>`).join('');
+}
+let speeds = {};  // /api/status .speeds: the server's caps right now (homed vs not, session limit)
+const fmtAx = o => o ? `X ${o.X} / Y ${o.Y} / Z ${o.Z}` : '—';
+function renderSpeeds(sp, connected) {
+  speeds = sp;
+  $('speeds').textContent = !connected ? 'speed limits: not connected'
+    : !sp.known ? `speed limits UNKNOWN: ${sp.error || 'motion refused'}`
+    : `speed limits ${fmtAx(sp.effective)} mm/min · machine ${fmtAx(sp.machine)} (${sp.source})` +
+      (sp.session ? ` · session limit XY ${sp.session.xy} / Z ${sp.session.z}` : ' · no session limit');
+  $('jogcaps').textContent = sp.known
+    ? `Caps: 10 mm a move (Z 5), ${sp.homed ? 'homed box' : '150 mm from where you connected'}; step ${fmtAx(sp.step_feed)}, hold ${fmtAx(sp.hold_feed)} mm/min${sp.homed ? '' : ' (not homed: old caps)'}.`
+    : 'Caps: 10 mm a move (Z 5); no motion until the speed limits are known.';
+}
+// the server refuses a feed over an axis's cap; send at most the cap (kind: step_feed | hold_feed)
+const jogFeed = (axis, kind) => {
+  const f = parseFloat($('feed').value), cap = (speeds[kind] || {})[axis];
+  return cap ? Math.min(f, cap) : f;
+};
+function render(s) {
+  const c = s.connected, su = s.suite || {}, running = !!su.running;
+  $('conn').textContent = c ? 'connected' : 'offline'; $('conn').className = 'pill ' + (c ? 'ok' : '');
+  $('state').textContent = s.state || '—';
+  $('state').className = 'pill ' + ({ Idle: 'ok', Run: 'warn', Jog: 'warn', Alarm: 'bad', Hold: 'warn' }[s.state] || '');
+  const cam = s.camera || {};
+  $('cam').textContent = cam.running ? `camera ${cam.fps} fps${cam.recording ? ' · rec' : ''}` : (cam.error ? 'NO iPHONE CAMERA' : 'camera off');
+  $('cam').className = 'pill ' + (cam.running && cam.age_s < 1 ? 'ok' : 'bad');
+  $('cam').title = cam.error || '';
+  const cal = s.cal || {};
+  $('cal').textContent = `${cal.um_per_div} µm/div · settle ${cal.settle_s}s · ${cal.n_frames} frames`;
+  $('cal').className = 'pill ' + (String(cal.gain_source).includes('nominal') ? 'warn' : 'ok');
+  $('cal').title = cal.gain_source;
+  $('trip').hidden = !s.tripped; $('trip').textContent = s.tripped ? 'STOPPED: ' + s.tripped : '';
+  const m = s.mpos || [null, null, null];
+  ['x', 'y', 'z'].forEach((k, i) => $(k).textContent = m[i] == null ? '—' : m[i].toFixed(3));
+  $('homed').textContent = s.homed && s.box
+    ? `HOMED: machine coordinates · allowed X ${s.box.X[0].toFixed(0)}..${s.box.X[1].toFixed(0)}, Y ${s.box.Y[0].toFixed(0)}..${s.box.Y[1].toFixed(0)}, Z ${s.box.Z[0].toFixed(0)}..${s.box.Z[1].toFixed(0)} mm`
+    : 'not homed: positions count from Connect, jog capped 150 mm';
+  const gs = s.gauge || {};
+  $('gread').textContent = !gs.locked ? 'gauge not locked' : (gs.newton == null ? `gauge unreadable (${gs.text || '?'})` : `${gs.newton.toFixed(1)} N`);
+  $('gread').className = 'pill ' + (gs.locked && gs.newton != null ? 'ok' : 'warn');
+  $('age').textContent = s.status_age_s == null ? '' : `status ${s.status_age_s}s old` + (s.alarm ? ` · ${s.alarm}` : '');
+  $('busy').textContent = s.busy ? 'busy: ' + s.busy : '';
+  const free = c && !s.busy && !s.tripped;
+  $('connect').disabled = c || !!s.busy; $('disconnect').disabled = !c || !!s.busy;
+  $('unlock').disabled = !free; $('rearm').disabled = !c || !s.tripped || running;
+  document.querySelectorAll('[data-j]').forEach(b => b.disabled = !free || s.state === 'Alarm');
+  $('run').disabled = !free || running || s.state === 'Alarm' || (tab === 'gauge' ? !c : tab === 'sound' ? false : !(s.dial || {}).locked);
+  $('possave').disabled = !s.homed;
+  const d = s.dial || {};
+  $('div').textContent = d.div == null ? '—' : (d.div >= 0 ? '+' : '') + d.div.toFixed(2);
+  $('um').textContent = d.um == null ? (d.locked ? 'needle unreadable' : 'dial not found') : (d.um >= 0 ? '+' : '') + d.um.toFixed(1) + ' µm';
+  $('dmeta').textContent = d.locked ? `conf ${d.conf} · tilt ${d.tilt_ratio} · shift ${d.shift_px}px` : '';
+  $('prog').textContent = running ? `${su.test} · step ${su.step}/${su.steps} · ${su.msg}` : (su.msg || '');
+  $('bar').hidden = !running; if (running) $('bar').value = su.steps ? su.step / su.steps : 0;
+  const h = su.hold; $('hold').style.display = h ? 'block' : 'none';
+  if (h) $('hold').textContent = `${h.label} · ${h.left_s.toFixed(1)} s`;
+  const p = s.prompt; $('prompt').style.display = p ? 'block' : 'none';
+  if (p) { $('ptext').textContent = p.text; $('pval').style.display = p.field ? '' : 'none'; $('punit').textContent = p.field ? p.unit : ''; }
+  renderSpeeds(s.speeds || {}, s.connected);
+  renderResults(su.results || []);
+  renderJob(s);
+  renderAudio(s.audio || {}, (s.job || {}).governor);
+  $('log').textContent = (s.log || []).join('\n');
+  const sel = $('step');
+  if (!sel.options.length) (s.steps_mm || []).forEach(v => sel.add(new Option(v, v, v === 0.1, v === 0.1)));
+}
+const f3 = v => v == null ? '—' : v.toFixed(3);
+const box3 = (lo, hi) => ['X', 'Y', 'Z'].map((a, i) => `${a} ${lo[i].toFixed(1)}..${hi[i].toFixed(1)}`).join(', ');
+let jobShown = null;
+async function loadJobs() {
+  const list = await (await fetch('/api/jobs')).json();
+  const sel = $('jsel'), cur = sel.value;
+  sel.innerHTML = '<option value="">— choose a job —</option>' + list.map(j =>
+    `<option value="${esc(j.id)}">${esc(j.id)}${j.dfm_ok ? '' : '  (DFM NOT OK)'}</option>`).join('');
+  sel.value = jobShown || cur;
+}
+function renderJob(s) {
+  const j = s.job || {}, free = s.connected && !s.busy && !s.tripped;
+  $('jbody').style.display = j.loaded ? '' : 'none';
+  if (!j.loaded) { jobShown = null; return; }
+  if (jobShown !== j.id) { jobShown = j.id; $('jcomp').checked = !!(j.comp && j.comp.job_default); $('jsel').value = j.id; $('jprev').src = '/api/job/preview.png?id=' + encodeURIComponent(j.id); $('jdfm').textContent = j.dfm_text; }
+  const z = j.work_zero || {};
+  $('jzero').textContent = `work zero (machine coords): X ${f3(z.X)}  Y ${f3(z.Y)}  Z ${f3(z.Z)}` + (z.X == null || z.Z == null ? '  — set XY and Z here' : '');
+  const c = j.check, r = c && c.real, a = c && c.air, rc = c && c.real_comp, cp = j.comp || {};
+  $('jcomp').disabled = !cp.available || j.running;
+  if (!cp.available) $('jcomp').checked = false;
+  $('jcompv').textContent = cp.available ? `(X ${f3(cp.mm.X || 0)} · Y ${f3(cp.mm.Y || 0)} mm${cp.job_default ? '; this job is meant to run with it' : '; this job runs without it'})` : `(unavailable: ${cp.error || '?'})`;
+  $('jcheck').innerHTML = !c ? 'set work zero XY and Z to see the machine box' :
+    `${j.segments} segments${j.pauses ? `, ${j.pauses} M0/M1 pause(s)` : ''}` +
+    (r && r.lo ? `<br>real cut box: ${box3(r.lo, r.hi)} · ~${fmtS(r.est_s)} · ${r.lines} lines${r.clamped ? ` · ${r.clamped} feeds lowered to the cap` : ''}` : '') +
+    `<br>real: ${r && r.ok ? 'OK' : esc((r && r.error) || '?')}` + (cp.available ? ` · real + comp: ${rc && rc.ok ? 'OK' : esc((rc && rc.error) || '?')}` : '') + ` · air (lowest point ${j.air_mm} mm over the plate): ${a && a.ok ? 'OK' : esc((a && a.error) || '?')}` +
+    `<br>DFM ${j.dfm_ok ? 'OK' : 'NOT OK'} · air cut done for this zero: ${j.air_done ? 'yes' : 'no'}`;
+  const run = j.running, pr = j.progress;
+  jobRunning = !!run;
+  $('jzxy').disabled = $('jzz').disabled = !free || run;
+  $('jzr').disabled = !free || run || !s.homed;
+  $('jaircut').disabled = !free || run || !(a && a.ok);
+  $('jrun').disabled = !free || run || !s.homed || !j.dfm_ok || !(($('jcomp').checked ? rc : r) && ($('jcomp').checked ? rc : r).ok) || !$('jconfirm').checked;
+  $('jsel').disabled = run;
+  $('jhold').disabled = !run || j.held; $('jresume').disabled = !run || !j.held;
+  document.querySelectorAll('[data-f]').forEach(b => b.disabled = !run);
+  $('jabort').disabled = !run;
+  const paused = pr && pr.state === 'paused';
+  $('jpause').style.display = paused ? 'block' : 'none'; if (paused) $('jptext').textContent = pr.pause;
+  const m = j.mpos || [];
+  $('jprog').textContent = !pr ? '' :
+    `${pr.mode.toUpperCase()}${pr.comp && Object.keys(pr.comp).length ? ' +COMP' : ''} ${pr.state}${j.held ? ' (HELD)' : ''} · line ${pr.n} of ${pr.N} · ${fmtS(pr.elapsed_s)} elapsed · ETA ${fmtS(pr.eta_s)} · feed ${j.feed_ovr}%` + (j.feed_operator != null && j.feed_operator !== j.feed_ovr ? ` (yours ${j.feed_operator}%)` : '') + (pr.gov ? ' · GOVERNOR' : '') +
+    `\nMPos ${f3(m[0])} ${f3(m[1])} ${f3(m[2])}` + (pr.error ? `\nlast error: ${pr.error}` : '');
+}
+const r1 = v => v == null ? '—' : v.toFixed(1);
+let jobRunning = false;
+function renderAudio(a, gov) {
+  const live = a.running && a.age_s != null && a.age_s < 1;
+  $('mic').textContent = !a.available ? 'no mic' : (live ? `mic ${r1(a.level_db)} dB${a.recording ? ' · rec' : ''}` : 'MIC DOWN');
+  $('mic').className = 'pill ' + (!a.available ? '' : live ? (a.clipping ? 'warn' : 'ok') : 'bad');
+  $('mic').title = (a.device || '') + (a.error ? ' · ' + a.error : '');
+  $('alevt').textContent = a.available ? `${a.device || '?'} · level ${r1(a.level_db)} dBFS · peak ${a.peak == null ? '—' : a.peak.toFixed(2)}${a.clipping ? ' CLIPPING' : ''}` + (a.error ? ` · ${a.error}` : '') : 'no audio in this app';
+  $('alev').firstChild.style.width = a.level_db == null ? '0' : Math.max(0, Math.min(100, (a.level_db + 80) / 80 * 100)) + '%';
+  const f = a.features || {}, g = gov || {};
+  $('afeat').textContent = !a.available ? '' :
+    `spindle  ${f.rpm == null ? 'not heard' : Math.round(f.rpm) + ' rpm (' + r1(f.spindle_hz) + ' Hz)'}\n` +
+    `tooth    ${f.tooth_hz == null ? '—' : r1(f.tooth_hz) + ' Hz ' + r1(f.tooth_db) + ' dB'}\n` +
+    `engage   ${r1(f.broadband_db)} dB · flat ${f.flatness == null ? '—' : f.flatness.toFixed(2)}\n` +
+    `chatter  ${f.chatter_db == null ? '—' : r1(f.chatter_db) + ' dB' + (f.chatter_hz ? ' @ ' + Math.round(f.chatter_hz) + ' Hz' : '')}\n` +
+    `governor ${g.active ? 'ON' : 'off'}: ${g.why || '—'}`;
+  if (document.activeElement !== $('arpm') && document.activeElement !== $('aflutes')) {
+    if (a.flutes) $('aflutes').value = a.flutes;
+    $('arpm').value = a.rpm_hint == null ? '' : a.rpm_hint;
+  }
+  $('jgov').disabled = !a.available || jobRunning;
+  if (!a.available) $('jgov').checked = false;
+  const b = (g.baselines || {})[jobShown];
+  $('jgovv').textContent = !a.available ? '(no audio)' : (b ? `air-cut baseline: ${r1(b.threshold)} dB` : 'no air-cut baseline for this job yet');
+}
+$('aflutes').onchange = () => post('/api/audio/config', { flutes: parseInt($('aflutes').value) });
+$('arpm').onchange = () => post('/api/audio/config', { rpm: $('arpm').value === '' ? null : parseFloat($('arpm').value) });
+// live spectrogram: one 2-px column per new spectrum
+const spec = $('spec'), sctx = spec.getContext('2d');
+let lastSpecT = 0, specBusy = false;
+function heat(v) { v = Math.max(0, Math.min(1, v)); return `hsl(${Math.round(260 + 150 * v) % 360},${Math.round(60 + 40 * v)}%,${Math.round(3 + 62 * v * v)}%)`; }  // violet -> magenta -> orange
+async function specTick() {
+  if (specBusy) return; specBusy = true;
+  try {
+    const r = await fetch('/api/audio/spectrum', { cache: 'no-store' });
+    if (!r.ok) return;
+    const sp = await r.json();
+    if (sp.t === lastSpecT) return; lastSpecT = sp.t;
+    const W = spec.width, H = spec.height, n = sp.db.length, w = 2;
+    sctx.drawImage(spec, -w, 0);
+    for (let i = 0; i < n; i++) {
+      const y0 = Math.floor(H - (i + 1) * H / n), y1 = Math.floor(H - i * H / n);
+      sctx.fillStyle = heat((sp.db[i] + 110) / 90); sctx.fillRect(W - w, y0, w, Math.max(1, y1 - y0));
+    }
+  } catch (e) {} finally { specBusy = false; }
+}
+setInterval(specTick, 60);
+$('jrefresh').onclick = loadJobs;
+$('jsel').onchange = () => { if ($('jsel').value) post('/api/job/load', { id: $('jsel').value }); };
+$('jzxy').onclick = () => post('/api/job/zero', { axes: 'XY' });
+$('jzz').onclick = () => post('/api/job/zero', { axes: 'Z' });
+$('jzr').onclick = () => post('/api/workzero/restore', { axes: 'XYZ' });
+$('jair').onchange = () => post('/api/job/air', { mm: parseFloat($('jair').value) });
+$('jaircut').onclick = async () => {
+  await post('/api/job/air', { mm: parseFloat($('jair').value) });
+  if (confirm(`AIR CUT: the job with every Z raised ${$('jair').value} mm. Router OFF, or ON at the cut's dial to record the acoustic baseline for the governor. Hand at STOP?`)) post('/api/job/run', { mode: 'air', comp: $('jcomp').checked });
+};
+$('jrun').onclick = () => {
+  const cm = $('jcomp').checked ? 'WITH lost-motion compensation' : 'without compensation';
+  const gv = $('jgov').checked, gdb = $('jgovdb').value === '' ? null : parseFloat($('jgovdb').value);
+  const gm = gv ? `, acoustic governor ON (threshold ${gdb == null ? 'from the air cut' : gdb + ' dB'})` : '';
+  if (confirm(`REAL CUT, ${cm}${gm}. Router on at speed, plate clamped, glasses on, hand at STOP?`)) post('/api/job/run', { mode: 'real', confirm: $('jconfirm').checked, comp: $('jcomp').checked, gov: gv, gov_db: gdb });
+};
+$('jhold').onclick = () => post('/api/job/hold');
+$('jresume').onclick = () => post('/api/job/resume');
+$('jcont').onclick = () => post('/api/job/continue');
+$('jabort').onclick = () => post('/api/job/abort');
+document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => post('/api/job/feed', { op: b.dataset.f }));
+loadJobs();
+let wasDown = false;
+async function tick() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    if (wasDown) { wasDown = false; recam(); }
+    render(s);
+  }
+  catch { wasDown = true; $('conn').textContent = 'server down'; $('conn').className = 'pill bad'; }
+}
+setInterval(tick, 250); tick(); loadSetups().then(loadCatalog);
+$('connect').onclick = () => post('/api/connect');
+$('disconnect').onclick = () => post('/api/disconnect');
+$('home').onclick = () => {
+  if (confirm('HOME: Z goes up first, then X and Y run to the back-right corner.\nPath clear (pin, indicator, gauge)? You at the power switch?')) post('/api/home');
+};
+$('unlock').onclick = () => post('/api/unlock');
+$('rearm').onclick = () => post('/api/rearm');
+$('stop').onclick = () => post('/api/stop', {source: 'old page STOP button'});
+$('zero').onclick = () => post('/api/dial/zero');
+$('live').onclick = e => {
+  const im = $('live'), r = im.getBoundingClientRect();
+  const k = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight);   // object-fit: contain
+  const ox = (r.width - im.naturalWidth * k) / 2, oy = (r.height - im.naturalHeight * k) / 2;
+  const x = (e.clientX - r.left - ox) / k / 0.5, y = (e.clientY - r.top - oy) / k / 0.5;   // stream is half size
+  post('/api/dial/lock', { x, y });
+};
+$('live').style.cursor = 'crosshair';
+// live view: fetch a fresh still, show it, fetch the next (works in every browser)
+let liveBusy = false;
+async function nextFrame() {
+  if (liveBusy) return; liveBusy = true;
+  try {
+    const r = await fetch('/api/live.jpg?t=' + Date.now(), { cache: 'no-store' });
+    if (r.ok) { const u = URL.createObjectURL(await r.blob()); const old = $('live').src; $('live').src = u; if (old.startsWith('blob:')) URL.revokeObjectURL(old); }
+  } catch (e) {} finally { liveBusy = false; }
+}
+setInterval(nextFrame, 150);
+const recam = nextFrame;
+$('recam').onclick = async () => { await post('/api/camera/restart', {}); nextFrame(); };
+
+$('pgo').onclick = async () => { await post('/api/prompt', { value: $('pval').value }); $('pval').value = ''; };
+$('pval').onkeydown = e => { if (e.key === 'Enter') $('pgo').click(); };
+$('run').onclick = async () => {
+  shownResults = ''; await post('/api/suite/run', { suite: tab, setup });
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape') post('/api/stop', {source: 'old page Esc key'}); });
+const jmode = () => document.querySelector('input[name=jmode]:checked').value;
+let held = null;  // {axis, dir, feed, timer} while a hold-jog button is down
+function holdStop() {
+  if (!held) return;
+  clearInterval(held.timer); held = null;
+  post('/api/jog/release', {});
+}
+document.querySelectorAll('[data-j]').forEach(b => {
+  const axis = b.dataset.j[0], dir = b.dataset.j[1] === '+' ? 1 : -1;
+  b.onclick = () => {
+    if (jmode() !== 'step') return;
+    post('/api/jog', { axis, dist: dir * parseFloat($('step').value), feed: jogFeed(axis, 'step_feed') });
+  };
+  b.onpointerdown = e => {
+    if (jmode() !== 'hold') return;
+    e.preventDefault(); b.setPointerCapture(e.pointerId); holdStop();
+    const msg = { axis, dir, feed: jogFeed(axis, 'hold_feed') };
+    post('/api/jog/hold', msg);
+    held = { ...msg, timer: setInterval(() => post('/api/jog/hold', msg), 100) };
+  };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = holdStop;
+});
+window.addEventListener('blur', holdStop);
+document.addEventListener('visibilitychange', () => { if (document.hidden) holdStop(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') holdStop(); });
+$('slset').onclick = () => post('/api/speed/limit', {
+  xy: $('slxy').value === '' ? null : parseFloat($('slxy').value),
+  z: $('slz').value === '' ? null : parseFloat($('slz').value) });
+$('slclear').onclick = () => { $('slxy').value = ''; $('slz').value = ''; post('/api/speed/limit', { clear: true }); };
+async function loadPositions() {
+  const r = await fetch('/api/positions').then(r => r.json()).catch(() => []);
+  $('poslist').innerHTML = (Array.isArray(r) ? r : []).map(p =>
+    `<div>${esc(p.name)}: ${p.mpos.map(v => v.toFixed(3)).join(', ')}</div>`).join('');
+}
+$('possave').onclick = async () => {
+  const name = $('posname').value.trim() || ('position ' + new Date().toLocaleTimeString());
+  const j = await post('/api/positions/save', { name });
+  if (!j.error) { $('posname').value = ''; loadPositions(); }
+};
+loadPositions();
+</script>
+</body>
+</html>

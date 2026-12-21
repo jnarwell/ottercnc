@@ -1,0 +1,273 @@
+"""The fitted cutting model, vectorised (numpy arrays broadcast everywhere).
+
+Physics (EDGE.md, deflection_fit.py, the 2026-12-19 chatter map):
+
+- The carriage modes (~20 Hz) sit far below tooth pass, so the tool feels the MEAN force.
+  Side force F = K * ap * h_eff * E(x), with x = ae/D, h_eff = fz * g(x) the peak chip
+  (chip thinning g(x) = 2 sqrt(x(1-x)) below half immersion, else 1) and E(x) = x / g(x),
+  so F = K * ap * fz * x: proportional to removal per tooth. K (N/mm^2) is per
+  material|tool from the profile (deflection_fit.py fits it from the chatter-map wander).
+- Wall drift = F * (1/k_axis + tool compliance). At a fixed feed, a higher rpm thins the
+  chip (fz = feed / (rpm z)) and cuts F proportionally: the chatter-map lesson.
+- Chatter: the measured full-slot onset depth per dial (profile chatter_onset_ap_mm);
+  partial immersion raises it ~1/x (zero-order directional factor), capped at 10x.
+- Limits on feed: chip ceiling, deflection budget, machine/runner rate, spindle power, and
+  (for roughing before a finish pass) the finishing allowance. A floor: the minimum chip
+  (below it the edge rubs). Feasibility: chatter, surface-speed (heat), tool wear.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from intent.profile import Profile, learn_test
+from intent.spec import Material
+
+COMP_MAX_MM = 0.015          # largest deflection pre-offset: inside dfm's 0.02 mm gouge band (cam.ops.GOUGE_TOL)
+CHATTER_SF = 0.8             # use at most this share of the measured onset depth
+CHATTER_SF_FINE = 0.6        # ... for a "fine" finish
+X_FLOOR = 0.1                # immersion floor for the 1/x stability scaling
+FZ_MAX_PER_D = 0.013         # chip ceiling in 6061: 0.013 * D (1/8 in -> 0.041 mm, EDGE.md calls 0.055 aggressive)
+TAYLOR_N = 0.3               # tool-life exponent (carbide), default
+T_REF_MIN = 60.0             # tool life (min) at the material's vc ceiling, default
+REF_DIAL = "1"
+
+LIMITS = ("chip_max", "deflection", "machine_rate", "power", "allowance")  # feed ceilings
+GATES = ("chatter", "min_chip", "heat", "tool_wear", "tolerance")       # yes/no feasibility
+
+# which profile params each constraint rests on
+RESTS_ON = {
+    "chip_max": ["tool library (cam/tools.py)", "spindle_dial_rpm"],
+    "deflection": ["cut_force_k_n_per_mm2", "stiffness_x_n_per_mm", "stiffness_y_n_per_mm",
+                   "deflection_tool_mm_per_n", "spindle_dial_rpm"],
+    "machine_rate": ["max_rate_x_mm_min", "max_rate_y_mm_min", "runner_feed_cap_xy_mm_min"],
+    "power": ["spindle_power_w"],
+    "allowance": ["cut_force_k_n_per_mm2", "stiffness_x_n_per_mm"],
+    "chatter": ["chatter_onset_ap_mm", "spindle_dial_rpm"],
+    "min_chip": ["spindle_dial_rpm"],
+    "heat": ["spindle_dial_rpm"],
+    "ramp": ["runner_feed_cap_z_mm_min"],
+    "rapid": ["max_rate_x_mm_min", "runner_feed_cap_xy_mm_min"],
+    "link": ["tool library (cam/tools.py)"],
+    # V-bits: the chip per tooth of the tool library's chart feed (Carbide 3D's 6061 chart at
+    # dial 1), held as rpm changes; no measured force or chatter model for V-bits yet
+    "chip_chart": ["tool library (cam/tools.py)", "spindle_dial_rpm"],
+    "pin": ["the feature's pin (your choice)"],
+}
+
+
+@dataclass(frozen=True)
+class Machine:
+    """The profile numbers the model needs, resolved once (with their confidences)."""
+    profile: Profile
+    k_x: float
+    k_y: float
+    lm_x_um: float
+    lm_y_um: float
+    step_mm: float
+    feed_xy_max: float
+    feed_z_max: float
+    accel_xy: float
+    power_w: float
+    dial_rpm: dict
+
+    @staticmethod
+    def of(p: Profile) -> "Machine":
+        cap = p.value("runner_feed_cap_xy_mm_min", float("inf"))
+        capz = p.value("runner_feed_cap_z_mm_min", float("inf"))
+        return Machine(
+            p, float(p.value("stiffness_x_n_per_mm")), float(p.value("stiffness_y_n_per_mm")),
+            float(p.value("lost_motion_x_um")), float(p.value("lost_motion_y_um")),
+            max(1.0 / float(p.value("steps_per_mm_x")), 1.0 / float(p.value("steps_per_mm_y"))),
+            min(float(p.value("max_rate_x_mm_min")), float(p.value("max_rate_y_mm_min")), cap),
+            min(float(p.value("max_rate_z_mm_min")), capz),
+            min(float(p.value("accel_x_mm_s2")), float(p.value("accel_y_mm_s2"))),
+            float(p.value("spindle_power_w", float("inf"))),
+            {str(k): float(v) for k, v in p.value("spindle_dial_rpm").items()})
+
+    def rpm(self, dial) -> np.ndarray:
+        return np.vectorize(lambda d: self.dial_rpm[str(int(d))])(np.asarray(dial))
+
+    def compliance(self, tool_key: str, nx: float = 1.0, ny: float = 0.0) -> float:
+        """mm/N along the wall normal (nx, ny): machine axes projected + the tool's own bend."""
+        dt = self.profile.value("deflection_tool_mm_per_n") or {}
+        ct = dt.get(tool_key, dt.get("*", 0.0))
+        return nx * nx / self.k_x + ny * ny / self.k_y + ct
+
+    def worst_compliance(self, tool_key: str) -> float:
+        return max(self.compliance(tool_key, 1, 0), self.compliance(tool_key, 0, 1))
+
+    def lm_residual_um(self, comp: bool) -> float:
+        """Size error left by lost motion on the worse axis (comp rounds to whole steps)."""
+        out = 0.0
+        for lm, key in ((self.lm_x_um, "lost_motion_x_um"), (self.lm_y_um, "lost_motion_y_um")):
+            sig = abs_sigma(self.profile, key)
+            if comp:
+                q = self.step_mm * 1000
+                left = abs(lm - round(lm / q) * q)
+                out = max(out, math.hypot(left, sig))
+            else:
+                out = max(out, math.hypot(lm, sig))
+        return out
+
+    def grid_um(self) -> float:
+        return 500.0 * self.step_mm  # a wall lands within half a step
+
+
+def abs_sigma(p: Profile, key: str) -> float:
+    """A scalar param's sigma; when none was recorded (a template default), the value itself:
+    an unmeasured number is trusted to no better than 100 %, so the plan's margins widen."""
+    prm = p.param(key)
+    if prm["sigma"] is not None:
+        return float(prm["sigma"])
+    return abs(float(prm["value"] or 0.0)) if prm["confidence"] == "default" else 0.0
+
+
+@dataclass(frozen=True)
+class Coeff:
+    value: float
+    rel_sigma: float
+    confidence: str
+    source: str
+
+
+def cut_k(m: Machine, mat: Material, tool) -> Coeff:
+    """K for material|tool: the profile's, or scaled from 6061 by Kt, or 0.6 Kt z / pi."""
+    tab = m.profile.value("cut_force_k_n_per_mm2") or {}
+    conf = m.profile.confidence("cut_force_k_n_per_mm2")
+    key = f"{mat.key}|{tool.key}"
+    if key in tab:
+        return Coeff(float(tab[key]), m.profile.rel_sigma("cut_force_k_n_per_mm2", key), conf,
+                     f"cut_force_k_n_per_mm2[{key}]")
+    al = f"6061|{tool.key}"
+    if al in tab:
+        return Coeff(float(tab[al]) * mat.kt / 750.0, max(0.6, m.profile.rel_sigma("cut_force_k_n_per_mm2", al)),
+                     "estimated", f"cut_force_k_n_per_mm2[{al}] x Kt ratio")
+    return Coeff(0.6 * mat.kt * tool.flutes / math.pi, 0.7, "default", "0.6 Kt z / pi (edge_model)")
+
+
+def onset_table(m: Machine, mat: Material, tool) -> tuple[dict, str, str]:
+    """{dial: full-slot onset mm}, confidence, source."""
+    tab = m.profile.value("chatter_onset_ap_mm") or {}
+    key = f"{mat.key}|{tool.key}"
+    if key in tab:
+        return ({str(k): float(v) for k, v in tab[key].items()}, m.profile.confidence("chatter_onset_ap_mm"),
+                f"chatter_onset_ap_mm[{key}]")
+    for ref_key, ref in tab.items():  # scale another tool's map: fewer flutes, softer material -> deeper
+        rmat, rtool = ref_key.split("|")
+        from cam.tools import TOOLS
+        rt = TOOLS.get(rtool)
+        if rt is None:
+            continue
+        from intent.spec import MATERIALS
+        kt_ratio = MATERIALS[rmat].kt / mat.kt if rmat in MATERIALS else 1.0
+        s = rt.flutes / tool.flutes * kt_ratio
+        return ({str(k): float(v) * s for k, v in ref.items()}, "estimated",
+                f"chatter_onset_ap_mm[{ref_key}] x {s:.2f} (flutes, Kt)")
+    return ({d: 0.1 for d in m.dial_rpm}, "default", "no chatter map: 0.1 mm assumed")
+
+
+def a_lim(onset_mm, x) -> np.ndarray:
+    """Stable depth at immersion x from the full-slot onset."""
+    return np.asarray(onset_mm) / np.clip(np.asarray(x, float), X_FLOOR, 1.0)
+
+
+def chip_factor(x) -> np.ndarray:
+    x = np.clip(np.asarray(x, float), 1e-6, 1.0)
+    return np.where(x < 0.5, 2.0 * np.sqrt(x * (1.0 - x)), 1.0)
+
+
+def fz_max(tool, mat: Material) -> float:
+    return FZ_MAX_PER_D * tool.dia * mat.fz_scale
+
+
+def side_force(K, ap, fz, x) -> np.ndarray:
+    """N: K * ap * h_eff * E(x) = K * ap * fz * x."""
+    return np.asarray(K) * np.asarray(ap) * np.asarray(fz) * np.clip(np.asarray(x, float), 0.0, 1.0)
+
+
+def vc_m_min(tool, rpm) -> np.ndarray:
+    return math.pi * tool.dia * np.asarray(rpm) / 1000.0
+
+
+def feed_limits(m: Machine, mat: Material, tool, K: float, rpm, ap, x, defl_allow_mm=None,
+                allowance_mm=None, compliance: float | None = None) -> dict:
+    """Feed ceilings (mm/min) by constraint name, broadcast over rpm, ap, x.
+    defl_allow_mm: wall drift budget (None = not a wall pass). allowance_mm: roughing
+    before a finish pass may push off at most this much."""
+    rpm, ap, x = np.broadcast_arrays(np.asarray(rpm, float), np.asarray(ap, float), np.asarray(x, float))
+    z = tool.flutes
+    c = m.worst_compliance(tool.key) if compliance is None else compliance
+    per_fz = rpm * z  # feed per unit fz
+    xs = np.clip(x, 1e-6, 1.0)
+    lim = {
+        "chip_max": fz_max(tool, mat) / chip_factor(xs) * per_fz,
+        "machine_rate": np.full(rpm.shape, m.feed_xy_max),
+        "power": m.power_w * 1000.0 * 60.0 / (mat.kt * np.maximum(xs * tool.dia * ap, 1e-9)),
+    }
+    inf = np.full(rpm.shape, np.inf)
+    if defl_allow_mm is not None:
+        lim["deflection"] = np.asarray(defl_allow_mm) / (c * K * np.maximum(ap * xs, 1e-12)) * per_fz
+    else:
+        lim["deflection"] = inf
+    if allowance_mm is not None:
+        lim["allowance"] = np.asarray(allowance_mm) / (c * K * np.maximum(ap * xs, 1e-12)) * per_fz
+    else:
+        lim["allowance"] = inf
+    return lim
+
+
+def resolve(lim: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(feed, index of the binding constraint in LIMITS, headroom of the next one: f2/f - 1)."""
+    stack = np.stack([np.broadcast_to(lim[k], np.shape(lim["chip_max"])) for k in LIMITS])
+    order = np.sort(stack, axis=0)
+    f = order[0]
+    nxt = order[1] if len(order) > 1 else np.full(f.shape, np.inf)
+    return f, np.argmin(stack, axis=0), np.where(np.isfinite(nxt), nxt / np.maximum(f, 1e-9) - 1.0, np.inf)
+
+
+def min_chip_feed(mat: Material, tool, rpm, x) -> np.ndarray:
+    return mat.h_min / chip_factor(x) * np.asarray(rpm) * tool.flutes
+
+
+def deflection_mm(m: Machine, K: float, tool, rpm, ap, x, feed, compliance=None) -> np.ndarray:
+    c = m.worst_compliance(tool.key) if compliance is None else compliance
+    fz = np.asarray(feed) / (np.asarray(rpm) * tool.flutes)
+    return side_force(K, ap, fz, x) * c
+
+
+def residual_mm(delta, rel_unc: float, comp: bool) -> np.ndarray:
+    """What is left of a wall's predicted drift after the pre-offset (capped at COMP_MAX)."""
+    delta = np.asarray(delta, float)
+    if not comp:
+        return delta
+    return np.maximum(delta - np.minimum(delta, COMP_MAX_MM), delta * rel_unc)
+
+
+def size_error_mm(m: Machine, wall_residual, comp_lm: bool) -> np.ndarray:
+    """Predicted +/- error on a size: both walls' residual drift, RSS with the step grid and lost motion."""
+    base = math.hypot(m.grid_um(), m.lm_residual_um(comp_lm)) / 1000.0
+    return np.sqrt((2.0 * np.asarray(wall_residual)) ** 2 + base ** 2)
+
+
+def deflection_budget_mm(m: Machine, tol_mm: float, comp_lm: bool, rel_unc: float, comp: bool) -> float:
+    """Largest predicted wall drift (before pre-offset) that keeps the size within tolerance."""
+    base = math.hypot(m.grid_um(), m.lm_residual_um(comp_lm)) / 1000.0
+    if tol_mm <= base:
+        return 0.0
+    res = math.sqrt(tol_mm ** 2 - base ** 2) / 2.0
+    if not comp:
+        return res
+    # residual(d) = max(d - min(d, CMAX), d * u) <= res
+    return min(res / max(rel_unc, 1e-9), res + COMP_MAX_MM)
+
+
+def tool_life_min(tool, mat: Material, rpm) -> np.ndarray:
+    vc = vc_m_min(tool, rpm)
+    return T_REF_MIN * (mat.vc_max / np.maximum(vc, 1e-6)) ** (1.0 / TAYLOR_N)
+
+
+def suggest(key: str, conf: str, sub: str | None = None) -> str | None:
+    return None if conf == "measured" else f"{key} is {conf}: run {learn_test(key, sub)}"

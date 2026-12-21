@@ -1,0 +1,584 @@
+"""Outcome spec -> what the machine does, per segment, with the reason for each number.
+
+1. optimize.sweep picks, per feature, tool / dial / step-down / engagement / strategy.
+2. cam.ops builds the toolpaths (pocket, bore, slot; plus a finish ring for rough+finish).
+3. Exits: no vertical lift from the bottom of a cut; the tool backs along the path it just
+   cut while rising (it never stops at full depth).
+4. Per segment, on a heightmap of the stock in program order: the real radial and axial
+   engagement, whether the move forms a final wall (and its normal), then the feed from the
+   same model as the sweep. Wall moves carry the deflection budget and get the pre-offset.
+5. explain: per segment and per feature, the binding constraint, the headroom to the next
+   one, predicted drift/error, confidence, the params it rests on and the Learn test that
+   would measure the weakest one.
+
+Decision rule, plainly: take the deepest step-down the measured chatter map allows (with a
+safety factor) at the fastest-cutting dial; at that dial the feed is the lowest of the
+ceilings (chip, deflection budget, machine/runner rate, power, allowance). Because the
+deflection ceiling is a chip-thickness ceiling, a higher rpm at the same feed thins the chip
+and raises it: the sweep prefers the higher stable dial whenever it does not rub (minimum
+chip) or overheat (surface speed). If a wall's predicted drift exceeds what the tolerance
+leaves after the step grid and lost motion, rough with an allowance and finish light.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point, box
+
+from cam import ops as camops
+from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, TOOLS, Tool
+from intent import compensate, model as M, optimize
+from intent.engage import Heightmap
+from intent.profile import Profile, learn_test
+from intent.spec import Feature, JobSpec
+
+LIFT_BACK_MM = 1.0       # length of path retraced while lifting out of a cut
+FEED_QUANT = 10.0        # mm/min
+WALL_PROBE = 0.05        # mm beyond the tool radius to look for material
+CHORD_ROOM = 0.01        # mm kept free inside the gouge band for chord sag
+AE_MIN = 0.01            # below this the move is a link over cleared floor
+CONF_ORDER = {"measured": 0, "estimated": 1, "default": 2}
+
+
+@dataclass
+class OpPlan:
+    op: camops.Op
+    feature: Feature
+    role: str              # clear | finish | slot
+    dial: int
+    rpm: float
+    cand: dict             # the sweep's chosen row
+    wall_area: object      # the feature's final region (wall test)
+    allowance: float
+
+
+@dataclass
+class ToolJob:
+    name: str
+    tool: Tool
+    ops: list
+    segments: list = field(default_factory=list)   # explain per move (aligned with moves())
+    pauses: dict = field(default_factory=dict)       # move index -> operator note (dial change)
+    dials: list = field(default_factory=list)
+
+    def moves(self) -> list:
+        return [m for p in self.ops for m in p.op.moves]
+
+
+@dataclass
+class Plan:
+    spec: JobSpec
+    profile: Profile
+    report: dict
+    jobs: list
+    ok: bool
+    errors: list
+    warnings: list
+    features: dict
+    no_plan: list = field(default_factory=list)  # [{feature, reason, message, rejected, next_test}]
+
+
+# ---------------------------------------------------------------- toolpath building
+
+def finish_ring(name: str, area, tool: Tool, depth: float, ap: float) -> camops.Op:
+    """One contour on the final wall per level of `ap`, each entered by a ramp along itself
+    from just above the level finished before (the roughing has cleared the inside)."""
+    op = camops.Op(name, tool, area, depth, meta={"kind": "pocket"})
+    reach = area.buffer(-tool.r)
+    if reach.is_empty:
+        op.notes.append("finish ring: nothing reachable")
+        return op
+    rings = [camops._Ring(r) for r in camops._rings(reach, climb_outside=False)]
+    rings = [r for r in rings if r.L >= 0.5 * tool.dia]
+    p, zprev = camops._Path(tool), 0.0
+    for z in camops._levels(depth, ap):
+        zc = zprev + camops.LINK_CLEAR
+        for ring in rings:
+            s0 = ring.project(*p.pos[:2]) if p.pos is not None else 0.0
+            x, y = ring.at(s0)
+            p.travel(x, y, camops.SAFE_Z)
+            p.ramp_loop(ring, s0, zc, z)
+            p.retract(zc)
+        p.retract()
+        zprev = z
+    p.retract()
+    op.moves = p.m
+    op.notes.append(f"finish ring: {len(rings)} contour(s), passes of {ap:.3f} mm")
+    return op
+
+
+def lift_exits(moves: list, dz: float = camops.LINK_CLEAR, back: float = LIFT_BACK_MM) -> list:
+    """Replace each vertical lift that starts below the top face with: retrace up to `back`
+    mm of the path just cut (point by point, so arcs stay arcs) while rising dz, then lift
+    straight up from there. The tool never stops at the bottom of a cut. The rise rate
+    (dz / back) is steeper than any ramp, so the retrace stays inside the cut it came from."""
+    out: list = []
+    for m in moves:
+        prev = out[-1] if out else None
+        vertical_up = (prev is not None and m[2] > prev[2] + 1e-9 and prev[2] < -1e-9
+                       and abs(m[0] - prev[0]) < 1e-9 and abs(m[1] - prev[1]) < 1e-9)
+        if vertical_up:
+            trail = _back_along(out, back)
+            if trail:
+                rise = min(dz, m[2] - prev[2])
+                total = trail[-1][2]
+                for x, y, s in trail:
+                    out.append((round(x, 4), round(y, 4), round(prev[2] + rise * s / total, 4), prev[3]))
+                if out[-1][2] >= m[2] - 1e-9:
+                    continue
+                m = (out[-1][0], out[-1][1], m[2], m[3])
+        out.append(m)
+    return out
+
+
+def _back_along(path: list, back: float) -> list[tuple[float, float, float]]:
+    """[(x, y, distance back)] retracing the path from its end, up to `back` mm, over points
+    at the end's depth (or, if the end was reached by a ramp, back up that ramp)."""
+    z = path[-1][2]
+    trail, run, i = [], 0.0, len(path) - 1
+    while i > 0:
+        a, b = path[i], path[i - 1]
+        same = abs(b[2] - z) < 1e-9
+        if not same and trail:
+            break
+        d = math.dist(a[:2], b[:2])
+        if d < 1e-9:
+            if not same:
+                break
+            i -= 1
+            continue
+        if run + d >= back:
+            t = (back - run) / d
+            trail.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, back))
+            return trail
+        run += d
+        trail.append((b[0], b[1], run))
+        if not same:
+            break  # one ramp segment is enough
+        i -= 1
+    return trail
+
+
+def _ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec | None = None) -> list[tuple[camops.Op, str, object]]:
+    if f.kind in ("profile", "face", "engrave", "vcarve", "chamfer"):
+        from intent import kinds
+        return kinds.ops_for(f, c, tool, spec)
+    A = float(c["allow"])
+    area = f.area()
+    if f.kind == "slot":
+        g = f.geometry
+        op = camops.slot(f.id, tuple(g["a"]), tuple(g["b"]), tool, f.depth)
+        return [(op, "slot", area)]
+    if f.kind == "bore":
+        g = f.geometry
+        if not A:
+            return [(camops.bore(f.id, g["cx"], g["cy"], g["dia"], tool, f.depth), "clear", area)]
+        rough = camops.bore(f"{f.id} rough", g["cx"], g["cy"], g["dia"] - 2 * A, tool, f.depth)
+        fin = finish_ring(f"{f.id} finish", area, replace(tool, feed=round(c["f_wall"])), f.depth, c["ap_f"])
+        return [(rough, "clear", area), (fin, "finish", area)]
+    if not A:
+        return [(camops.pocket(f.id, area, tool, f.depth), "clear", area)]
+    rough = camops.pocket(f"{f.id} rough", area.buffer(-A, join_style="mitre"), tool, f.depth)
+    fin = finish_ring(f"{f.id} finish", area, replace(tool, feed=round(c["f_wall"])), f.depth, c["ap_f"])
+    return [(rough, "clear", area), (fin, "finish", area)]
+
+
+# ---------------------------------------------------------------- per-segment solve
+
+def _wall_normal(area, kind: str, a, b, r: float):
+    """Unit normal toward final-wall material beside the move a->b, or None (no wall)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy)
+    if L < 1e-6:
+        return None
+    nl = (-dy / L, dx / L)
+    mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    reg = area.buffer(r) if kind == "slot" else area
+    out = []
+    for n in (nl, (-nl[0], -nl[1])):
+        q = (mx + n[0] * (r + WALL_PROBE), my + n[1] * (r + WALL_PROBE))
+        if not reg.contains(Point(q)):
+            out.append(n)
+    if len(out) == 1:
+        return out[0]
+    if len(out) == 2 and kind == "slot":
+        return out[0]  # both sides are wall: the slot wanders sideways (no single side to offset)
+    return None
+
+
+def _axis_cap(a, b, feed: float, m: M.Machine) -> tuple[float, bool]:
+    d = [b[i] - a[i] for i in range(3)]
+    L = math.sqrt(sum(v * v for v in d))
+    if L < 1e-12:
+        return feed, False
+    cap = feed
+    for v, lim in zip(d, (m.feed_xy_max, m.feed_xy_max, m.feed_z_max)):
+        if abs(v) > 1e-9:
+            cap = min(cap, lim * L / abs(v))
+    return cap, cap < feed - 1e-9
+
+
+def _conf(keys: list[str], p: Profile, extra: str | None = None) -> str:
+    cs = [p.confidence(k) for k in keys if p.has(k)]
+    if extra:
+        cs.append(extra)
+    return max(cs, key=lambda c: CONF_ORDER[c]) if cs else "default"
+
+
+def _suggest(keys: list[str], p: Profile, tool_key: str) -> list[str]:
+    out = []
+    for k in keys:
+        if p.has(k) and p.confidence(k) != "measured":
+            sub = tool_key if k in ("cut_force_k_n_per_mm2", "chatter_onset_ap_mm", "deflection_tool_mm_per_n") else None
+            out.append(f"{k} is {p.confidence(k)}: run {learn_test(k, sub)}")
+    return out
+
+
+def _vee_segments(tj: ToolJob, m: M.Machine, progress=None) -> None:
+    """V-bits: no force model, so every cutting move runs at the candidate's chart feed (or the
+    pinned one), ramps at the ramp feed, air at the rapid rate (all capped per axis)."""
+    p = m.profile
+    gi, prev = 0, None
+    for opp in tj.ops:
+        f_cut, f_ramp = float(opp.cand["f_clear"]), float(opp.cand["f_ramp"])
+        bind = str(opp.cand["bind"])
+        new_moves = []
+        for mv in opp.op.moves:
+            a = prev if prev is not None else (mv[0], mv[1], SAFE_Z, mv[3])
+            seg = {"i": gi, "op": opp.op.name, "feature": opp.feature.id, "dial": opp.dial, "rpm": round(opp.rpm)}
+            gi += 1
+            below = a[2] < -1e-9 or mv[2] < -1e-9
+            if not below:
+                f, capped = _axis_cap(a, mv, min(mv[3], RAPID_XY if abs(mv[2] - a[2]) < 1e-9 else RAPID_Z), m)
+                seg.update(kind="air", binding="machine_rate" if capped else "rapid")
+            elif mv[2] < a[2] - 1e-9:
+                f, capped = _axis_cap(a, mv, min(mv[3], f_ramp), m)
+                seg.update(kind="ramp", binding="machine_rate" if capped else "ramp")
+            elif mv[2] > a[2] + 1e-9:
+                f, _ = _axis_cap(a, mv, min(mv[3], f_cut), m)
+                seg.update(kind="lift", binding="link")
+            else:
+                f, capped = _axis_cap(a, mv, f_cut, m)
+                seg.update(kind="cut", binding="machine_rate" if capped else bind)
+            f = max(FEED_QUANT, math.floor(f / FEED_QUANT) * FEED_QUANT)
+            seg["feed"] = f
+            seg["margin"] = None
+            rests = list(M.RESTS_ON.get(seg["binding"], []))
+            seg["rests_on"] = rests
+            seg["confidence"] = "default" if seg["kind"] in ("cut", "ramp") else _conf(rests, p)
+            new_moves.append((mv[0], mv[1], mv[2], f))
+            tj.segments.append(seg)
+            prev = mv
+        opp.op.moves = new_moves
+        feeds = [q[3] for q in new_moves]
+        opp.op.tool = replace(opp.op.tool, feed=max(feeds) if feeds else opp.op.tool.feed)
+        if progress:
+            progress(len(new_moves))
+
+
+def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
+    """Fill per-segment feeds (rewriting op.moves), pre-offsets and explain records.
+    progress(n) is called with the number of moves done since the last call."""
+    if tj.tool.kind == "vee":
+        _vee_segments(tj, m, progress)
+        return
+    mat = spec.material
+    tool = tj.tool
+    K = M.cut_k(m, mat, tool)
+    onset, oconf, osrc = M.onset_table(m, mat, tool)
+    allm = tj.moves()
+    xs, ys = [p[0] for p in allm], [p[1] for p in allm]
+    hm = Heightmap((min(xs), min(ys)), (max(xs), max(ys)), tool.dia)
+    p = m.profile
+    clipped = set(p.value("mic_clipped_dials") or [])
+    prev = None
+    gi = 0
+    for opp in tj.ops:
+        it = opp.feature.intent
+        budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma, spec.deflection_comp)
+        rpm = opp.rpm
+        base_link = float(opp.cand["f_clear"])
+        ramp_cap = float(opp.cand["f_ramp"])
+        new_moves, offsets = [], []
+        for mv in opp.op.moves:
+            seg = {"i": gi, "op": opp.op.name, "feature": opp.feature.id, "dial": opp.dial, "rpm": round(rpm)}
+            gi += 1
+            a = prev if prev is not None else (mv[0], mv[1], SAFE_Z, mv[3])
+            b = mv
+            below = a[2] < -1e-9 or b[2] < -1e-9
+            ae, ap = hm.move(a[:3], b[:3]) if below else (0.0, 0.0)
+            off = None
+            if not below:
+                f = min(mv[3], RAPID_XY if abs(b[2] - a[2]) < 1e-9 else RAPID_Z)
+                f, capped = _axis_cap(a, b, f, m)
+                seg.update(kind="air", binding="machine_rate" if capped else "rapid", margin=None)
+            elif b[2] < a[2] - 1e-9:
+                f, capped = _axis_cap(a, b, min(mv[3], ramp_cap), m)
+                seg.update(kind="ramp", binding="machine_rate" if capped else "ramp", margin=None,
+                           ae=round(ae, 3), ap_mm=round(ap, 3))
+            elif b[2] > a[2] + 1e-9:
+                f, _ = _axis_cap(a, b, min(mv[3], base_link), m)
+                seg.update(kind="lift", binding="link", margin=None)
+            elif ae < AE_MIN:
+                f, _ = _axis_cap(a, b, base_link, m)
+                seg.update(kind="link", binding="link", margin=None)
+            else:
+                f, off = _cut(seg, opp, tool, K, m, mat, a, b, ae, max(ap, 1e-3), rpm, budget, onset)
+                pf = (opp.feature.pin or {}).get("feed")
+                if pf is not None and pf < f:
+                    f = pf
+                    seg["binding"] = "pin"
+            f = max(FEED_QUANT, math.floor(f / FEED_QUANT) * FEED_QUANT)
+            if seg["kind"] == "cut" and f < M.min_chip_feed(mat, tool, rpm, ae):
+                seg["warning"] = "chip under the rubbing floor at this rpm"
+            seg["feed"] = f
+            rests = list(M.RESTS_ON.get(seg["binding"], []))
+            extra = None
+            if seg["kind"] in ("cut", "ramp"):
+                rests.append("chatter_onset_ap_mm")
+                extra = "estimated" if (oconf != "measured" or opp.dial in clipped) else None
+            seg["rests_on"] = rests
+            seg["confidence"] = _conf(rests, p, extra)
+            sug = _suggest(rests, p, tool.key)
+            if seg["kind"] in ("cut", "ramp") and opp.dial in clipped:
+                sug.append(f"dial {opp.dial}: mic clipped in the chatter map; re-run learn:chatter-map:{tool.key} "
+                           f"with a lower mic gain")
+            if sug:
+                seg["suggest"] = sug
+            new_moves.append((mv[0], mv[1], mv[2], f))
+            offsets.append(off)
+            tj.segments.append(seg)
+            prev = mv
+            if progress and len(new_moves) % 200 == 0:
+                progress(200)
+        if progress:
+            progress(len(new_moves) % 200)
+        if spec.deflection_comp:
+            new_moves = compensate.deflection(new_moves, offsets)
+        opp.op.moves = new_moves
+        feeds = [q[3] for q in new_moves]
+        opp.op.tool = replace(opp.op.tool, feed=max(feeds) if feeds else opp.op.tool.feed)
+
+
+def _cut(seg, opp: OpPlan, tool: Tool, K, m: M.Machine, mat, a, b, ae, ap, rpm, budget, onset):
+    normal = None
+    if opp.role in ("finish", "slot", "profile") or (opp.role == "clear" and not opp.allowance):
+        normal = _wall_normal(opp.wall_area, opp.feature.kind, a, b, tool.r)
+    c = m.compliance(tool.key, *normal) if normal else m.worst_compliance(tool.key)
+    lim = M.feed_limits(m, mat, tool, K.value, rpm, ap, ae,
+                        budget if normal else None,
+                        opp.allowance if (opp.role == "clear" and opp.allowance) else None, c)
+    f, bi, head = M.resolve(lim)
+    f, capped = _axis_cap(a, b, float(f), m)
+    binding = "machine_rate" if capped else M.LIMITS[int(bi)]
+    delta = float(M.deflection_mm(m, K.value, tool, rpm, ap, ae, f, c))
+    stable = float(M.a_lim(onset[str(opp.dial)], max(ae, M.X_FLOOR)))
+    seg.update(kind="cut", ae=round(ae, 3), ap_mm=round(ap, 3), binding=binding,
+               margin=None if not np.isfinite(head) else round(float(head), 3),
+               chatter_margin=round(1.0 - ap / stable, 3), wall=bool(normal), pred_drift_um=round(delta * 1000, 1))
+    off = None
+    if normal is not None:
+        if opp.feature.kind != "slot":
+            off = _inside(opp, tool, b, compensate.wall_offset(delta, normal))
+        comp = math.hypot(*off) if off else 0.0
+        res = max(delta - comp, delta * K.rel_sigma) if comp > 0 else delta
+        seg.update(comp_um=round(comp * 1000, 1), pred_residual_um=round(res * 1000, 1),
+                   deflection_budget_um=round(budget * 1000, 1))
+    return f, off
+
+
+_ALLOWED: dict = {}
+
+
+def _inside(opp: OpPlan, tool: Tool, b, off: tuple[float, float]) -> tuple[float, float] | None:
+    """Shrink a pre-offset until the shifted point stays inside dfm's gouge band, with room
+    for the chord sag of arcs written as lines (CHORD_ROOM)."""
+    key = id(opp.op)
+    if key not in _ALLOWED or _ALLOWED[key][0] is not opp.op:
+        g = opp.op.area.buffer(-tool.r + camops.GOUGE_TOL - CHORD_ROOM)
+        shapely.prepare(g)
+        _ALLOWED[key] = (opp.op, g)
+    g = _ALLOWED[key][1]
+    for k in (1.0, 0.66, 0.33):
+        if shapely.contains_xy(g, b[0] + off[0] * k, b[1] + off[1] * k):
+            return (off[0] * k, off[1] * k)
+    return None
+
+
+# ---------------------------------------------------------------- the plan
+
+def _keepout_errors(spec: JobSpec, jobs: list) -> list[str]:
+    boxes = [box(*r) for f in spec.features for r in f.intent.keep_out]
+    if not boxes:
+        return []
+    errs = []
+    for tj in jobs:
+        mv = tj.moves()
+        for (a, b) in zip(mv, mv[1:]):
+            seg = LineString([a[:2], b[:2]]) if math.dist(a[:2], b[:2]) > 1e-9 else Point(b[:2])
+            env = seg.buffer(tj.tool.r)
+            for k, bx in enumerate(boxes):
+                if env.intersects(bx):
+                    errs.append(f"{tj.name}: toolpath enters keep-out {k + 1} near X{b[0]:.2f} Y{b[1]:.2f}")
+                    break
+            if errs:
+                break
+    return errs
+
+
+class Cancelled(Exception):
+    """The caller's progress callback asked to stop (a cancelled background task)."""
+
+
+def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
+    """progress(fraction 0..1, stage) is called as the work proceeds (sweep, then the
+    per-move engagement solve, which is most of the time); it may raise Cancelled."""
+    def sweep_prog(k, n, stage):
+        if progress:
+            progress(0.1 * k / max(n, 1), stage)
+    rep = optimize.sweep(spec, profile, progress=sweep_prog)
+    chosen = rep.pop("_chosen")
+    m = M.Machine.of(profile)
+    errors, warnings, no_plan = [], [], []
+    feats = {}
+    by_tool: dict[str, list[OpPlan]] = {}
+    for f in spec.features:
+        c = chosen[f.id]
+        fr = rep["features"][f.id]
+        if c is None:
+            np_row = _no_plan(f, fr, rep)
+            errors.append(np_row["message"])
+            no_plan.append(np_row)
+            feats[f.id] = {"feasible": False, "rejected": fr["rejected"], **({"pin": fr["pin"]} if f.pin else {})}
+            continue
+        dial = int(c["dial"])
+        rpm = m.dial_rpm[str(dial)]
+        base = TOOLS[c["tool"]]
+        tool = replace(base, feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
+                       router_dial=f"{dial} (~{rpm:.0f} rpm)")
+        try:
+            built = _ops_for(f, c, tool, spec)
+        except ValueError as exc:  # cam.ops refusals (too small for its tabs, too short to ramp ...)
+            errors.append(f"{f.id}: {exc}")
+            no_plan.append({"feature": f.id, "reason": "toolpath", "message": f"{f.id}: {exc}",
+                            "rejected": {str(exc): 1}, "next_test": None})
+            feats[f.id] = {"feasible": False, "rejected": {str(exc): 1}}
+            continue
+        for op, role, area in built:
+            if not op.moves:
+                errors.append(f"{op.name}: no toolpath ({'; '.join(op.notes)})")
+                continue
+            if tool.kind != "vee":  # a V-bit lifts out of its own V: cam.ops.vcarve's exits stand
+                op.moves = lift_exits(op.moves)
+            by_tool.setdefault(c["tool"], []).append(OpPlan(op, f, role, dial, rpm, c, area, float(c["allow"])))
+        feats[f.id] = _feature_explain(f, c, fr, m, spec)
+    jobs = []
+    multi = len(by_tool) > 1
+    total = sum(len(q.op.moves) for plans in by_tool.values() for q in plans) or 1
+    done = [0]
+
+    def seg_prog(n):
+        done[0] += n
+        if progress:
+            progress(0.1 + 0.9 * min(1.0, done[0] / total),
+                     f"engagement {done[0]:,}/{total:,} moves")
+    for tk, plans in by_tool.items():
+        plans = sorted(plans, key=lambda q: q.dial)  # stable: spec order within a dial; fewest dial changes
+        name = f"{spec.name}-{tk}" if multi else spec.name
+        tj = ToolJob(name, replace(TOOLS[tk], router_dial=plans[0].op.tool.router_dial), plans)
+        _segments(tj, spec, m, seg_prog)
+        idx, cur = 0, plans[0].dial
+        tj.dials = [cur]
+        for q in plans:
+            if q.dial != cur:
+                tj.pauses[idx] = f"set the router to DIAL {q.dial} (~{q.rpm:.0f} rpm) for {q.op.name}, let it settle"
+                cur = q.dial
+                tj.dials.append(cur)
+            idx += len(q.op.moves)
+        jobs.append(tj)
+    if multi:
+        warnings.append(f"{len(by_tool)} tools: one job per tool ({', '.join(by_tool)}); re-zero Z after each change")
+    errors += _keepout_errors(spec, jobs)
+    if jobs:
+        warnings += _default_warnings(profile)
+    return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan)
+
+
+# the params every cutting plan's feeds and size prediction rest on
+PLAN_BASIS = ("stiffness_x_n_per_mm", "stiffness_y_n_per_mm", "lost_motion_x_um", "lost_motion_y_um",
+              "cut_force_k_n_per_mm2", "deflection_tool_mm_per_n", "chatter_onset_ap_mm", "spindle_dial_rpm")
+
+
+def _default_warnings(p: Profile) -> list[str]:
+    """Say plainly when the plan rests on typical values rather than this machine's measurements."""
+    unmeasured = [k for k in PLAN_BASIS if p.confidence(k) == "default" or p.value(k) in (None, {}, [])]
+    if not unmeasured:
+        return []
+    tests = sorted({learn_test(k) for k in unmeasured})
+    return [f"this plan rests on default values, not measurements of this machine ({', '.join(unmeasured)}): "
+            f"its step-downs and feeds keep wide margins, so it is slow. Measuring them ({', '.join(tests)}) "
+            f"would tighten it."]
+
+
+def _no_plan(f: Feature, fr: dict, rep: dict) -> dict:
+    """Why a feature has no plan, as data the UI can show (never only a sentence)."""
+    if fr.get("pin") and fr["pin"].get("refused"):
+        return {"feature": f.id, "reason": "pins", "message": f"{f.id}: pins refused: {fr['pin']['refused']}",
+                "rejected": fr["rejected"], "next_test": None}
+    top = list(fr["rejected"].items())[:3]
+    return {"feature": f.id, "reason": "infeasible",
+            "message": f"{f.id}: no plan meets the intent; most common reasons: "
+                       + "; ".join(f"{k} ({v})" for k, v in top),
+            "rejected": fr["rejected"], "tried": fr.get("tried"), "next_test": rep.get("next_test") or None}
+
+
+def _feature_explain(f: Feature, c: dict, fr: dict, m: M.Machine, spec: JobSpec) -> dict:
+    p = m.profile
+    tool = TOOLS[c["tool"]]
+    if tool.kind == "vee":
+        return _vee_explain(f, c, fr, m)
+    K = M.cut_k(m, spec.material, tool)
+    onset, oconf, osrc = M.onset_table(m, spec.material, tool)
+    binding = c["bind"]
+    rests = list(M.RESTS_ON.get(binding, [])) + ["chatter_onset_ap_mm"]
+    clipped = int(c["dial"]) in (p.value("mic_clipped_dials") or [])
+    conf = _conf(rests, p, "estimated" if (oconf != "measured" or clipped) else None)
+    # the size prediction rests on the force model and the lost motion whatever binds the feed
+    pred_rests = ["cut_force_k_n_per_mm2", "stiffness_x_n_per_mm", "stiffness_y_n_per_mm",
+                  "deflection_tool_mm_per_n", "lost_motion_x_um", "lost_motion_y_um", "steps_per_mm_x"]
+    pconf = max(_conf(pred_rests, p), K.confidence, key=lambda q: CONF_ORDER[q])
+    sug = _suggest(rests + [k for k in pred_rests if k not in rests], p, tool.key)
+    if oconf != "measured":
+        sug.append(f"chatter map for #{tool.key} is {oconf} ({osrc}): run learn:chatter-map:{tool.key}")
+    return {"feasible": True, "chosen": fr["chosen"], "binding": binding,
+            "margin_to_next_limit": None if not np.isfinite(c["head"]) else round(float(c["head"]), 3),
+            "chatter_margin": round(1 - c["risk"], 3),
+            "predicted_error_mm": round(float(c["err"]), 4), "tolerance_mm": f.intent.tolerance_mm,
+            "error_margin_mm": round(f.intent.tolerance_mm - float(c["err"]), 4),
+            "predicted_wall_drift_mm": round(float(c["delta"]), 4),
+            "confidence": conf, "rests_on": rests,
+            "prediction_confidence": pconf, "prediction_rests_on": pred_rests, "cut_force_k": {"value": K.value, "source": K.source,
+                                                                    "confidence": K.confidence},
+            "chatter_onset": {"mm": onset[str(int(c["dial"]))], "source": osrc, "confidence": oconf,
+                              "mic_clipped": clipped},
+            "suggest": sug, "tried": fr["tried"], "feasible_count": fr["feasible"],
+            "frontier_size": len(fr["frontier"]), **({"pin": fr["pin"]} if fr.get("pin") else {})}
+
+
+def _vee_explain(f: Feature, c: dict, fr: dict, m: M.Machine) -> dict:
+    tool = TOOLS[c["tool"]]
+    rests = list(M.RESTS_ON.get(c["bind"], []))
+    return {"feasible": True, "chosen": fr["chosen"], "binding": c["bind"],
+            "margin_to_next_limit": None if not np.isfinite(c["head"]) else round(float(c["head"]), 3),
+            "chatter_margin": None,
+            "predicted_error_mm": round(float(c["err"]), 4), "tolerance_mm": f.intent.tolerance_mm,
+            "error_margin_mm": round(f.intent.tolerance_mm - float(c["err"]), 4),
+            "predicted_wall_drift_mm": 0.0, "confidence": "default", "rests_on": rests,
+            "prediction_confidence": "default", "prediction_rests_on": ["steps_per_mm_x", "lost_motion_x_um"],
+            "suggest": [f"#{tool.key} {tool.name}: feeds from the tool library's chart (no measured force or "
+                        f"chatter model for V-bits); a {f.kind} on scrap is the test that would check it"],
+            "tried": fr["tried"], "feasible_count": fr["feasible"], "frontier_size": len(fr["frontier"]),
+            **({"pin": fr["pin"]} if fr.get("pin") else {})}

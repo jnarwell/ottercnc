@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OtterCNC
+GenericName=CAD/CAM and CNC controller
+Comment=Design, make toolpaths and run the Shapeoko
+Exec=OtterCNC %F
+Icon=ottercnc
+Terminal=false
+Categories=Graphics;Engineering;
+MimeType=application/x-ottercnc-document;text/x-gcode;image/svg+xml;image/vnd.dxf;
+StartupWMClass=OtterCNC

@@ -1,0 +1,8 @@
+# OtterCNC: the Shapeoko's controller enumerates as a USB CDC serial port (/dev/ttyACM*).
+# Install: sudo cp 60-ottercnc-shapeoko.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+#          && sudo udevadm trigger; and add yourself to the port's group once:
+#          sudo usermod -aG dialout $USER   (Arch: uucp), then log out and in.
+# ModemManager probes new ttyACM ports with AT commands, which a Grbl controller takes as
+# G-code; this keeps it off. To scope it to the controller alone, add its
+# ATTRS{idVendor}=="xxxx", ATTRS{idProduct}=="yyyy" (from: udevadm info -a -n /dev/ttyACM0).
+SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout"

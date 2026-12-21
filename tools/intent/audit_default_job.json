@@ -1,0 +1,5 @@
+{"name":"Setup1","machine":"shapeoko-4xl","stock":{"x":120,"y":60,"z":12,"material":"6061"},"tools":["102","201","112"],
+"features":[
+{"id":"Pocket1","kind":"pocket","geometry":{"rect":[15,12,55,38]},"depth":3,"intent":{"tolerance_mm":0.02,"finish":{"ra_um":1.6},"priority":"accuracy"}},
+{"id":"Hole1","kind":"bore","geometry":{"cx":85,"cy":25,"dia":8},"depth":6,"intent":{"tolerance_mm":0.05,"finish":"standard","priority":"time"}},
+{"id":"Slot1","kind":"slot","geometry":{"a":[70,45],"b":[105,45]},"depth":2,"intent":{"tolerance_mm":0.1,"finish":"rough","priority":"time"}}]}

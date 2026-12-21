@@ -1,0 +1,72 @@
+/* Manufacture / Optimize / Learn additions (fix1-mfg): dialog padding, task progress, Explain
+   strip, empty states, origin picker, Learn run panel. Loaded after workspaces.css. */
+
+/* ---- command dialogs: breathing room, nothing clipped (B3) */
+.cdlg .dbody { padding: 10px 12px 12px; }
+.cdlg .dbody .pg { grid-template-columns: minmax(84px, 104px) minmax(0, 1fr); column-gap: 10px; row-gap: 6px; }
+.cdlg .dbody .seg.full { flex-wrap: wrap; height: auto; min-height: 24px; }
+.cdlg .dbody .seg.full button { flex: 1 0 auto; min-height: 22px; padding: 0 6px; font-size: 11px; white-space: nowrap; }
+.cdlg .dbody .pg > .v > div { min-width: 0; width: 100%; }
+.cdlg .dfoot { padding: 6px 10px; }
+.cdlg .dfoot .row { gap: 6px; flex-wrap: nowrap; }
+.cdlg .dfoot .badge { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.cdlg .subhead { margin: 12px 0 6px; font-size: var(--fs-label); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.cdlg .subhead:first-child { margin-top: 0; }
+.cdlg .note { line-height: 1.4; }
+.pinbadge { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; padding: 0 5px; border-radius: 8px; background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+
+/* ---- origin picker: a 3x3 grid on the stock top plus a Z level */
+.origin9 { display: grid; grid-template-columns: repeat(3, 22px); grid-template-rows: repeat(3, 22px); gap: 3px; padding: 4px; border: 1px dashed var(--line); border-radius: 3px; background: var(--bg-2); }
+.origin9 button { border: 1px solid var(--line); border-radius: 50%; background: var(--bg-1); padding: 0; width: 22px; height: 22px; cursor: pointer; }
+.origin9 button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
+.origin9 button:hover { border-color: var(--accent); }
+.originrow { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.originrow .col { display: grid; gap: 4px; }
+
+/* ---- task progress (determinate, stage, elapsed, ETA, Cancel) */
+.taskbar { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-2); }
+.taskbar .tb-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.taskbar .tb-pct { color: var(--accent); font-weight: 600; }
+.taskbar .tb-track { height: 6px; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
+.taskbar .tb-track i { display: block; height: 100%; background: var(--accent); transition: width 300ms linear; }
+.taskbar .tb-foot { display: flex; gap: 8px; }
+.taskbar.compact { padding: 4px 8px; }
+.taskhost:empty { display: none; }
+.taskhost { margin: 6px 8px; }
+
+/* ---- Explain strip (aggregated runs, zoom / pan, legend) */
+.explain2 { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.explain2 .panebar { flex: none; }
+.explain2 .xwrap { position: relative; flex: 1; min-height: 120px; margin: 4px 8px 0; border: 1px solid var(--line); border-radius: 3px; background: var(--bg-2); cursor: crosshair; }
+.explain2 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.explain2 .xtip { position: absolute; pointer-events: none; z-index: 2; max-width: 360px; background: var(--float); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; font-size: 11px; line-height: 1.45; box-shadow: var(--shadow); }
+.explain2 .xtip b { font-size: 12px; }
+.explain2 .xinfo { flex: none; padding: 4px 10px 6px; min-height: 22px; }
+.explain2 .legend-row { flex-wrap: wrap; row-gap: 2px; }
+.xzoom { display: inline-flex; gap: 2px; }
+
+/* ---- issues: rows are buttons */
+.issues tr.go { cursor: pointer; }
+.issues tr.go:hover td { background: var(--bg-3); }
+.issues td.when { font-family: var(--mono); white-space: nowrap; color: var(--text-2); }
+
+/* ---- compact empty states with one primary action (B11) */
+.estate { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: var(--text-2); font-size: var(--fs-body); }
+.estate .ic { color: var(--text-3); flex: none; }
+.estate .grow { flex: 1; }
+.estate b { color: var(--text); display: block; margin-bottom: 2px; }
+.center-pane .estate { max-width: 760px; border: 1px dashed var(--line); border-radius: 6px; margin-top: 12px; padding: 16px 18px; background: var(--bg-2); }
+.estate ol { margin: 4px 0 0 16px; padding: 0; }
+
+/* ---- compare */
+.cmp td.better { color: var(--ok); font-weight: 600; }
+.cmp td.worse { color: var(--err); font-weight: 600; }
+
+/* ---- Learn: run panel and observations */
+.runpanel { display: grid; gap: 8px; }
+.runpanel .row { flex-wrap: wrap; }
+.obsrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.obsrow .badge { font-family: var(--mono); }
+.stepline .badge.live { background: var(--accent-bg); color: var(--accent); }
+.taskbar .tb-foot { white-space: nowrap; min-width: 0; }
+.taskbar .tb-stage { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

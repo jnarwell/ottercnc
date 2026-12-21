@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twin · Shapeoko 4 XL</title>
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/panes.css">
+</head>
+<body>
+<div id="shell">
+<header>
+  <div class="identity">
+    <svg width="31" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m1 9 15-8 15 8-15 8z" fill="#775df6"/><path d="m1 14 15 8 15-8v5l-15 8-15-8z" fill="#4d36c7"/><path d="M1 22.5 16 30l15-7.5" stroke="#171b28" stroke-width="2.4"/></svg><strong>Twin</strong>
+    <span class="divider"></span><span class="machineName" id="machineName">Shapeoko 4 XL</span>
+  </div>
+  <nav id="modes" aria-label="Workspace">
+    <button data-mode="machine"><i data-i="machine"></i>Machine</button>
+    <button data-mode="test"><i data-i="test"></i>Test</button>
+    <button data-mode="cut"><i data-i="cut"></i>Cut</button>
+  </nav>
+  <div class="headRight">
+    <span class="chip-state" id="chip" role="status"><span></span><b>Connecting</b></span>
+    <button id="stop" title="STOP: feed hold + reset. Home again afterwards (Esc)"><span></span>Stop<kbd>Esc</kbd></button>
+  </div>
+</header>
+<main>
+  <section id="viewport" aria-label="3D machine">
+    <div id="scene"></div><canvas id="overlay"></canvas><div id="labels"></div>
+    <div id="sceneNav">
+      <div class="cameraBar surface" id="cameras" role="group" aria-label="Camera angle">
+        <button data-pose="iso"><i data-i="cube"></i>Iso</button><button data-pose="top"><i data-i="top"></i>Top</button><button data-pose="front"><i data-i="front"></i>Front</button><button data-pose="follow"><i data-i="focus"></i>Follow</button>
+      </div>
+      <div class="cameraBar surface icons">
+        <button id="fit" title="Fit machine to view (F)" aria-label="Fit machine"><i data-i="fit"></i></button>
+        <button id="full" title="Fullscreen view" aria-label="Fullscreen"><i data-i="full"></i></button>
+        <button id="camBtn" title="Live camera: dial and gauge, click to lock" aria-label="Live camera"><i data-i="camera"></i></button>
+        <button id="micBtn" title="Sound: live level, spindle and tooth pass, spectrogram, mic settings" aria-label="Sound"><i data-i="mic"></i></button>
+        <button id="lens" title="Simulated tool view" aria-label="Tool view"><i data-i="video"></i></button>
+        <button id="layers" title="Display layers" aria-label="Display layers"><i data-i="layers"></i></button>
+        <button id="keysBtn" title="Keyboard (?)" aria-label="Keyboard help" aria-pressed="false"><i data-i="keyboard"></i></button>
+      </div>
+    </div>
+    <div id="layerList" class="pop surface" hidden></div>
+    <div id="keyHelp" class="pop surface" hidden role="dialog" aria-label="Keyboard"></div>
+    <div id="pip" class="surface" hidden><div class="pipbar"><i data-i="video"></i><span>Tool view</span><small>SIM</small><button id="closePip" aria-label="Close tool view"><i data-i="close"></i></button></div><canvas id="toolCam" width="600" height="360"></canvas></div>
+    <div id="camPip" class="surface" hidden><div class="pipbar"><i data-i="camera"></i><span>Camera</span><small id="camSub">LIVE</small><button id="closeCam" aria-label="Close camera"><i data-i="close"></i></button></div><div id="camBody" class="cam-host"></div></div>
+    <div id="audPip" class="surface" hidden><div class="pipbar"><i data-i="mic"></i><span>Sound</span><small id="audSub">mic</small><button id="closeAud" aria-label="Close sound"><i data-i="close"></i></button></div><div id="audBody" class="aud-host"></div></div>
+    <div id="message" hidden role="status"></div>
+    <div id="pinAction" class="surface" hidden></div>
+    <div id="pickNotice" hidden><i data-i="cross"></i><span id="pickHelp">Pick points</span><button id="cancelPick">Done</button></div>
+    <div id="refusal" hidden role="alert"></div>
+    <div id="position" class="surface">
+      <button id="frame" title="Switch between machine and work coordinates">Machine <i data-i="exchange"></i></button>
+      <div class="nums"><span>X</span><b id="px">—</b><span>Y</span><b id="py">—</b><span>Z</span><b id="pz">—</b><small>mm</small></div>
+    </div>
+  </section>
+  <aside id="inspector"></aside>
+  <section id="transport">
+    <div class="activity"><div id="status"><span></span><b id="playState">Ready</b></div><span id="title"></span><i data-i="next"></i><span id="step"></span><div class="flex"></div><span id="speedRead"></span><span class="unit">mm/min</span><button id="closePreview" class="tiny" title="Close the preview (the plan is discarded; plan again to run)" aria-label="Close preview"><i data-i="close"></i></button></div>
+    <div id="jogHelp"><span>XY <kbd>← ↑ ↓ →</kbd></span><span title="Page Up and Page Down also jog Z">Z <kbd>Shift + ↑ ↓</kbd></span><span>Stop <kbd>Esc</kbd></span></div>
+    <div id="transportRow">
+      <div class="tools"><button id="prev" aria-label="Previous phase" title="Previous phase"><i data-i="prev"></i></button><button id="play" aria-label="Play preview" title="Play or pause the preview (Space)"></button><button id="next" aria-label="Next phase" title="Next phase"><i data-i="skip"></i></button></div>
+      <div id="track"><div id="rail"></div><div id="fill"></div><div id="breaks"></div><input id="seek" aria-label="Preview time" type="range" min="0" max="10000" step="1" value="0"></div>
+      <div id="timer"><b id="time">0:00.0</b> / <span id="total">0:00.0</span></div>
+      <div class="rateCtl" id="rateCtl" title="Preview speed: − / + or the [ and ] keys; scroll over it to change">
+        <button id="rateDown" aria-label="Slower preview"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <span id="rate" aria-live="polite">2×</span>
+        <button id="rateUp" aria-label="Faster preview"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8h9M8 3.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer id="statusbar">
+  <span class="sb-state" id="sbState"><i></i><b>—</b></span>
+  <span class="sb-link" id="sbLink">server</span>
+  <span class="sb-feed" id="sbFeed">feed —</span>
+  <button class="sb-mic" id="sbMic" title="Microphone: click for the sound panel"><i data-i="mic"></i><span>mic</span></button>
+  <span class="sb-cal" id="sbCal" title="Measurement calibration in use">cal —</span>
+  <button class="sb-log" id="sbLog" title="Server log: click to open"><i data-i="terminal"></i><span id="sbLogLine">—</span></button>
+  <span class="sb-keys"><span><kbd>Esc</kbd> STOP</span><span><kbd>Space</kbd> preview</span><span><kbd>[ ]</kbd> speed</span><span><kbd>F</kbd> fit</span><span><kbd>← ↑ ↓ →</kbd> jog</span></span>
+</footer>
+<div id="logDrawer" class="surface" hidden><div class="pipbar"><i data-i="terminal"></i><span>Server log</span><small></small><button id="copyLog" aria-label="Copy the log" title="Copy the log"><i data-i="copy"></i></button><button id="closeLog" aria-label="Close log"><i data-i="close"></i></button></div><div id="logBody"></div></div>
+</div>
+<script type="module" src="js/boot.js"></script>
+</body>
+</html>

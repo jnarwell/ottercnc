@@ -26,6 +26,13 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ChangesAssociations=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+
+; An update (the app runs this with /SILENT /DIR=<install>, studio_desktop/install.py) replaces the
+; frozen runtime whole, so no module of the old build lingers. Data in %APPDATA% is not touched.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

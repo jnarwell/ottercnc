@@ -257,6 +257,14 @@ class WebShell:
         self.alert("Update check", "OtterCNC will check ottercnc.org for a newer version at launch."
                    if on else "OtterCNC will not check for updates at launch.")
 
+    def do_check_updates(self) -> None:
+        self.ctl.check_for_update(manual=True)
+
+    def do_restart(self) -> None:
+        why = self.ctl.restart()
+        if why:
+            self.alert(f"{paths.APP_NAME} can't restart now", core.restart_refused_text(why))
+
     def do_machine_settings(self) -> None:
         other = [m for m in paths.MACHINES if m != self.ctl.settings.machine][0]
         self.switch_to(other)
@@ -398,6 +406,8 @@ class WebShell:
         return False
 
     def decide_quit(self) -> None:
+        if self.ctl.refuse_update_quit():  # the machine turned busy: the update waits, nothing quits
+            return
         why = self.ctl.busy_reasons()
         if why and not self.opts.get("smoke"):
             if self.asking.is_set():  # already on screen

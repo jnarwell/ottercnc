@@ -334,6 +334,17 @@ class Shell(NSObject):
             self.update_item.setState_(1 if self.settings.update_check else 0)
 
     @objc.python_method
+    def do_check_updates(self):
+        threading.Thread(target=self.ctl.check_for_update, kwargs={"manual": True}, name="update-check",
+                         daemon=True).start()
+
+    @objc.python_method
+    def do_restart(self):
+        why = self.ctl.restart()
+        if why:
+            _alert(f"{paths.APP_NAME} can't restart now", core.restart_refused_text(why), ["OK"], 2)
+
+    @objc.python_method
     def do_machine_settings(self):
         choice = choose_machine(self.settings.machine, first_run=False)
         if choice:
@@ -530,6 +541,8 @@ class Shell(NSObject):
     def applicationShouldTerminate_(self, app):
         if self.ctl.quitting:
             return NS_TERMINATE_NOW
+        if self.ctl.refuse_update_quit():  # the machine turned busy: the update waits, nothing quits
+            return NS_TERMINATE_CANCEL
         why = self.ctl.busy_reasons()
         if not why or self.opts.get("smoke"):
             self.begin_quit(app)

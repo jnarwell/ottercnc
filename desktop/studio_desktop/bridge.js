@@ -54,30 +54,72 @@
       return JSON.stringify({ ready: true, ws: g.ws, link: g.link, connected: !!tw.connected, state: tw.state || null, doc: g.doc && g.doc.name, job: g.jobStatus || null });
     },
     toast,
-    // One quiet chip when the release feed names a newer build (core.Controller.check_for_update).
-    // The link opens the download page in the system browser; × hides it until the next launch.
-    async updateChip(version, page) {
+    // The update chip, bottom right (studio_desktop/updater.py drives it; s = {kind, version, page,
+    // pct, text, direct}). Clicks are queued for the app to collect (takeUpdateAction), the same
+    // way on every OS. With no file for this computer (direct false) it links the download page.
+    _updateActions: [],
+    takeUpdateAction() { return this._updateActions.shift() || null; },
+    async updateChip(s) {
       await whenReady().catch(() => null);
-      if (document.getElementById('ottercnc-update')) return true;
-      const chip = document.createElement('div');
-      chip.id = 'ottercnc-update';
-      chip.setAttribute('role', 'status');
-      chip.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 12px;border-radius:999px;background:#0A3042;color:#FFF4E0;font:12px system-ui,-apple-system,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.92';
-      const a = document.createElement('a');
-      a.href = page;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.textContent = `Update available: ${version}`;
-      a.title = 'Opens the OtterCNC download page';
-      a.style.cssText = 'color:#FFF4E0;text-decoration:none';
-      const x = document.createElement('button');
-      x.textContent = '×';
-      x.title = 'Hide';
-      x.setAttribute('aria-label', 'Hide update notice');
-      x.style.cssText = 'border:0;background:transparent;color:#FFF4E0;font-size:14px;line-height:1;cursor:pointer;padding:0 4px;opacity:.7';
-      x.onclick = () => chip.remove();
-      chip.append(a, x);
-      document.body.append(chip);
+      if (!document.body) return false;
+      let chip = document.getElementById('ottercnc-update');
+      if (chip && chip.dataset.dismissed === '1' && s.kind === 'offer' && !s.force) return true;
+      if (!chip) {
+        chip = document.createElement('div');
+        chip.id = 'ottercnc-update';
+        chip.setAttribute('role', 'status');
+        chip.setAttribute('aria-live', 'polite');
+        chip.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 12px;border-radius:999px;background:#0A3042;color:#FFF4E0;font:12px system-ui,-apple-system,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.95;max-width:560px';
+        document.body.append(chip);
+      }
+      chip.dataset.kind = s.kind;
+      chip.replaceChildren();
+      const btn = (label, title, act) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.title = title;
+        b.style.cssText = 'border:0;background:transparent;color:#FFF4E0;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px';
+        b.onclick = () => { this._updateActions.push(act); b.disabled = true; };
+        return b;
+      };
+      const span = (t) => { const e = document.createElement('span'); e.textContent = t; return e; };
+      const v = s.version;
+      if (s.kind === 'offer' && !s.direct) {
+        const a = document.createElement('a');
+        a.href = s.page; a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = `Update available: ${v}`;
+        a.title = 'Opens the OtterCNC download page';
+        a.style.cssText = 'color:#FFF4E0;text-decoration:none';
+        chip.append(a);
+      } else if (s.kind === 'offer') {
+        const b = btn(`Update to ${v}`, 'Download, check, install and restart OtterCNC', 'install');
+        b.id = 'ottercnc-update-go';
+        chip.append(b);
+      } else if (s.kind === 'downloading') {
+        chip.append(span(`Downloading ${v}…${s.pct >= 0 ? ' ' + s.pct + '%' : ''}`));
+      } else if (s.kind === 'verifying') {
+        chip.append(span('Checking the download…'));
+      } else if (s.kind === 'waiting') {
+        const e = span('Update after this job');
+        e.title = `Installs when the machine is idle, or when you quit (${s.text})`;
+        chip.append(e);
+      } else if (s.kind === 'installing') {
+        chip.append(span(`Installing ${v}… OtterCNC restarts`));
+      } else if (s.kind === 'manual') {
+        chip.append(span(`Downloaded ${v}: ${s.text}`));
+      } else if (s.kind === 'error') {
+        chip.append(span(`Update failed: ${s.text}`), btn('Retry', 'Download again', 'install'));
+      }
+      if (s.kind === 'offer' || s.kind === 'error' || s.kind === 'manual') {
+        const x = document.createElement('button');
+        x.textContent = '×';
+        x.title = 'Hide';
+        x.setAttribute('aria-label', 'Hide update notice');
+        x.style.cssText = 'border:0;background:transparent;color:#FFF4E0;font-size:14px;line-height:1;cursor:pointer;padding:0 4px;opacity:.7';
+        x.onclick = () => { chip.dataset.dismissed = '1'; chip.style.display = 'none'; this._updateActions.push('dismiss'); };
+        chip.append(x);
+      }
+      if (s.kind !== 'offer' || s.force) { chip.style.display = 'flex'; chip.dataset.dismissed = ''; }
       return true;
     },
     // The quit-mid-motion question for shells without a sheet (Windows, Linux). In the page, so

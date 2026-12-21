@@ -53,6 +53,22 @@ def in_progress(app, svc) -> list[str]:
     return why
 
 
+PAUSED_JOB_STATES = ("paused",)  # a job held at M0/M1 still owns the machine (running: jobs.running())
+
+
+def update_blockers(app, svc) -> list[str]:
+    """Why an update must not install or restart now: everything quitting would STOP for, plus
+    a job paused at M0/M1 (and Grbl Hold, which in_progress reports as machine Hold)."""
+    why = in_progress(app, svc)
+    try:
+        st = (getattr(app.jobs, "prog", None) or {}).get("state")
+        if st in PAUSED_JOB_STATES and not any(w.startswith("job") for w in why):
+            why.append(f"job {st}")
+    except Exception as exc:
+        why.append(f"job state unreadable ({exc!r})")
+    return why
+
+
 @dataclass
 class Embedded:
     gserve: object
@@ -76,6 +92,9 @@ class Embedded:
 
     def busy_reasons(self) -> list[str]:
         return in_progress(self.app, self.svc)
+
+    def update_blockers(self) -> list[str]:
+        return update_blockers(self.app, self.svc)
 
     def shutdown(self, reason: str = "Studio quit") -> list[str]:
         """Stop the machine if anything is in progress, then let go of everything. Returns

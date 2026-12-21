@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
-from . import about, fileopen, paths, server, update
+from . import about, fileopen, paths, server, update, updater
 
 SEEDED_FLAG = "__studio_desktop_seeded"
 STORAGE_SAVE_S = 15.0
@@ -31,7 +31,6 @@ OPEN_TYPES = ["svg", "dxf", "nc", "gcode", "ngc", "tap", "studio"]
 SMOKE_TIMEOUT_S = 90.0
 BRIDGE_JS = Path(__file__).with_name("bridge.js")
 WEBSITE = "https://ottercnc.org"
-CHIP_TRIES, CHIP_RETRY_S = 30, 2.0  # the update chip waits up to a minute for the page
 
 NAVY, CREAM = "#0A3042", "#FFF4E0"  # brand/BRAND.md
 LOADING_HTML = """<!DOCTYPE html><html><body style="margin:0;background:#0A3042;color:#FFF4E0;
@@ -53,6 +52,11 @@ QUIT_TITLE = "Quit and STOP the machine?"
 def quit_text(why: list[str]) -> str:
     return (f"In progress: {'; '.join(why)}.\n\nQuitting stops the machine now (feed hold, then reset). "
             "Homing is lost and the job does not resume by itself.")
+
+
+def restart_refused_text(why: list[str]) -> str:
+    return (f"In progress: {'; '.join(why)}.\n\nOtterCNC restarts only when no job is running, held or "
+            "paused and the machine is still. Finish or stop the job first.")
 
 
 class JsCall(NamedTuple):
@@ -144,7 +148,9 @@ def relaunch_command(pid: int, frozen: bool, executable: str, argv: list[str],
                                                if keep else "")]
     if frozen and platform == "darwin":
         bundle = Path(executable).resolve().parents[2]  # Studio.app/Contents/MacOS/Studio
-        tail = f'open -n "{bundle}"'
+        from .install import keep_args  # data root, debug…: the same options again (not files)
+        extra = keep_args(keep)
+        tail = f'open -n "{bundle}"' + (" --args " + " ".join(f'"{a}"' for a in extra) if extra else "")
     else:
         target = os.environ.get("APPIMAGE") or executable  # an AppImage relaunches itself
         tail = " ".join(f'"{a}"' for a in [target, *keep])
@@ -172,7 +178,15 @@ class Controller:
     relaunch_after_quit: bool = False
     exit_code: int = 0
     last_storage: str | None = None
+    update_quit: bool = False  # this quit is "Update now": install, then start the new build
     _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self) -> None:
+        self.updater = updater.Updater(self)
+
+    def run_page(self, body: str, args: dict, done=None) -> None:
+        """An async function body in the page, on the UI thread; done(result, error_text)."""
+        self.shell.on_ui(self.shell.run_js, JsCall(body, args), done)
 
     @property
     def machine_label(self) -> str:
@@ -224,25 +238,60 @@ class Controller:
         self.shell.on_ui(self.shell.show_page, emb.url)
         if self.opts.get("smoke"):
             threading.Thread(target=self.smoke, name="studio-smoke", daemon=True).start()
-        elif self.settings.update_check:
-            threading.Thread(target=self.check_for_update, name="update-check", daemon=True).start()
+        else:
+            update.clear_downloads(self.root)  # an update installed last time leaves its file behind
+            if self.settings.update_check:
+                threading.Thread(target=self.check_for_update, name="update-check", daemon=True).start()
 
-    # ---- update check (settings.json "update_check", default on)
-    def check_for_update(self, url: str | None = None) -> update.Update | None:
-        """One GET of the release feed; a newer build puts one quiet chip in the page."""
-        found = update.check(about.version_info(), url)
+    # ---- updates (update.py, install.py, updater.py; settings.json "update_check", default on)
+    def check_for_update(self, url: str | None = None, manual: bool = False) -> update.Update | None:
+        """One GET of the release feed; a newer build puts the update chip in the page. From
+        the menu (manual), "up to date" and failures are said in a dialog too."""
+        cur = about.version_info()
+        found, err = update.fetch(cur, url)
         if found is not None:
-            self.show_update_chip(found)
+            self.updater.offer(found, force=manual)
+        elif manual:
+            if err is not None:
+                self.shell.on_ui(self.shell.alert, "Couldn't check for updates",
+                                 f"ottercnc.org did not answer ({err}). Try again when online.")
+            elif not update._VERSION.match(str(cur.get("version"))):
+                self.shell.on_ui(self.shell.alert, "Run from source",
+                                 "This copy of OtterCNC runs from source: update it with git.")
+            else:
+                self.shell.on_ui(self.shell.alert, "OtterCNC is up to date",
+                                 f"Version {cur.get('version')} (build {cur.get('build', '?')}) is the newest.")
         return found
 
-    def show_update_chip(self, found: update.Update, tries: int = CHIP_TRIES) -> None:
-        """The page may still be loading (or be the Starting page): try again until it takes."""
-        def done(result, err):
-            if (err is not None or not result) and tries > 1 and not self.quitting:
-                threading.Timer(CHIP_RETRY_S, self.show_update_chip, (found, tries - 1)).start()
-        self.shell.on_ui(self.shell.run_js, JsCall(
-            "return window.studioDesktop ? await window.studioDesktop.updateChip(v, page) : false;",
-            {"v": found.version, "page": found.page}), done)
+    def update_blockers(self) -> list[str]:
+        """Asked of the server right before installing or restarting."""
+        emb = self.embedded
+        return emb.update_blockers() if emb is not None else []
+
+    def quit_for_update(self) -> None:
+        self.update_quit = True
+        self.shell.on_ui(self.shell.request_quit)
+
+    def refuse_update_quit(self) -> bool:
+        """Called by the shell's quit path: True (and back to waiting) when this is the update's
+        quit and the machine turned busy since the check. The quit is then cancelled quietly."""
+        if not self.update_quit:
+            return False
+        why = self.update_blockers()
+        if not why:
+            return False
+        self.update_quit = False
+        self.updater.quit_refused(why)
+        return True
+
+    def restart(self) -> list[str]:
+        """OtterCNC > Restart: refused (reasons returned) while a job runs or the machine moves."""
+        why = self.update_blockers()
+        if why:
+            return why
+        self.relaunch_after_quit = True
+        self.shell.on_ui(self.shell.request_quit)
+        return []
 
     def page_loaded(self) -> None:
         """The Studio page (not the loading page) finished loading: hand it the queued files."""
@@ -289,6 +338,8 @@ class Controller:
             why = emb.shutdown("Studio quit")
             if why:
                 print(f"desktop: quit mid-motion, machine stopped ({'; '.join(why)})", flush=True)
+        if self.updater.finish(relaunch=self.update_quit or self.relaunch_after_quit):
+            self.relaunch_after_quit = False  # the update's helper starts the new build
         if self.relaunch_after_quit:
             self.relaunch_after_quit = False
             relaunch()

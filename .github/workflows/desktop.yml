@@ -149,6 +149,8 @@ jobs:
           cp art/OtterCNC-windows-x64/OtterCNC-Setup.exe    out/OtterCNC-windows-x64-Setup.exe
           cp art/OtterCNC-windows-x64/OtterCNC-windows-x64.zip out/OtterCNC-windows-x64.zip
           cp art/OtterCNC-linux-x86_64/OtterCNC-*.AppImage  out/OtterCNC-linux-x86_64.AppImage
+          # the app refuses an update whose SHA-256 is not in this file (studio_desktop/update.py)
+          (cd out && sha256sum OtterCNC-* > SHA256SUMS && cat SHA256SUMS)
           ls -la out
       - name: Publish as the latest release
         env:

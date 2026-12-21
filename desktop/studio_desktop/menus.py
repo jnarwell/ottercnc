@@ -36,7 +36,9 @@ def menubar() -> list[tuple[str, list]]:
         Item(f"About {APP}", "app:about", mods=0),
         SEP,
         Item("Machine Settings…", "app:machine_settings", ","),
+        Item("Check for Updates…", "app:check_updates", mods=0),
         Item("Check for Updates at Launch", "app:toggle_update_check", mods=0),
+        Item(f"Restart {APP}", "app:restart", mods=0),
         SEP,
         Item("Services", submenu=("services",), mods=0),
         SEP,
@@ -160,7 +162,9 @@ def portable_menubar() -> list[tuple[str, list]]:
         if title == "File":
             keep += [SEP, Item("Settings…", "app:machine_settings")] if "Settings…" not in [
                 i.title for i in keep if i is not SEP] else []
-            keep += [Item("Check for Updates at Launch", "app:toggle_update_check")]
+            keep += [Item("Check for Updates…", "app:check_updates"),
+                     Item("Check for Updates at Launch", "app:toggle_update_check"),
+                     Item(f"Restart {APP}", "app:restart")]
             exit_ = [i for i in keep if i is not SEP and i.title == "Exit"]
             keep = [i for i in keep if i not in exit_] + [SEP] + exit_
         if title == "Help":

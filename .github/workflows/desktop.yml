@@ -106,6 +106,16 @@ jobs:
             "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('ok') else 1)" \
             "$SMOKE_DATA/logs/smoke.json"
 
+      - name: Windows crash details (.NET and application errors)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-30)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -match '\.NET Runtime|Application Error|WebView' } |
+            Select-Object -First 6 | ForEach-Object { "---- $($_.ProviderName) $($_.TimeCreated)"; $_.Message }
+          Get-ChildItem desktop\dist\OtterCNC\_internal\webview\lib -ErrorAction SilentlyContinue | Select-Object Name
+          Get-ChildItem desktop\dist\OtterCNC\_internal -Filter "Python.Runtime*" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+
       - name: No processes left behind
         if: always()
         run: |
@@ -130,7 +140,8 @@ jobs:
   # redirects to its files (website/functions/download/[os].js).
   release:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # one platform failing does not hold back the others: a missing file sends its site button to the download page
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -144,11 +155,13 @@ jobs:
       - name: Name the files for each platform
         run: |
           mkdir out
-          cp art/OtterCNC-macos-arm64/OtterCNC.dmg          out/OtterCNC-mac-apple-silicon.dmg
-          cp art/OtterCNC-macos-x86_64/OtterCNC.dmg         out/OtterCNC-mac-intel.dmg
-          cp art/OtterCNC-windows-x64/OtterCNC-Setup.exe    out/OtterCNC-windows-x64-Setup.exe
-          cp art/OtterCNC-windows-x64/OtterCNC-windows-x64.zip out/OtterCNC-windows-x64.zip
-          cp art/OtterCNC-linux-x86_64/OtterCNC-*.AppImage  out/OtterCNC-linux-x86_64.AppImage
+          take() { if ls $1 >/dev/null 2>&1; then cp $1 "out/$2"; else echo "missing (that build failed): $2"; fi; }
+          take "art/OtterCNC-macos-arm64/OtterCNC.dmg"              OtterCNC-mac-apple-silicon.dmg
+          take "art/OtterCNC-macos-x86_64/OtterCNC.dmg"             OtterCNC-mac-intel.dmg
+          take "art/OtterCNC-windows-x64/OtterCNC-Setup.exe"        OtterCNC-windows-x64-Setup.exe
+          take "art/OtterCNC-windows-x64/OtterCNC-windows-x64.zip"  OtterCNC-windows-x64.zip
+          take "art/OtterCNC-linux-x86_64/OtterCNC-*.AppImage"      OtterCNC-linux-x86_64.AppImage
+          ls out/OtterCNC-* >/dev/null  # nothing built: no release
           # the app refuses an update whose SHA-256 is not in this file (studio_desktop/update.py)
           (cd out && sha256sum OtterCNC-* > SHA256SUMS && cat SHA256SUMS)
           ls -la out

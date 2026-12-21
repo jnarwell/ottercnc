@@ -64,15 +64,53 @@ class Material:
     fz_scale: float    # chip-load ceiling relative to 6061
     h_min: float       # mm: smallest chip that cuts rather than rubs
     source: str
+    label: str = ""
+    group: str = "Metals"
+    confidence: str = "estimated"   # estimated: a cited figure | default: no citation, a starting guess
+    margin: float = 0.3             # relative uncertainty on kt (and the force it predicts)
 
+
+# Values without a citation are confidence "default" with a wide margin: the solver widens its
+# force uncertainty by `margin` and says the material is a guess. A test cut replaces them.
+NO_CITE = ("no citation: Studio's starting estimate (order of magnitude for the material class); "
+           "treat as a guess until a test cut on scrap or a Learn test measures it")
+DEFAULT_MARGIN = 0.8
 
 MATERIALS = {
-    "6061": Material("6061", 750.0, 1200.0, 1.0, 0.004, "edge_model.KT; Al has no practical vc ceiling on a router"),
-    "brass 360": Material("brass 360", 900.0, 600.0, 0.9, 0.004, "edge_model.KT; Sandvik N-group"),
+    "6061": Material("6061", 750.0, 1200.0, 1.0, 0.004, "edge_model.KT; Al has no practical vc ceiling on a router",
+                     "6061 aluminium", "Aluminium", "estimated", 0.3),
+    "brass 360": Material("brass 360", 900.0, 600.0, 0.9, 0.004, "edge_model.KT; Sandvik N-group",
+                          "Brass 360", "Copper alloys", "estimated", 0.3),
     "1018 steel": Material("1018 steel", 2100.0, 150.0, 0.4, 0.006,
-                           "edge_model.KT; EDGE.md (AlTiN 1/8 in at 109 m/min in window)"),
-    "304 stainless": Material("304 stainless", 2600.0, 100.0, 0.3, 0.008, "edge_model.KT"),
+                           "edge_model.KT; EDGE.md (AlTiN 1/8 in at 109 m/min in window)", "1018 steel", "Steel",
+                           "estimated", 0.3),
+    "304 stainless": Material("304 stainless", 2600.0, 100.0, 0.3, 0.008, "edge_model.KT", "304 stainless", "Steel",
+                              "estimated", 0.3),
+    # wood: cut across and along the grain; the force is far below aluminium's, the chip must stay
+    # thick (a thin chip burns), so h_min is high and the chip ceiling generous
+    "hard maple": Material("hard maple", 120.0, 2000.0, 2.0, 0.02, NO_CITE, "Hard maple", "Wood", "default", DEFAULT_MARGIN),
+    "red oak": Material("red oak", 110.0, 2000.0, 2.0, 0.02, NO_CITE, "Red oak", "Wood", "default", DEFAULT_MARGIN),
+    "walnut": Material("walnut", 90.0, 2000.0, 2.0, 0.02, NO_CITE, "Black walnut", "Wood", "default", DEFAULT_MARGIN),
+    "pine": Material("pine", 50.0, 2000.0, 2.2, 0.025, NO_CITE, "Pine (softwood)", "Wood", "default", DEFAULT_MARGIN),
+    "mdf": Material("mdf", 70.0, 2000.0, 2.0, 0.02, NO_CITE, "MDF", "Wood", "default", DEFAULT_MARGIN),
+    "birch plywood": Material("birch plywood", 100.0, 2000.0, 1.8, 0.02, NO_CITE, "Birch plywood", "Wood", "default",
+                              DEFAULT_MARGIN),
+    # plastics: heat is the limit (they melt and weld to the flute), so vc_max is low and h_min high
+    "acrylic": Material("acrylic", 150.0, 400.0, 1.2, 0.02, NO_CITE, "Acrylic (cast PMMA)", "Plastics", "default",
+                        DEFAULT_MARGIN),
+    "hdpe": Material("hdpe", 60.0, 500.0, 1.6, 0.03, NO_CITE, "HDPE", "Plastics", "default", DEFAULT_MARGIN),
+    "delrin": Material("delrin", 130.0, 600.0, 1.4, 0.02, NO_CITE, "Delrin (acetal)", "Plastics", "default",
+                       DEFAULT_MARGIN),
+    # FR4: glass-fibre epoxy, abrasive: wear (vc) rather than force limits it
+    "fr4": Material("fr4", 300.0, 250.0, 0.6, 0.005, NO_CITE, "PCB FR4", "Composites", "default", DEFAULT_MARGIN),
 }
+WOODS = tuple(k for k, m in MATERIALS.items() if m.group == "Wood")
+
+
+def material_dict(m: Material) -> dict:
+    return {"key": m.key, "label": m.label or m.key, "group": m.group, "kt_n_per_mm2": m.kt,
+            "vc_max_m_min": m.vc_max, "fz_scale": m.fz_scale, "h_min_mm": m.h_min,
+            "confidence": m.confidence, "margin": m.margin, "source": m.source}
 
 
 class SpecError(ValueError):

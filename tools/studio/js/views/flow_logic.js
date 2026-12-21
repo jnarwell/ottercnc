@@ -90,6 +90,7 @@ export function planWords(result, doc) {
     const f = byId[fid] || { name: fid, intent: {} };
     if (!c || typeof c !== 'object') return { fid, name: f.name, ok: false, text: `${f.name}: no plan holds what you asked for on this machine.` };
     const tol = f.intent && f.intent.tolerance_mm;
+    if (!c) return { fid, name: f.name, ok: false, text: `${f.name}: no plan the model predicts holds ${tol ? `±${fmt(tol, 3)} mm` : 'what it needs'} on this machine. Loosen the tolerance, or see how it was chosen below.` };
     const misses = c.pred_error_mm != null && tol ? c.pred_error_mm > tol : false;
     const holds = c.pred_error_mm != null && tol
       ? `${misses ? 'MISSES' : 'holds'} ±${fmt(tol, 2)} (predicted ${fmt(c.pred_error_mm * 1000, 0)} µm)` : '';

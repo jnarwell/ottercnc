@@ -298,7 +298,8 @@ def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
     gi = 0
     for opp in tj.ops:
         it = opp.feature.intent
-        budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma, spec.deflection_comp)
+        budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma, spec.deflection_comp,
+                                        M.runout_mm(tool))
         rpm = opp.rpm
         base_link = float(opp.cand["f_clear"])
         ramp_cap = float(opp.cand["f_ramp"])

@@ -2,7 +2,7 @@
 
 profile.json, exactly (another agent's intent engine reads it):
 
-  {"id", "name", "kind": "router|mill|lathe|printer", "controller",
+  {"schema_version": 1, "id", "name", "kind": "router|mill|lathe|printer", "controller",
    "params": {KEY: {"value", "unit", "confidence": "measured|estimated|default", "sigma",
                     "source": "file or test id", "date": "YYYY-MM-DD"}}}
 
@@ -26,9 +26,15 @@ import dataroot
 
 REPO = dataroot.data_root(Path(__file__).resolve().parents[2])  # or STUDIO_DATA_ROOT
 MACHINES_ROOT = REPO / "machines"
+# example machines shipped with the code (CC BY 4.0, examples/machines/LICENSE): a fresh data
+# root starts with them; measured numbers live only in profile files, never in code
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "machines"
 KINDS = ("router", "mill", "lathe", "printer")
 CONFIDENCE = ("measured", "estimated", "default")
-TOP_FIELDS = ("id", "name", "kind", "controller", "params")
+# profiles are collected as a dataset: bump SCHEMA_VERSION on any format change and teach
+# upgrade_profile to read the older one (a newer file is refused, never misread)
+SCHEMA_VERSION = 1
+TOP_FIELDS = ("schema_version", "id", "name", "kind", "controller", "params")
 PARAM_FIELDS = ("value", "unit", "confidence", "sigma", "source", "date")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -55,6 +61,7 @@ KEYS: dict[str, tuple[str, str]] = {
     "runner_feed_cap_xy_mm_min": ("mm/min", "num"),
     "runner_feed_cap_z_mm_min": ("mm/min", "num"),
     "spindle_power_w": ("W", "num"),
+    "spindle_max_rpm": ("rpm", "num"),  # the control's limit (VMCs report it; a router's dial map has none)
     # closed-loop controllers (LinuxCNC servo machines): following error as an instrument
     # (servo_ferror.py, docs/prior-art/linuxcnc-techniques.md section 4); None elsewhere
     "servo_lag_s": ("s", "amap"),
@@ -96,7 +103,7 @@ def _p(value, unit: str, sigma=None, confidence: str = "default", source: str = 
 # Typical values per kind, all confidence "default": a starting point the intent engine may use
 # with wide margins, never a claim about this machine. None = not applicable / no sensible default.
 _NEW = {"chatter_onset_ap_mm": None, "mic_clipped_dials": None, "runner_feed_cap_xy_mm_min": None,
-        "runner_feed_cap_z_mm_min": None, "spindle_power_w": None, **{k: None for k in PRIOR_ART_KEYS},
+        "runner_feed_cap_z_mm_min": None, "spindle_power_w": None, "spindle_max_rpm": None, **{k: None for k in PRIOR_ART_KEYS},
         **{k: None for k in LATER_KEYS}}
 _DEFAULTS: dict[str, dict[str, object]] = {
     "router": {"stiffness_x_n_per_mm": 40.0, "stiffness_y_n_per_mm": 40.0, "lost_motion_x_um": 50.0,
@@ -217,8 +224,12 @@ def validate_param(key: str, p: dict) -> None:
 
 
 def validate_profile(p: dict) -> dict:
+    """The profile, valid and at the current schema version (a version-0 dict is upgraded)."""
+    p = upgrade_version(p)
     if not isinstance(p, dict) or tuple(sorted(p)) != tuple(sorted(TOP_FIELDS)):
         raise ProfileError(f"profile fields must be exactly {TOP_FIELDS}")
+    if p["schema_version"] != SCHEMA_VERSION:
+        raise ProfileError(f"schema_version must be {SCHEMA_VERSION}, got {p['schema_version']!r}")
     check_id(p["id"])
     if p["kind"] not in KINDS:
         raise ProfileError(f"kind must be one of {KINDS}")
@@ -258,7 +269,25 @@ def write_json(path: Path, data: dict) -> None:
     _atomic_write(path, json.dumps(data, indent=1, sort_keys=False) + "\n")
 
 
+def ensure_examples(root: Path | None = None) -> list[str]:
+    """A data root with no machines yet gets the shipped examples (once: a root that holds any
+    machine is left alone). Returns the ids written."""
+    r = _root(root)
+    if (r.exists() and any(r.glob("*/profile.json"))) or not EXAMPLES.is_dir():
+        return []
+    done = []
+    for src in sorted(EXAMPLES.glob("*/profile.json")):
+        prof = validate_profile(upgrade_profile(json.loads(src.read_text())))
+        save_profile(prof, root)
+        append_history(prof["id"], {"key": None, "before": None, "after": None, "actor": "studio",
+                                    "evidence": {"event": "example", "file": f"examples/machines/{src.parent.name}/profile.json",
+                                                 "licence": "CC BY 4.0"}}, root)
+        done.append(prof["id"])
+    return done
+
+
 def load_profile(machine_id: str, root: Path | None = None) -> dict:
+    ensure_examples(root)
     path = machine_dir(machine_id, root) / "profile.json"
     if not path.exists():
         raise ProfileError(f"no machine {machine_id!r} (no {path})")
@@ -270,9 +299,13 @@ def load_profile(machine_id: str, root: Path | None = None) -> dict:
 
 
 def upgrade_profile(data: dict) -> dict:
-    """A profile saved before new keys existed gets them as template defaults (confidence
-    "default", never "measured"). Returns a new dict; unknown keys are left for validate to refuse."""
-    if not isinstance(data, dict) or not isinstance(data.get("params"), dict) or data.get("kind") not in KINDS:
+    """An older profile, read as the current version: version 0 (no schema_version) gains the
+    field; keys added since get template defaults (confidence "default", never "measured").
+    A newer version is refused. Returns a new dict; unknown keys are left for validate to refuse."""
+    if not isinstance(data, dict):
+        return data
+    data = upgrade_version(data)
+    if not isinstance(data.get("params"), dict) or data.get("kind") not in KINDS:
         return data
     missing = set(KEYS) - set(data["params"])
     if not missing:
@@ -281,9 +314,20 @@ def upgrade_profile(data: dict) -> dict:
     return {**data, "params": {**data["params"], **{k: tmpl[k] for k in missing}}}
 
 
+def upgrade_version(data):
+    """Only the format step: no schema_version is version 0 (the first format, same fields) and
+    gains it; a newer version is refused. Returns a new dict (or the argument when nothing to do)."""
+    if not isinstance(data, dict):
+        return data
+    v = data.get("schema_version", 0)
+    if isinstance(v, int) and not isinstance(v, bool) and v > SCHEMA_VERSION:
+        raise ProfileError(f"profile schema_version {v} is newer than this Studio reads ({SCHEMA_VERSION}): update Studio")
+    return {"schema_version": SCHEMA_VERSION, **data} if v == 0 else data
+
+
 def save_profile(profile: dict, root: Path | None = None) -> None:
-    validate_profile(profile)
-    write_json(machine_dir(profile["id"], root) / "profile.json", profile)
+    p = validate_profile(profile)
+    write_json(machine_dir(p["id"], root) / "profile.json", p)
 
 
 def append_history(machine_id: str, entry: dict, root: Path | None = None) -> dict:
@@ -309,7 +353,7 @@ def create_machine(machine_id: str, name: str, kind: str, controller: str = "",
     check_id(machine_id)
     if (machine_dir(machine_id, root) / "profile.json").exists():
         raise ProfileError(f"machine {machine_id!r} already exists")
-    prof = {"id": machine_id, "name": str(name), "kind": kind, "controller": str(controller),
+    prof = {"schema_version": SCHEMA_VERSION, "id": machine_id, "name": str(name), "kind": kind, "controller": str(controller),
             "params": template(kind)}
     save_profile(prof, root)
     append_history(machine_id, {"key": None, "before": None, "after": None, "actor": actor,
@@ -318,6 +362,7 @@ def create_machine(machine_id: str, name: str, kind: str, controller: str = "",
 
 
 def list_machines(root: Path | None = None) -> list[dict]:
+    ensure_examples(root)
     r = _root(root)
     sel = selected_machine(root)
     out = []
@@ -379,11 +424,15 @@ def apply_update(machine_id: str, new: dict[str, dict], evidence: dict, actor: s
 SERVO_KEYS = frozenset(LATER_KEYS)  # meaningful only where following error is reported (LinuxCNC)
 
 
+VMC_KEYS = frozenset({"spindle_max_rpm"})  # read from a VMC's control (Haas); a router has a dial
+
+
 def keys_for(profile: dict) -> tuple[str, ...]:
-    """The keys that apply to this machine: servo/following-error keys only on LinuxCNC machines."""
-    if "linuxcnc" in str(profile.get("controller") or "").lower():
-        return KEYS
-    return tuple(k for k in KEYS if k not in SERVO_KEYS)
+    """The keys that apply to this machine: servo/following-error keys only on LinuxCNC machines,
+    the control-reported spindle limit only on a Haas."""
+    c = str(profile.get("controller") or "").lower()
+    skip = (set() if "linuxcnc" in c else set(SERVO_KEYS)) | (set() if "haas" in c else set(VMC_KEYS))
+    return tuple(k for k in KEYS if k not in skip)
 
 
 def coverage(profile: dict) -> dict:

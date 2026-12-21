@@ -61,6 +61,7 @@ def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
         "features": plan.features,
         "next_test": plan.report.get("next_test"),
         "optimize": {"tried": plan.report["tried"], "wall_s": plan.report["wall_s"]},
+        "search": _search(plan.report),
         "predicted_time_s": plan.report.get("predicted_time_s"),
         "jobs": [{"name": tj.name, "tool": tj.tool.key, "dials": tj.dials, "moves": len(tj.moves()),
                   "segments": tj.segments,
@@ -70,10 +71,33 @@ def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
     }
 
 
-def solve(job_spec: dict, root: Path | None = None, progress=None) -> dict:
+SEARCH_KEYS = ("time_s", "pred_error_mm", "tool_wear", "tool", "dial", "strategy", "ap_mm", "ae_frac", "binding")
+
+
+def _search(report: dict) -> dict:
+    """Per feature, what the sweep searched and its time-vs-error Pareto front (the planner's numbers)."""
+    out = {}
+    for fid, fx in report.get("features", {}).items():
+        pick = lambda r: {k: r[k] for k in SEARCH_KEYS if k in r} if r else None  # noqa: E731
+        out[fid] = {"tried": fx["tried"], "feasible": fx["feasible"], "searched": fx.get("searched"),
+                    "frontier": [pick(r) for r in fx["frontier"]], "chosen": pick(fx["chosen"]),
+                    "chosen_on_frontier": fx["chosen_on_frontier"], "rejected": fx["rejected"],
+                    "priority": fx["priority"], "tolerance_mm": fx["tolerance_mm"],
+                    "stickout_hint": fx.get("stickout_hint"), "assembly": fx.get("assembly"),
+                    "cut_direction": fx.get("cut_direction"), "open_theses": fx.get("open_theses")}
+    return out
+
+
+def solve(job_spec: dict, root: Path | None = None, progress=None, library: list[dict] | None = None) -> dict:
+    """library: the shop's tool library (intent.toollib); tools the plan chose that are not in it
+    come back as "not_in_library" (the person must buy, borrow or swap them)."""
     s, prof = _load(job_spec, root)
     plan = S.solve(s, prof, progress)
     d = json.loads(json.dumps(_plan_dict(plan, job_spec), default=_plain))  # what the client will hold
+    if library is not None:
+        from intent import toollib as TL
+        used = [c["tool"] for c in d["choices"].values() if c] + [j["tool"] for j in d["jobs"]]
+        d["not_in_library"] = TL.missing(library, used)
     d["plan_id"] = plan_fingerprint(d)
     with _PLANS_LOCK:
         _PLANS[d["plan_id"]] = plan
@@ -86,7 +110,8 @@ def solve(job_spec: dict, root: Path | None = None, progress=None) -> dict:
 def _stable(plan: dict) -> str:
     """The plan's content without what changes between identical solves (the sweep's wall time)."""
     from agentapi.approvals import canonical
-    body = {k: v for k, v in plan.items() if k not in ("plan_id", "optimize")}
+    # not_in_library: the shop's library checked against the plan afterwards, not the planner's output
+    body = {k: v for k, v in plan.items() if k not in ("plan_id", "optimize", "not_in_library")}
     body["tried"] = (plan.get("optimize") or {}).get("tried")
     return hashlib.sha256(canonical(body).encode()).hexdigest()
 
@@ -195,6 +220,16 @@ def _post(app, b: dict, root: Path | None, progress=None) -> dict:
             "job_ids": _simjobs.job_ids(app, out), "sim": _simjobs.is_sim(app)}
 
 
+def _library(app) -> list[dict] | None:
+    """The shop's tool library, synced into the planner's tools (None without a server app)."""
+    if app is None:
+        return None
+    from intent import toollib as TL
+    lib = TL.load(TL.path_for(app))
+    TL.sync(lib)
+    return lib
+
+
 def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     """GET  /api/intent/profile[?machine=id]
        POST /api/intent/optimize {job_spec, async?}   /api/intent/solve {job_spec, async?}
@@ -231,10 +266,13 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if isinstance(spec, dict) and not spec.get("machine"):
                 spec = {**spec, "machine": _default_machine(app)}
         if route == "optimize":
+            _library(app)
             work = lambda rep: optimize(spec, root, rep)  # noqa: E731
         elif route == "solve":
-            def work(rep, spec=spec):
-                d = solve(spec, root, rep)
+            lib = _library(app)
+
+            def work(rep, spec=spec, lib=lib):
+                d = solve(spec, root, rep, lib)
                 try:
                     keep_plan(app, d)
                 except OSError:  # a plan that cannot be kept is still a plan

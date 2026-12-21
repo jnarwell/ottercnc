@@ -1,5 +1,5 @@
 // First run (re-runnable from Help): what you want to make -> your machines (found on USB, a
-// LinuxCNC bridge by address, the simulator, a profile file) -> the equipment you have -> the AI
+// LinuxCNC bridge by address, a Haas by IP (read only: MTConnect, then MDC), the simulator, a profile file) -> the equipment you have -> the AI
 // assistant (off unless you turn it on) -> the tests worth running first and a first job.
 // Every answer is saved in the user's settings as it is given.
 import { h, icon } from '../core/dom.js';
@@ -11,7 +11,7 @@ const STEPS = [['goals', 'What you make'], ['machines', 'Your machines'], ['equi
 
 export function openFirstRun(app, { step = 'goals' } = {}) {
   const layer = document.getElementById('layer');
-  let cur = step, found = null, scanning = false, bridge = { host: '', port: 7781, code: '', res: null }, catalog = null, next = null;
+  let cur = step, found = null, scanning = false, bridge = { host: '', port: 7781, code: '', res: null }, haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false }, catalog = null, next = null;
   const s = () => app.settings();
 
   const box = h('div', { class: 'firstrun', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Set up Studio' });
@@ -83,9 +83,43 @@ export function openFirstRun(app, { step = 'goals' } = {}) {
       h('div', { class: 'row wrap' }, host, port, button('Check', { onClick: async () => { const r = await app.post('/api/discover/bridge', { host: bridge.host, port: bridge.port }); bridge.res = r.ok ? r.data : { ok: false, error: r.error }; paint(); } }),
         bridge.res ? (bridge.res.ok ? h('span', { class: 'row' }, code, button('Pair and add', { kind: 'primary', onClick: () => add({ from: 'bridge', kind: undefined, host: bridge.host, port_number: bridge.port, code: bridge.code }, `LinuxCNC on ${bridge.host}`) })) : h('span', { class: 'note bad' }, bridge.res.error)) : null),
       h('div', { class: 'note' }, (found && found.network && (found.network.bridges || []).length) ? 'Studio connects at Watch: it reads the machine and sends nothing until you raise the level in Control.' : 'Run studio-bridge on the LinuxCNC computer (docs/linuxcnc/QUICKSTART.md). It prints a pairing code; type its address if it is not listed.'),
+      ...haasSection(mine),
       h('h3', { class: 'subh' }, 'From a profile file'),
       h('div', { class: 'row' }, button('Import a profile file…', { icon: 'import', onClick: () => importFile() }), button('Browse community profiles', { icon: 'library', onClick: () => { close(false); app.setTab('machines'); setTimeout(() => window.__studio && window.__studio.C.run('studio.machines.library'), 300); } })),
       mine.length ? h('div', { class: 'note ok' }, `Your machines: ${mine.map(m => m.name).join(', ')}`) : null];
+  }
+  function haasSection(mine) {
+    const sim = found && found.haas_sim;
+    if (sim && !haas.host) Object.assign(haas, { host: sim.host, mtc: sim.mtc_port, mdc: sim.mdc_port });
+    const host = h('input', { class: 'tin', type: 'text', placeholder: 'IP address', value: haas.host, 'aria-label': 'Haas IP address', 'data-tip': 'On the control: Settings > Network' });
+    host.addEventListener('input', () => { haas.host = host.value.trim(); haas.res = null; });
+    const port = (key, label, tip) => {
+      const el = h('input', { class: 'tin', type: 'number', value: String(haas[key]), min: '1', max: '65535', style: { width: '80px' }, 'aria-label': label, 'data-tip': tip });
+      el.addEventListener('input', () => { haas[key] = +el.value; haas.res = null; });
+      return el;
+    };
+    const check = async () => {
+      haas.busy = true; paint();
+      const r = await app.post('/api/haas/probe', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
+      haas.busy = false; haas.res = r.ok ? r.data : { ok: false, message: r.error }; paint();
+    };
+    const res = haas.res;
+    const has = mine.some(m => m.connection.kind === 'haas' && m.connection.host === haas.host);
+    const found2 = res && res.ok ? h('div', { class: 'found' }, icon('machine', 18), h('div', { class: 'grow' },
+      h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'note' }, [res.mtconnect ? 'MTConnect' : null, res.mdc ? 'MDC' : null].filter(Boolean).join(' + ') + ' · read only')),
+    has ? h('span', { class: 'badge ok' }, 'added') : button('Add', { kind: 'primary', tip: 'Reads the control: model, travels, tools, work offsets', onClick: async () => {
+      haas.busy = true; paint();
+      const r = await app.post('/api/haas/add', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
+      haas.busy = false;
+      if (!r.ok) { toast(r.error, 'bad', { title: 'Add Haas' }); paint(); return; }
+      await app.reloadSettings();
+      toast(`Added ${r.data.name}: read ${r.data.tools} tools from the control`, 'ok');
+      paint();
+    } })) : null;
+    return [h('h3', { class: 'subh' }, 'Haas on the network'),
+      h('div', { class: 'row wrap' }, host, port('mtc', 'MTConnect port', 'MTConnect port (8082 on the Haas)'), port('mdc', 'MDC port', 'Setting 143 on the Haas'),
+        button(haas.busy ? 'Checking…' : 'Check', { disabled: haas.host ? (haas.busy ? 'Checking' : '') : 'Enter the IP address', onClick: check })),
+      found2 ? h('div', { class: 'foundlist' }, found2) : res ? h('div', { class: 'note bad' }, res.message) : null];
   }
   function importFile() {
     const inp = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' } });

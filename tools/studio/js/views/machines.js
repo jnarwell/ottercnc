@@ -1,4 +1,4 @@
-// Machines tab: your machines (settings), the community library of profile files, and for the
+// Machines tab: your machines (settings), the starting templates and the tool library, and for the
 // selected machine its page: what it can hold (every profile value with confidence, source and
 // age), the equipment on hand, its history, and the Learn tests ranked "most valuable next" for
 // this machine and the user's goals. Each test opens the guided wizard over /api/learn/* (the
@@ -11,6 +11,8 @@ import { toast, modal, holdToConfirm, menu } from '../ui/overlay.js';
 import { createPanes } from '../ws/control_panes.js';
 import { soft, taskBar } from '../ws/tasks.js';
 import { emptyState } from '../ws/mfg_sim.js';
+import { toolLibrary } from './toollib_view.js';
+import { probeCard, importFromUrl, exportBundle } from './machine_extra.js';
 import { keyWords, plainError, plainNote } from '../core/humane.js';
 
 const GROUPS = [
@@ -35,6 +37,8 @@ export function machinesView(app) {
   const avail = () => app.available('learn');
   const notHere = () => (avail() === false ? app.NOT_HERE('learn') : '');
   const mid = () => st.machine;
+  const tools = toolLibrary(app, { paint: () => paint(), onBack: () => { st.view = 'programme'; paint(); } });
+  const probes = {};
 
   // ---------------------------------------------------------------- data
   async function load() {
@@ -74,7 +78,10 @@ export function machinesView(app) {
     { id: 'studio.machines.add', ws: W, label: 'Add a machine…', short: 'Add', icon: 'plus', run: () => app.openFirstRun({ step: 'machines' }) },
     { id: 'studio.machines.import', ws: W, label: 'Import a machine profile file…', short: 'Import', icon: 'import', run: () => importFile() },
     { id: 'studio.machines.export', ws: W, label: 'Export this machine\'s profile file', short: 'Export', icon: 'export', enabled: () => (st.machine ? '' : 'Select a machine'), run: () => exportFile() },
-    { id: 'studio.machines.library', ws: W, label: 'Community profiles', short: 'Library', icon: 'library', run: () => { st.view = 'library'; loadLibrary(); paint(); } },
+    { id: 'studio.machines.library', ws: W, label: 'Starting templates', short: 'Templates', icon: 'template', run: () => { st.view = 'library'; loadLibrary(); paint(); } },
+    { id: 'studio.machines.tools', ws: W, label: 'Tool library', short: 'Tools', icon: 'tool', run: () => showTools() },
+    { id: 'studio.machines.importurl', ws: W, label: 'Import a machine profile from a URL…', short: 'From URL', icon: 'import', run: () => importFromUrl(app, added => { st.machine = added; st.view = 'programme'; load(); }) },
+    { id: 'studio.machines.bundle', ws: W, label: 'Export every machine and the tool library (bundle)', short: 'Bundle', icon: 'export', enabled: () => ((app.settings().machines || []).length ? '' : 'Add a machine first'), run: () => exportBundle(app) },
   );
   const nextTest = () => ((st.page && st.page.next.tests) || []).find(t => !t.blocked_by.length) || null;
   async function importFile() {
@@ -118,6 +125,7 @@ export function machinesView(app) {
     if (s) showWizard();
   }
   function showWizard() { st.view = 'wizard'; paint(); }
+  function showTools() { st.view = 'tools'; tools.load(); paint(); }
   C.register({ id: 'studio.learn.abort', ws: W, label: 'Abort this Learn session', short: 'Abort', icon: 'close', enabled: () => (open() ? '' : 'No open session'), run: abortSession });
   async function abortSession() {
     if (!(await modal({ title: 'Abort this learn session?', body: 'The steps done so far are kept in the session log; nothing is written to the profile.', ok: 'Abort session', danger: true }))) return;
@@ -126,7 +134,7 @@ export function machinesView(app) {
   }
 
   // ---------------------------------------------------------------- left: your machines
-  const CONN = { 'this-server': 'on this Studio', serial: 'USB serial', linuxcnc: 'LinuxCNC bridge', 'profile-only': 'profile only' };
+  const CONN = { 'this-server': 'on this Studio', serial: 'USB serial', linuxcnc: 'LinuxCNC bridge', haas: 'Haas, read only', 'profile-only': 'profile only' };
   function paintList() {
     if (app.getState().ws !== W) return;
     const mine = app.settings().machines || [];
@@ -140,8 +148,11 @@ export function machinesView(app) {
       }) : h('div', { class: 'empty' }, 'No machines yet.'),
       h('div', { class: 'mactions' },
         button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => app.openFirstRun({ step: 'machines' }) }),
+        button('Tool library', { icon: 'tool', kind: st.view === 'tools' ? 'primary' : '', onClick: () => C.run('studio.machines.tools') }),
+        button('Starting templates', { icon: 'template', onClick: () => C.run('studio.machines.library') }),
         button('Import profile file', { icon: 'import', onClick: importFile }),
-        button('Community profiles', { icon: 'library', onClick: () => C.run('studio.machines.library') }))));
+        button('Import from a URL', { icon: 'import', onClick: () => C.run('studio.machines.importurl') }),
+        mine.length ? button('Export bundle', { icon: 'export', onClick: () => C.run('studio.machines.bundle') }) : null)));
   }
 
   // ---------------------------------------------------------------- inspector: one parameter
@@ -149,6 +160,7 @@ export function machinesView(app) {
     if (app.getState().ws !== W) return;
     const host = $('inspector');
     const pr = st.profile;
+    if (st.view === 'tools') { host.replaceChildren(tools.inspector()); return; }
     if (!pr) { host.replaceChildren(h('div', { class: 'empty' }, notHere() || st.err || 'Loading the profile…')); return; }
     const k = st.sel;
     if (!k || !pr.params[k]) {
@@ -189,6 +201,7 @@ export function machinesView(app) {
     if (app.getState().ws !== W) return;
     const c = $('center');
     if (st.view === 'library') { c.replaceChildren(h('div', { class: 'center-pane' }, communityLibrary())); return; }
+    if (st.view === 'tools') { c.replaceChildren(h('div', { class: 'center-pane' }, tools.render())); return; }
     if (notHere()) { c.replaceChildren(h('div', { class: 'center-pane' }, h('h2', {}, 'Machines'), h('p', { class: 'lead' }, notHere()))); return; }
     if (!st.machine) {
       c.replaceChildren(h('div', { class: 'center-pane' }, emptyState('machine', 'No machines yet', 'Add one to start.',
@@ -238,6 +251,7 @@ export function machinesView(app) {
       h('div', { class: 'row between subrow' }, h('h3', { class: 'subh' }, `Measure next${goals.length ? ` for ${goals.join(', ')}` : ''}`),
         h('div', { class: 'row' }, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }), button('Equipment on hand', { icon: 'measure', kind: 'ghost', onClick: () => { st.view = 'equipment'; paint(); } }))),
       next.length ? h('div', { class: 'tiles next3' }, next.filter(t => !t.blocked_by.length).concat(next.filter(t => t.blocked_by.length)).slice(0, 3).map(t => nextTile(t))) : h('div', { class: 'empty' }, 'Nothing left to measure for this machine kind.'),
+      probeCard(app, st.machine, () => paint(), probes),
       capsSummary(ps) ? h('h3', { class: 'subh' }, 'What it can do now') : null,
       capsSummary(ps),
       capsTable(ps));
@@ -305,17 +319,17 @@ export function machinesView(app) {
   }
   function communityLibrary() {
     const lib = st.library;
-    return h('div', {}, h('div', { class: 'row between' }, h('h2', {}, 'Community profiles'), st.machine ? button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }) : null),
-      h('p', { class: 'lead' }, 'Profile files other people shared (the open .studio-machine.json format), and a starting template for each kind of machine. Adding one copies it into your machines; values it did not measure stay marked default.'),
+    return h('div', {}, h('div', { class: 'row between' }, h('h2', {}, 'Starting templates'), st.machine ? button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }) : null),
+      h('p', { class: 'lead' }, 'Typical values, nothing measured.'),
       !lib ? h('p', {}, 'Loading…') : h('div', { class: 'tiles' }, lib.map(p => {
         const t = h('button', { class: 'tile', type: 'button', 'data-lib': p.key },
           h('div', { class: 'tt' }, icon('machine', 16), p.name),
           h('div', { class: 'td' }, `${p.kind}${p.controller ? ` · ${p.controller}` : ''} · ${p.measured} of ${p.params} values measured`),
-          h('div', { class: 'row' }, h('span', { class: `badge ${p.source === 'community' ? 'ok' : ''}` }, p.source === 'template' ? 'template' : 'shared profile'), h('span', { class: 'badge' }, 'Add')));
+          h('div', { class: 'row' }, h('span', { class: `badge ${p.source === 'shared file' ? 'ok' : ''}` }, p.source === 'template' ? 'template' : 'shared file'), h('span', { class: 'badge' }, 'Add')));
         t.addEventListener('click', () => addFromLibrary(p.key));
         return t;
       })),
-      h('div', { class: 'row' }, button('Import a profile file…', { icon: 'import', onClick: importFile })));
+      h('div', { class: 'row', style: { marginTop: '12px' } }, button('Import a profile file…', { icon: 'import', onClick: importFile }), button('Import from a URL…', { icon: 'import', onClick: () => C.run('studio.machines.importurl') })));
   }
   function equipment() {
     const owned = new Set(st.programme.equipment_owned || []);
@@ -543,7 +557,7 @@ export function machinesView(app) {
     leave() { clearTimeout(obsTimer); obsTimer = 0; clearTimeout(runTimer); },
     refresh: () => { load(); },
     update(s, ch) { if (s.ws === W && ch.includes('settings')) paintList(); },
-    startTest, state: st,
+    startTest, state: st, showTools,
     select(id) { st.machine = id; st.view = 'programme'; load(); },
     paletteItems: () => (st.catalog ? st.catalog.tests.map(t => ({ label: `Learn: ${t.title}`, sub: `${t.minutes} min · ${t.measures.length} values`, icon: 'learn', run: () => startTest(t.id) })) : []),
   };

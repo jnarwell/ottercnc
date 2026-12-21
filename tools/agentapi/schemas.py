@@ -198,7 +198,8 @@ DOC_NAME = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 
 # ---------------------------------------------------------------- agent-drafted parts (studioapi/draft.py)
 Matters = Literal["fit", "tolerance", "cosmetic", "dontcare"]
-DraftMaterial = Literal["6061", "brass 360", "1018 steel", "304 stainless", "wood", "acrylic", "hdpe"]
+DraftMaterial = Literal["6061", "brass 360", "1018 steel", "304 stainless", "hard maple", "red oak", "walnut", "pine",
+                        "mdf", "birch plywood", "acrylic", "hdpe", "delrin", "fr4"]
 
 
 class DraftOutline(_Strict):
@@ -232,6 +233,10 @@ class DraftText(_Strict):
     y: float
     height: float = Field(ge=0.5, le=500, description="cap height, mm")
     depth: float = Field(0.3, gt=0, le=50)
+
+
+FeatureOp = Literal["add", "update", "mark", "remove", "job"]
+ToolAction = Literal["list", "add", "edit", "measure", "remove", "check"]
 
 
 class DraftPart(_Strict):

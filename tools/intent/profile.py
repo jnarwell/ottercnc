@@ -2,7 +2,7 @@
 
 Schema (shared with the Learn workspace; keep it exact):
 
-    {"id", "name", "kind": "router|mill|lathe|printer", "controller",
+    {"schema_version", "id", "name", "kind": "router|mill|lathe|printer", "controller",
      "params": {KEY: {"value", "unit", "confidence": "measured|estimated|default",
                       "sigma", "source", "date": "YYYY-MM-DD"}}}
 
@@ -56,6 +56,9 @@ LEARN_TESTS = {
 
 class ProfileError(ValueError):
     pass
+
+
+SCHEMA_VERSION = 1  # the same as learn.profile.SCHEMA_VERSION (one format, two readers)
 
 
 def learn_test(key: str, sub: str | None = None) -> str:
@@ -116,7 +119,7 @@ class Profile:
         return Profile(self.id, self.name, self.kind, self.controller, {**self.params, key: entry})
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "name": self.name, "kind": self.kind, "controller": self.controller,
+        return {"schema_version": SCHEMA_VERSION, "id": self.id, "name": self.name, "kind": self.kind, "controller": self.controller,
                 "params": {k: _plain(v) for k, v in self.params.items()}}
 
 
@@ -169,7 +172,17 @@ def validate(d: Any) -> list[str]:
     return errs
 
 
+def upgrade(d: Any) -> Any:
+    """learn.profile.upgrade_version: an older format read as this one, a newer one refused."""
+    from learn import profile as LP
+    try:
+        return LP.upgrade_version(d)
+    except LP.ProfileError as exc:
+        raise ProfileError(str(exc)) from exc
+
+
 def from_dict(d: dict) -> Profile:
+    d = upgrade(d)
     errs = validate(d)
     if errs:
         raise ProfileError("; ".join(errs))
@@ -183,6 +196,8 @@ def path_for(machine_id: str, root: Path = MACHINES) -> Path:
 
 
 def load(machine_id: str = "shapeoko-4xl", root: Path = MACHINES) -> Profile:
+    from learn import profile as LP
+    LP.ensure_examples(root)  # a fresh data root starts with the shipped example machines
     p = path_for(machine_id, root)
     try:
         d = json.loads(p.read_text())
@@ -204,76 +219,15 @@ def save(profile: Profile, root: Path = MACHINES) -> Path:
     return p
 
 
-# ---------------------------------------------------------------- the seeded Shapeoko 4 XL
+# ---------------------------------------------------------------- the example Shapeoko 4 XL
+# Measured numbers are data, not code: the owner's Shapeoko ships as an example machine
+# (examples/machines/shapeoko-4xl/profile.json, CC BY 4.0) and is read from that file.
 
-def _p(value, unit, conf, sigma, source, date):
-    return {"value": value, "unit": unit, "confidence": conf, "sigma": sigma, "source": source, "date": date}
-
-
-CTRL = "tools/models/shapeoko4xl.json sources.controller (2026-12-13 log.md $$ dump)"
+def example(machine_id: str = "shapeoko-4xl") -> Profile:
+    from learn import profile as LP
+    return from_dict(json.loads((LP.EXAMPLES / machine_id / "profile.json").read_text()))
 
 
 def seed_shapeoko_4xl() -> Profile:
-    """Seed profile from what this repo measured (sources cited per param)."""
-    P = {
-        "stiffness_x_n_per_mm": _p(52.0, "N/mm", "measured", 5.0,
-                                   "tools/edge_model.py K_STATIC (2026-12-18 force gauge, gauge in series: lower bound)",
-                                   "2026-12-18"),
-        "stiffness_y_n_per_mm": _p(77.0, "N/mm", "measured", 5.0,
-                                   "tools/edge_model.py K_STATIC (2026-12-18 gauge); 74.2 loop on 2026-12-17/runs/163238-gauge",
-                                   "2026-12-18"),
-        "lost_motion_x_um": _p(129.2, "um", "measured", 13.0,
-                               "calibration/comp.json (2026-12-17/runs/125112-machine M2); recovered blind from cut metal at 132 um, jobs/2026-12-19/RUN.md slot matrix (slope 0.94 +/- 0.08)",
-                               "2026-12-19"),
-        "lost_motion_y_um": _p(3.3, "um", "measured", 0.5,
-                               "calibration/comp.json (2026-12-17 M2 reversal x3: 3.36, 3.30, 3.33)", "2026-12-17"),
-        "max_rate_x_mm_min": _p(10000.0, "mm/min", "measured", 0.0, CTRL, "2026-12-13"),
-        "max_rate_y_mm_min": _p(10000.0, "mm/min", "measured", 0.0, CTRL, "2026-12-13"),
-        "max_rate_z_mm_min": _p(1000.0, "mm/min", "measured", 0.0, CTRL, "2026-12-13"),
-        "accel_x_mm_s2": _p(500.0, "mm/s^2", "measured", 0.0, CTRL, "2026-12-13"),
-        "accel_y_mm_s2": _p(500.0, "mm/s^2", "measured", 0.0, CTRL, "2026-12-13"),
-        "accel_z_mm_s2": _p(270.0, "mm/s^2", "measured", 0.0, CTRL, "2026-12-13"),
-        "steps_per_mm_x": _p(40.0, "steps/mm", "measured", 0.0, CTRL, "2026-12-13"),
-        "steps_per_mm_y": _p(40.0, "steps/mm", "measured", 0.0, CTRL, "2026-12-13"),
-        "steps_per_mm_z": _p(200.0, "steps/mm", "measured", 0.0, CTRL, "2026-12-13"),
-        "travel_x_mm": _p(865.0, "mm", "measured", 0.0, "tools/models/shapeoko4xl.json axes X", "2026-12-13"),
-        "travel_y_mm": _p(456.0, "mm", "measured", 0.0, "tools/models/shapeoko4xl.json axes Y", "2026-12-13"),
-        "travel_z_mm": _p(95.0, "mm", "measured", 0.0, "tools/models/shapeoko4xl.json axes Z", "2026-12-13"),
-        # the sender's own caps (tools/jobrun.py FEED_XY_MAX / FEED_Z_MAX): the solver never exceeds either
-        "runner_feed_cap_xy_mm_min": _p(2500.0, "mm/min", "measured", 0.0, "tools/jobrun.py FEED_XY_MAX", "2026-12-19"),
-        "runner_feed_cap_z_mm_min": _p(600.0, "mm/min", "measured", 0.0, "tools/jobrun.py FEED_Z_MAX", "2026-12-19"),
-        "spindle_dial_rpm": _p({"1": 10913, "2": 13690, "3": 18263, "4": 24265, "5": 28563, "6": 31625}, "rpm",
-                               "measured", {"1": 330, "2": 820, "3": 550, "4": 730, "5": 860, "6": 950},
-                               "2026-12-19 S1 sound (tools/cam/ladders.py SPIN_RPM); dial 2 read 14498-14531 in air "
-                               "on 2026-12-19/chatter-map-sound-pass2.json, so sigma covers it; +/-3 % spread (EDGE.md)",
-                               "2026-12-19"),
-        "spindle_flutes_default": _p(2, "flutes", "default", 0, "tools/cam/tools.py #102 (the tool cut most)", "2026-12-19"),
-        "spindle_power_w": _p(700.0, "W", "default", 300.0,
-                              "default: 1.25 hp class trim router; EDGE.md: power is not a limit here", "2026-12-19"),
-        "chatter_lines_hz": _p([1218.0, 3450.0, 4900.0], "Hz", "measured", [2.0, 250.0, 100.0],
-                               "1218 router/Z ring and 4.9 kHz bit line: tap tests 2026-12-19 S2 (EDGE.md); "
-                               "3.2-3.7 kHz non-harmonic chatter tone: 2026-12-19/chatter-map-sound-pass2.json",
-                               "2026-12-19"),
-        # full-slot onset depth (mm) by dial; min of the two repeats; slot with no onset counted only
-        # when its twin had one. Mic clipped at dials 5-6 (mic_clipped_dials): those are lower confidence.
-        "chatter_onset_ap_mm": _p({"6061|201": {"1": 0.47, "2": 0.22, "3": 0.31, "4": 0.33, "5": 0.61, "6": 0.61}},
-                                  "mm", "measured", {"6061|201": 0.12},
-                                  "2026-12-19/chatter-map-sound-pass2.json (#201 full slot, ramp 0->2 mm, F900; "
-                                  "onset of the 3.2-3.7 kHz tone); dial 6 had no onset in either slot but the mic "
-                                  "clipped, so it is set to dial 5's 0.61", "2026-12-19"),
-        "mic_clipped_dials": _p([5, 6], "dial", "measured", 0, "2026-12-19/chk_clip.py, chk_clip2.py", "2026-12-19"),
-        # side force F = K * ap * fz * (ae/D) (mean-force model; K = 0.6 Kt z / pi with Kt 750, EDGE.md)
-        "cut_force_k_n_per_mm2": _p({"6061|201": 430.0, "6061|102": 286.0}, "N/mm^2", "estimated",
-                                    {"6061|201": 215.0, "6061|102": 143.0},
-                                    "estimate from tools/edge_model.py (Kt 6061 750, normal share 0.6, z/pi); "
-                                    "low confidence until 2026-12-19/deflection_fit.py runs on chatter-map-wander.csv",
-                                    "2026-12-20"),
-        "deflection_tool_mm_per_n": _p({"102": 9.2e-4, "201": 1.4e-4, "112": 7.4e-3}, "mm/N", "estimated",
-                                       {"102": 4.6e-4, "201": 0.7e-4, "112": 3.7e-3},
-                                       "cantilever estimate (E 600 GPa, core 0.8 D, stickout 15/20/8 mm)", "2026-12-20"),
-    }
-    return Profile("shapeoko-4xl", "Shapeoko 4 XL", "router", "Grbl 1.1f (Carbide 3D build 20170131)", P)
-
-
-if __name__ == "__main__":  # write the seed: uv run python -m intent.profile
-    print(save(seed_shapeoko_4xl()))
+    """The shipped example Shapeoko 4 XL profile (from its file; sources cited per param)."""
+    return example("shapeoko-4xl")

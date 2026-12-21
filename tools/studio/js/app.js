@@ -1,8 +1,9 @@
 // Studio: the frame, the tabs (Control, Machines, then one tab per job), polling and the shared
 // context every view gets. Every machine request goes to the existing server endpoints (the
 // safety kernel decides); every STOP says which control sent it.
-import { get, post, put, normTwin, normPositions, normDemos, probe, available, onMissing, NOT_HERE, discover } from './core/api.js';
+import { get, post, put, del, normTwin, normPositions, normDemos, probe, available, onMissing, NOT_HERE, discover } from './core/api.js';
 import { lcncActive } from './ws/control_lcnc.js';
+import { haasActive } from './ws/control_haas.js';
 import { getState, set, subscribe, pushSample, sampleAt } from './core/store.js';
 import { hydrate } from './core/icons.js';
 import { $ } from './core/dom.js';
@@ -18,7 +19,7 @@ import { createShell } from './shell.js';
 import { installKeys, motionPossible } from './keys.js';
 import { installPalette } from './palette.js';
 import { limitsFromModel } from '/twin/js/motion.js';
-import { loadTools } from './ws/doc.js';
+import { loadTools, loadMaterials } from './ws/doc.js';
 import { controlWorkspace } from './ws/control.js';
 import { machinesView } from './views/machines.js';
 import { jobView } from './views/job.js';
@@ -39,7 +40,7 @@ export async function start({ mock }) {
   document.documentElement.dataset.theme = localStorage.getItem('studio.theme') || 'light';
   document.documentElement.dataset.platform = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'mac' : 'other';
   await discover();
-  if (!mock) await loadTools();
+  if (!mock) await Promise.all([loadTools(), loadMaterials()]);
   const modelReply = await get('/api/machine/model');
   const model = modelReply.ok ? modelReply.data : null;
   const travel = model ? { X: model.axes.X.travel_mm, Y: model.axes.Y.travel_mm, Z: model.axes.Z.travel_mm } : FALLBACK_TRAVEL;
@@ -59,7 +60,7 @@ export async function start({ mock }) {
   let units = localStorage.getItem('studio.units') || 'mm';
 
   const app = {
-    mock, get, post, put, getState, set, scene, player, travel,
+    mock, get, post, put, del, getState, set, scene, player, travel,
     limits: () => limitsFromModel(getState().model),
     // one place for every refusal: the banner over the twin, or a toast where there is no twin (B8);
     // the words a person reads, the raw text in the Console (B3)
@@ -90,6 +91,11 @@ export async function start({ mock }) {
       if (mock || !getState().settingsAvailable) { set({ settings: { ...getState().settings, ...patch } }); return { ok: true, data: getState().settings }; }
       const r = await post('/api/studio/settings', patch);
       if (r.ok) set({ settings: r.data }); else toast(r.error, 'bad', { title: 'Settings' });
+      return r;
+    },
+    async reloadSettings() {   // after the server changed them itself (a machine added by IP)
+      const r = await get('/api/studio/settings');
+      if (r.ok) set({ settings: r.data });
       return r;
     },
     openFirstRun: opts => openFirstRun(app, opts),
@@ -241,6 +247,8 @@ export async function start({ mock }) {
       if (lv === 'watch') toast(`${lc.name} is at Watch: Studio cannot stop it. Use the machine's E-stop.`, 'bad', { title: 'STOP', sticky: true });
       else post(`/api/linuxcnc/${lc.id}/stop`, {}).then(x => toast(x.ok ? `${lc.name}: abort sent to LinuxCNC` : `${lc.name}: ${x.error}`, 'bad', { title: 'STOP' }));
     }
+    const hm = haasActive(getState());
+    if (hm) toast(`${hm.name}: Studio only reads a Haas. Use Feed Hold or E-stop on the control.`, 'bad', { title: 'STOP', sticky: true });
     const r = await post('/api/stop', { source });
     if (!r.ok) app.refuse('STOP', r.error);
     else toast('STOP sent: feed hold + reset. Re-arm, then home again.', 'bad', { title: 'STOP' });

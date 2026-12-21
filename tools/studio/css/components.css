@@ -63,7 +63,7 @@ svg.ic .fill { fill: currentColor; stroke: none; }
 .picker { height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; border: 1px solid var(--line);
   border-radius: var(--r); background: var(--bg-2); min-width: 120px; max-width: 100%; cursor: default; text-align: left; }
 .picker .val { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picker .caret { color: var(--text-2); font-size: 9px; }
+.picker .caret { color: var(--text-2); display: inline-flex; }
 .picker:hover:not(:disabled) { border-color: var(--text-3); }
 .picker[aria-expanded="true"] { border-color: var(--accent); }
 .pop { position: fixed; z-index: 900; background: var(--float); border: 1px solid var(--line); border-radius: var(--r-float); box-shadow: var(--shadow);

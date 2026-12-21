@@ -65,8 +65,9 @@ def stop_keeps_position(link) -> bool:
 # Configuring one means: a probe entry in the machine profile, a policy that admits exactly the
 # probing.probe_plan lines, and the same connect / box / watchdog gates as any move.
 PROBE_CONFIGURED = False
-PROBE_WHY = ("No probe configured: bounded G38 probing (BitSetter, Z plate, height map) needs a probe "
-             "in the machine profile first. Zero Z by paper or Zero below meanwhile.")
+PROBE_WHY = ("Probing is off in this version of Studio: it never sends probe moves (G38.2). Record your "
+             "BitSetter or touch plate in Machines > Probe to see what enabling it would do. Zero Z by paper "
+             "or Zero meanwhile.")
 
 
 def probe_why() -> str:

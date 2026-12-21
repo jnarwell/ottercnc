@@ -265,8 +265,9 @@ def build(client: Client) -> MCPServer:
     # ------------------------------------------------------------ tools, CAM documents
     @mcp.tool(annotations=READ)
     def studio_tools() -> dict:
-        """The tool library (cam/tools.py, the one source): key, label, kind (flat | ball | vee), diameter,
-        flutes, stick-out, V angle, chip chart and which feature kinds each can cut. Read-only."""
+        """Tools: the shop's library first (in_library: true, with count, coating, stick-out, measured values),
+        then catalog tools Studio has cutting data for but the shop does not own (in_library: false). Key, label,
+        kind, diameter, flutes, V angle, chip chart and which feature kinds each can cut. Read-only."""
         return call(client.get, "/api/tools")
 
     @mcp.tool(annotations=READ)
@@ -321,6 +322,52 @@ def build(client: Client) -> MCPServer:
         if base_rev is not None:
             body["base_rev"] = base_rev
         return call(client.post, f"/api/jobs/{job}/draft", body)
+
+    @mcp.tool(annotations=PLAN)
+    def studio_edit_feature(job: Annotated[str, Field(pattern=S.DOC_NAME)], op: S.FeatureOp,
+                            params: dict[str, Any] | None = None,
+                            base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
+        """Edit one feature of the job's part, as the person does in the Part step (mm, front-left corner 0,0,
+        Z down from the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1]
+        or polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
+        {text, x, y, height, depth, style engrave|vcarve}. op=update {id, depth|name|x|y|dia|rect|polygon|a|b|
+        text|height|side}. op=mark {id, matters fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?,
+        ra_um?}. op=remove {id}. op=job {quantity?, deadline YYYY-MM-DD?, priority?}. Marks the plan stale
+        and notes the edit in the guide pane. No motion."""
+        body: dict = {"op": op, **(params or {})}
+        if base_rev is not None:
+            body["base_rev"] = base_rev
+        return call(client.post, f"/api/jobs/{job}/features", body)
+
+    @mcp.tool(annotations=PLAN)
+    def studio_tool_library(action: S.ToolAction = "list", key: str | None = None,
+                            params: dict[str, Any] | None = None) -> dict:
+        """The shop's tool library (what is on the shelf; plans choose from it). list; add {name, kind
+        flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, angle_deg (vee/chamfer), coating,
+        tool_material, count, materials}; edit key {fields}; measure key {dia_mm?, stickout_mm?, runout_um?,
+        by}; remove key; check {tools: [keys], material?} -> the keys not in the library and the ones a plan
+        may use for that material. No motion."""
+        b = params or {}
+        if action == "list":
+            return call(client.get, "/api/tools")
+        if action == "check":
+            return call(client.post, "/api/tools/check", b)
+        if action == "add":
+            return call(client.post, "/api/tools", {"tool": b})
+        if not key:
+            raise ToolError(f"{action} needs the tool key")
+        if action == "edit":
+            return call(client.put, f"/api/tools/{key}", b)
+        if action == "measure":
+            return call(client.post, f"/api/tools/{key}/measure", b)
+        return call(client.delete, f"/api/tools/{key}")
+
+    @mcp.tool(annotations=READ)
+    def studio_materials() -> dict:
+        """The materials library: key (use it as the job's stock material), cutting constants (Kt, surface-
+        speed ceiling, chip scale, minimum chip), confidence and source. 'default' values are uncited starting
+        guesses with a wide margin. Read-only."""
+        return call(client.get, "/api/materials")
 
     from . import mcp_studio
     mcp_studio.register(mcp, client, call, READ, PLAN)

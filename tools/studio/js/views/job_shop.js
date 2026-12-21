@@ -12,6 +12,8 @@ import { stockFrame } from '../ws/doc.js';
 import { SETUP_ITEMS as ITEMS, setupProgress, checkRows, ownProgram } from './flow_logic.js';
 import { playerView } from '../ui/player.js';
 import { emptyState } from '../ws/mfg_sim.js';
+import { isHaas } from '../ws/control_haas.js';
+import { haasCut } from './job_haas.js';
 
 export function setupStep(app, job) {
   let emitting = null;
@@ -47,7 +49,7 @@ export function setupStep(app, job) {
     if (k === 'tool') {
       const p = job.doc().job.plan;
       const res = p && app.views.job.planResults()[p.alt];
-      const tools = res ? [...new Set(Object.values(res.choices || {}).map(c => c.tool))] : [];
+      const tools = res ? [...new Set(Object.values(res.choices || {}).filter(Boolean).map(c => c.tool))] : [];
       return h('div', { class: 'row wrap' }, h('span', {}, tools.length ? `Tools: ${tools.map(t => `T${t}`).join(', ')} (first: T${tools[0]})` : 'Plan again to see which tool goes in first.'),
         button('Tool is in', { icon: 'check', onClick: () => tick('tool') }));
     }
@@ -119,6 +121,8 @@ export function setupStep(app, job) {
 
 export function cutStep(app, job) {
   const run = () => app.views.control.run;
+  const hc = haasCut(app, job);
+  const onHaas = () => isHaas(app, job.doc().machine);   // a Haas: save the program for the machine
   let sig = '', pv = null;
   const js = () => app.getState().jobStatus || {};
   const own = () => ownProgram(job.doc().job, js());
@@ -146,6 +150,7 @@ export function cutStep(app, job) {
   return {
     view: 'split',
     render() {
+      if (onHaas()) return hc.render();
       const j = js(), o = own();
       const head = [h('h3', {}, 'Cut'), h('p', { class: 'lead narr' }, narration())];
       if (!o.id) return h('div', { class: 'cutview' }, ...head, h('div', { class: 'row' }, button('Go to Setup', { icon: 'setup', kind: 'primary', onClick: () => job.go('setup') })));
@@ -162,6 +167,7 @@ export function cutStep(app, job) {
     },
     enter() {},
     update(s, ch) {
+      if (onHaas()) return;
       if (!ch.some(k => ['jobStatus', 'twin', 'bench'].includes(k))) return;
       if (own().mine) run().refreshJobPath();
       const n = JSON.stringify([run().liveSig(), run().uiSig(), app.views.control.toolsSig(), own(), (s.jobStatus || {}).check, (s.jobStatus || {}).air_done, (s.jobStatus || {}).previewed, ((s.jobStatus || {}).progress || {}).state, !!(s.jobStatus || {}).running]);
@@ -171,7 +177,7 @@ export function cutStep(app, job) {
         if (el) el.textContent = narration();
       }
     },
-    drawing() { return own().mine ? app.views.control.drawing() : {}; },
+    drawing() { return !onHaas() && own().mine ? app.views.control.drawing() : {}; },
     leave() { if (app.player.track && app.player.track.kind === 'job') app.player.clear(); },
   };
 }

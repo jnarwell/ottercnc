@@ -247,4 +247,6 @@ def discover(app, sim: bool) -> dict:
         "network": {"mdns": mdns_available(), "bridges": bridges()["bridges"],
                     "note": "LinuxCNC: run studio-bridge on the LinuxCNC computer; it is listed here, or enter its address"},
         "platform": sys.platform,
+        "haas_sim": ({"host": "127.0.0.1", "mtc_port": app.haas_sim.mtc_port, "mdc_port": app.haas_sim.mdc_port}
+                     if getattr(app, "haas_sim", None) is not None else None),
     }

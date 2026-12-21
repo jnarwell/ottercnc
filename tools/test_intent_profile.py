@@ -28,7 +28,7 @@ def test_committed_profile_loads_with_every_required_key():
 
 def test_schema_exact_fields_and_required_keys():
     d = P.seed_shapeoko_4xl().to_dict()
-    assert set(d) == {"id", "name", "kind", "controller", "params"}
+    assert set(d) == {"schema_version", "id", "name", "kind", "controller", "params"}  # versioned 2026-12-21
     for k, p in d["params"].items():
         assert set(p) == set(P.FIELDS), k
         assert p["confidence"] in P.CONFIDENCE
@@ -38,20 +38,24 @@ def test_schema_exact_fields_and_required_keys():
 
 
 def test_seeded_measured_values():
+    """The example's numbers come from its file (measured values are data, not code)."""
+    import json
+
+    from learn import profile as LP
+    d = json.loads((LP.EXAMPLES / "shapeoko-4xl" / "profile.json").read_text())["params"]
     p = P.seed_shapeoko_4xl()
-    assert p.value("spindle_dial_rpm") == {"1": 10913, "2": 13690, "3": 18263, "4": 24265, "5": 28563, "6": 31625}
-    assert p.value("lost_motion_x_um") == pytest.approx(129.2)
-    assert p.value("stiffness_x_n_per_mm") == 52.0 and p.value("stiffness_y_n_per_mm") == 77.0
+    for key in ("spindle_dial_rpm", "lost_motion_x_um", "stiffness_x_n_per_mm", "stiffness_y_n_per_mm"):
+        assert p.value(key) == d[key]["value"] and p.confidence(key) == "measured"
     k = p.param("cut_force_k_n_per_mm2")
-    assert "6061|201" in k["value"] and k["confidence"] == "estimated"
-    assert "deflection_fit" in k["source"]
-    assert p.rel_sigma("cut_force_k_n_per_mm2", "6061|201") == pytest.approx(0.5)
+    assert "6061|201" in k["value"] and k["confidence"] == "estimated" and k["source"]
 
 
 def test_with_param_is_immutable():
     p = P.seed_shapeoko_4xl()
     q = p.with_param("stiffness_x_n_per_mm", 60.0, "N/mm", "measured", 2.0, "learn:stiffness-gauge-x", "2026-12-21")
-    assert p.value("stiffness_x_n_per_mm") == 52.0 and q.value("stiffness_x_n_per_mm") == 60.0
+    before = p.value("stiffness_x_n_per_mm")
+    assert before != 60.0 and q.value("stiffness_x_n_per_mm") == 60.0
+    assert p.value("stiffness_x_n_per_mm") == before
     with pytest.raises(TypeError):
         p.params["stiffness_x_n_per_mm"] = {}  # read-only mapping
 

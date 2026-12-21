@@ -1,0 +1,100 @@
+"""A8: starting templates (not a "community" library), profile import from a URL, and an export
+bundle in the profile format. A4: a probe entry (BitSetter / touch plate) on the machine, with
+an honest message; probing moves stay disabled."""
+from __future__ import annotations
+
+import http.server
+import json
+import threading
+
+from agentapi.testing import req
+from test_studioapi import server  # noqa: F401
+
+
+def _serve(payload: bytes, ctype: str = "application/json"):
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_templates_are_named_honestly(server):  # noqa: F811
+    port, _ = server
+    _, lib = req(port, "GET", "/api/studio/library")
+    assert lib["title"] == "Starting templates"
+    for p in lib["profiles"]:
+        assert p["source"] in ("template", "shared file")
+        assert "community" not in json.dumps(p).lower()
+
+
+def test_import_from_a_url(server):  # noqa: F811
+    port, _ = server
+    _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    _, f = req(port, "GET", f"/api/studio/machines/{s['added']}/export")
+    srv = _serve(json.dumps(f).encode())
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/m.studio-machine.json"
+        code, out = req(port, "POST", "/api/studio/machines", {"from": "url", "url": url})
+        assert code == 200, out
+        assert out["added"].startswith(s["added"])
+    finally:
+        srv.shutdown()
+    code, out = req(port, "POST", "/api/studio/machines", {"from": "url", "url": "file:///etc/passwd"})
+    assert code == 400 and "http" in out["error"]
+    bad = _serve(b"<html>not a profile</html>", "text/html")
+    try:
+        code, out = req(port, "POST", "/api/studio/machines",
+                        {"from": "url", "url": f"http://127.0.0.1:{bad.server_address[1]}/x"})
+        assert code == 400 and "JSON" in out["error"]
+    finally:
+        bad.shutdown()
+
+
+def test_export_bundle_roundtrip(server):  # noqa: F811
+    port, _ = server
+    _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    mid = s["added"]
+    req(port, "POST", f"/api/studio/machines/{mid}/probe", {"kind": "bitsetter", "location_mpos": [-10, -20]})
+    code, b = req(port, "GET", "/api/studio/bundle")
+    assert code == 200 and b["format"] == "studio-machine-bundle" and b["version"] == 1
+    files = b["machines"]
+    assert files and all(f["format"] == "studio-machine-profile" for f in files)
+    mine = next(f for f in files if f["profile"]["id"] == mid)
+    assert mine["probe"]["kind"] == "bitsetter" and "history" in mine
+    assert any(t["key"] == "201" for t in b["tools"])
+    code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": b})
+    assert code == 200, out
+    assert len(out["added_all"]) == len(files)
+    new = next(x for x in out["added_all"] if x.startswith(mid) and x != mid)
+    _, pr = req(port, "GET", f"/api/studio/machines/{new}/probe")
+    assert pr["kind"] == "bitsetter"
+
+
+def test_probe_entry_is_configurable_and_probing_stays_off(server):  # noqa: F811
+    port, _ = server
+    _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    mid = s["added"]
+    code, p = req(port, "GET", f"/api/studio/machines/{mid}/probe")
+    assert code == 200 and p["kind"] == "none" and p["moves_enabled"] is False
+    assert p["kinds"] == ["none", "bitsetter", "touch-plate"]
+    code, p = req(port, "POST", f"/api/studio/machines/{mid}/probe", {"kind": "touch-plate", "thickness_mm": 15.0})
+    assert code == 200 and p["kind"] == "touch-plate" and p["thickness_mm"] == 15.0
+    assert p["moves_enabled"] is False
+    assert "G38" in p["if_enabled"] and "15" in p["if_enabled"]
+    assert "off" in p["why_off"].lower()
+    code, e = req(port, "POST", f"/api/studio/machines/{mid}/probe", {"kind": "touch-plate", "thickness_mm": -1})
+    assert code == 400
+    code, e = req(port, "POST", f"/api/studio/machines/{mid}/probe", {"kind": "laser"})
+    assert code == 400
+    # the machine service still refuses probing whatever the profile says
+    import service
+    assert service.probe_why()
+    assert "Machines" in service.probe_why()

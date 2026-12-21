@@ -112,6 +112,8 @@ def test_c14_added_simulator_profile_matches_the_simulated_machine(tmp_path, mon
     monkeypatch.setenv("STUDIO_SETTINGS", str(tmp_path / "settings.json"))
     with sim_app_server(tmp_path) as (port, app):
         app.machines_root = tmp_path / "machines"
+        from learn import profile as LP0
+        LP0.create_machine("other", "Other", "router", "", app.machines_root)  # not a fresh root: no example
         code, r = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
         assert code == 200, r
         from learn import profile as LP

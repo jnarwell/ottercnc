@@ -71,10 +71,25 @@ def redact(export, out: Path) -> list[str]:
     return warnings
 
 
+def stage_public(out: Path) -> dict:
+    """In the public source (no tools/release), the tree is already the export: take tools/ as is."""
+    tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "tools"], capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+    files = sorted({r for r in tracked if not _skip(r[len("tools/"):]) and (REPO / r).is_file()}
+                   | {f for f in RUNTIME_FIXTURES + RUNTIME_EXTRA if (REPO / f).is_file()})
+    for rel in files:
+        dst = out / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / rel, dst)
+    return {"files": len(files), "warnings": []}
+
+
 def stage(out: Path) -> dict:
-    export = _export_module()
     if out.exists():
         shutil.rmtree(out)
+    if not (RELEASE / "export.py").is_file():
+        return stage_public(out)
+    export = _export_module()
     files = selected(export)
     for rel in files:
         dst = out / rel

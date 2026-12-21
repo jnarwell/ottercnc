@@ -8,7 +8,11 @@ import '/twin/mock.js';
 const q = new URLSearchParams(location.search);
 const base = new URL('.', import.meta.url);
 const load = name => fetch(new URL(name, base)).then(r => (r.ok ? r.json() : null)).catch(() => null);
-const [LEARN, SOLVE, OPT] = await Promise.all([load('learn.json'), load('intent_solve.json'), load('intent_optimize.json')]);
+// the machine's profile is data, not a fixture: the shipped example (examples/machines, CC BY 4.0)
+const EXAMPLE = '/examples/machines/shapeoko-4xl/profile.json';
+const [LEARN0, SOLVE, OPT, PROFILE] = await Promise.all([load('learn.json'), load('intent_solve.json'), load('intent_optimize.json'),
+  fetch(EXAMPLE).then(r => (r.ok ? r.json() : null)).catch(() => null)]);
+const LEARN = { ...LEARN0, profile: PROFILE };
 const noIntent = q.get('mockintent') === '0';
 const noApprovals = q.get('mockapprovals') === '0';
 
@@ -279,6 +283,7 @@ const M0 = LEARN.machines[0];
 const S = { version: 1, first_run_done: true, goals: ['aluminium'], machines: [{ id: M0.id, name: `${M0.name} (mock)`, kind: M0.kind, connection: { kind: 'this-server' } }],
   active_machine: M0.id, equipment: [], tools: [], assistant: { enabled: false, require_token: true, token: null }, recent_jobs: [], open_jobs: [] };
 const GUIDE = new Map();
+let PROBE = { kind: 'none', thickness_mm: null, location_mpos: null };
 const ageOf = d => Math.max(0, Math.round((Date.now() - Date.parse(d)) / 864e5));
 function studioRoute(method, p, body) {
   if (p === '/api/studio/settings') {
@@ -288,6 +293,16 @@ function studioRoute(method, p, body) {
   if (p === '/api/studio/capabilities') return { step_import: false, sim: true, mock: true };
   if (p === '/api/assistant') return { ...clone(S.assistant), agents: [], url: location.origin, tools_dir: '<repo>/tools', sim: true };
   if (p === '/api/discover') return { serial: [], this_server: { sim: true, machine: { id: M0.id, name: M0.name }, connected: false }, network: { mdns: false }, platform: 'mock' };
+  // the probe entry (studioapi/probe.py): recorded only; the mock keeps it in memory
+  if (/^\/api\/studio\/machines\/[^/]+\/probe$/.test(p)) {
+    if (method === 'PUT' || method === 'POST') PROBE = { ...PROBE, ...body };
+    const th = PROBE.thickness_mm;
+    const ifOn = PROBE.kind === 'touch-plate' ? `If enabled: probe down onto the plate (bounded G38.2), then set work Z to its thickness${th ? ` (${th} mm)` : ' (its thickness is not set yet)'}. Clip the lead to the tool first.`
+      : PROBE.kind === 'bitsetter' ? 'If enabled: after each tool change, probe down on the BitSetter (bounded G38.2) to measure the new tool. A missed trip stops at the bound.'
+        : 'No probe or tool setter is recorded for this machine.';
+    return { ...clone(PROBE), kinds: ['none', 'bitsetter', 'touch-plate'], moves_enabled: false,
+      why_off: 'Probing is off in this version of Studio: it never sends probe moves (G38.2), whatever this entry says. Zero Z by paper or Zero in Control meanwhile.', if_enabled: ifOn };
+  }
   const pg = /^\/api\/studio\/machines\/([^/]+)\/page$/.exec(p);
   if (pg) {
     const params = Object.entries(L.profile.params).map(([key, v]) => ({ key, ...v, age_days: ageOf(v.date) }));

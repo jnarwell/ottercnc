@@ -22,7 +22,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 VERSION = 1
 GOALS = ("signs", "aluminium", "steel", "pcb", "wood", "learning")
-CONNECTIONS = ("this-server", "serial", "linuxcnc", "profile-only")
+CONNECTIONS = ("this-server", "serial", "linuxcnc", "haas", "profile-only")
 MAX_MACHINES = 50
 MAX_RECENT = 24
 _LOCK = threading.Lock()

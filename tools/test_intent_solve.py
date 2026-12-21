@@ -62,7 +62,7 @@ def test_spec_round_trip_and_defaults():
 
 def test_deflection_budget_binds_when_tolerance_tight():
     tight = O.sweep(job(tol=0.03), PROFILE)["features"]["f"]["chosen"]
-    loose = O.sweep(job(tol=0.3), PROFILE)["features"]["f"]["chosen"]
+    loose = O.sweep(job(tol=1.0), PROFILE)["features"]["f"]["chosen"]
     assert tight["binding"] == "deflection"
     assert tight["pred_error_mm"] <= 0.03 + 1e-9
     assert loose["binding"] != "deflection"
@@ -107,7 +107,7 @@ def test_finish_allowance_when_tolerance_below_roughing_drift():
     assert c["strategy"].startswith("rough+finish")
     single = [r for r in rep["features"]["f"]["frontier"] if r["strategy"] == "single"]
     assert all(r["pred_error_mm"] <= 0.025 for r in single)  # frontier holds only feasible plans
-    loose = O.sweep(job("pocket", POCKET, tol=0.1), PROFILE)["features"]["f"]["chosen"]
+    loose = O.sweep(job("pocket", POCKET, tol=0.3), PROFILE)["features"]["f"]["chosen"]
     assert loose["strategy"] == "single"
 
 

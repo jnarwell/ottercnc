@@ -4,6 +4,10 @@ serves the jog/run app.
   uv run python gserve.py          real machine + iPhone camera  -> http://localhost:8765
   uv run python gserve.py --sim    simulated machine + dial (no hardware touched), moving like the
                                    fitted model; add --ideal for the old instant, perfect machine
+  uv run python gserve.py --sim haas   the same, plus a simulated Haas VF-2 on the network
+                                   (controllers/haas_sim.py): MTConnect on 127.0.0.1:8082, MDC on
+                                   127.0.0.1:5051; --haas-mtc-port N, --haas-mdc-port N,
+                                   --haas-capture FILE (replay a real control's recording), --haas-speed X
   options: --camera "USB Camera, iPhone" (camera names in order of preference; default iPhone),
            --port N (default 8765), --twin-dir PATH (static twin page, default tools/twin),
            --positions PATH (default positions.json; --sim: sim-runs/positions/sim.json),
@@ -528,6 +532,14 @@ def make_handler(app: App):
                 except (FileNotFoundError, OSError):
                     self._json(404, {"error": "not found"})
                 return
+            if path.startswith("/examples/"):  # shipped example machines (CC BY 4.0), read-only
+                from urllib.parse import unquote
+                try:
+                    body, ctype = static_file(HERE / "examples", unquote(path[len("/examples/"):]))
+                    self._send(200, body, ctype)
+                except (FileNotFoundError, OSError):
+                    self._json(404, {"error": "not found"})
+                return
             if path.startswith("/twin/"):
                 from urllib.parse import unquote
                 try:
@@ -752,6 +764,15 @@ def _opt(argv: list[str], name: str, default: str | None = None) -> str | None:
     return default
 
 
+def _sim_kind(argv: list[str]) -> str | None:
+    """`--sim` alone is the hobby-controller simulator; `--sim haas` picks another. None without --sim."""
+    if "--sim" not in argv:
+        return None
+    i = argv.index("--sim")
+    nxt = argv[i + 1] if i + 1 < len(argv) else ""
+    return nxt if nxt and not nxt.startswith("-") else "grbl"
+
+
 def _portd_service(argv: list[str], sim: bool):
     """A RemoteService on the running portd, starting one (detached) if there is none."""
     from portd import default_sock
@@ -806,6 +827,11 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
             app.attach_audio(SimAudio(app.sim_audio_context, flutes=int(_opt(argv, "--flutes", "2"))))
         audio_dir = runs / "rec" / "audio"
         label = "SIMULATION (no hardware)"
+        if _sim_kind(argv) == "haas":
+            from controllers import haas_sim
+            app.haas_sim = haas_sim.from_argv(argv, prefix="--haas-")
+            label += (f"; simulated Haas: MTConnect 127.0.0.1:{app.haas_sim.mtc_port}, "
+                      f"MDC 127.0.0.1:{app.haas_sim.mdc_port}")
     else:
         if "--sim" not in argv and port != PORT and "--real-port-ok" not in argv:
             raise SystemExit("the real machine runs on port 8765 only (add --sim for a simulator)")
@@ -846,6 +872,8 @@ def close(app: App, svc) -> None:
     elif svc.link:
         svc.shutdown()  # in-process: stop anything moving first (as portd on client loss), then close
     app.cam.stop()
+    if getattr(app, "haas_sim", None) is not None:
+        app.haas_sim.close()
     if app.audio is not None:
         app.audio.stop()
 

@@ -58,7 +58,8 @@ HUMAN_ONLY = {
     "/api/audio/config": "the microphone belongs to the operator",
 }
 NAMESPACES = {"learn": "learn.api", "intent": "intent.api", "cam": "intent.camdocs", "tools": "intent.toolsapi",
-              "linuxcnc": "controllers.lcnc_api"}
+              "materials": "intent.materialsapi", "linuxcnc": "controllers.lcnc_api",
+              "haas": "controllers.haas_api"}
 
 
 def agent_name(handler) -> str | None:

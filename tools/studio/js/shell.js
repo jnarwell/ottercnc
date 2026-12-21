@@ -17,7 +17,7 @@ export function createShell(app) {
     manage: { label: 'Machines…', run: () => app.setTab('machines') },
     onChange: id => { app.saveSettings({ active_machine: id }).then(() => app.reenter()); } });
   $('machineSwitch').append(sw);
-  const CONN = { 'this-server': 'this Studio', serial: 'USB', linuxcnc: 'LinuxCNC', 'profile-only': 'profile only' };
+  const CONN = { 'this-server': 'this Studio', serial: 'USB', linuxcnc: 'LinuxCNC', haas: 'Haas', 'profile-only': 'profile only' };
   function paintMachines(s) {
     const st = s.settings || {};
     const list = st.machines || [];

@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "id": "shapeoko-4xl",
+  "name": "Shapeoko 4 XL",
+  "kind": "router",
+  "controller": "Grbl 1.1f (Carbide 3D build 20170131)",
+  "params": {
+    "stiffness_x_n_per_mm": {
+      "value": 51.5,
+      "unit": "N/mm",
+      "confidence": "measured",
+      "sigma": 0.5,
+      "source": "2026-12-18/runs/161720-gauge/summary.json, 2026-12-18/runs/162603-gauge/summary.json",
+      "date": "2026-12-18"
+    },
+    "stiffness_y_n_per_mm": {
+      "value": 74.2,
+      "unit": "N/mm",
+      "confidence": "measured",
+      "sigma": 0.25,
+      "source": "tools/models/shapeoko4xl.json (2026-12-17/runs/163238-gauge)",
+      "date": "2026-12-17"
+    },
+    "lost_motion_x_um": {
+      "value": 131.5,
+      "unit": "um",
+      "confidence": "measured",
+      "sigma": 5.8,
+      "source": "2026-12-17/runs/125112-machine/02-M2-reversal-X- + jobs/2026-12-19/RUN.md (blind matrix)",
+      "date": "2026-12-19"
+    },
+    "lost_motion_y_um": {
+      "value": 3.33,
+      "unit": "um",
+      "confidence": "measured",
+      "sigma": 0.03,
+      "source": "tools/models/shapeoko4xl.json (2026-12-17/runs/142722-machine/02-M2-reversal, 2026-12-17/runs/143317-machine/02-M2-reversal, 2026-12-17/runs/145909-machine/02-M2-reversal)",
+      "date": "2026-12-17"
+    },
+    "max_rate_x_mm_min": {
+      "value": 10000.0,
+      "unit": "mm/min",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "max_rate_y_mm_min": {
+      "value": 10000.0,
+      "unit": "mm/min",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "max_rate_z_mm_min": {
+      "value": 1000.0,
+      "unit": "mm/min",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "accel_x_mm_s2": {
+      "value": 500.0,
+      "unit": "mm/s^2",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "accel_y_mm_s2": {
+      "value": 500.0,
+      "unit": "mm/s^2",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "accel_z_mm_s2": {
+      "value": 270.0,
+      "unit": "mm/s^2",
+      "confidence": "measured",
+      "sigma": 0.0,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "steps_per_mm_x": {
+      "value": 40.0,
+      "unit": "steps/mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "steps_per_mm_y": {
+      "value": 40.0,
+      "unit": "steps/mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "steps_per_mm_z": {
+      "value": 200.0,
+      "unit": "steps/mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-13/log.md ($$ dump; tools/models/shapeoko4xl.json sources.controller)",
+      "date": "2026-12-13"
+    },
+    "travel_x_mm": {
+      "value": 865.0,
+      "unit": "mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-17/carbide-motion-shapeoko.json (travelX/Y/Z)",
+      "date": "2026-12-17"
+    },
+    "travel_y_mm": {
+      "value": 456.0,
+      "unit": "mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-17/carbide-motion-shapeoko.json (travelX/Y/Z)",
+      "date": "2026-12-17"
+    },
+    "travel_z_mm": {
+      "value": 95.0,
+      "unit": "mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-17/carbide-motion-shapeoko.json (travelX/Y/Z)",
+      "date": "2026-12-17"
+    },
+    "spindle_dial_rpm": {
+      "value": {
+        "1": 10913.0,
+        "2": 13690.0,
+        "3": 18263.0,
+        "4": 24265.0,
+        "5": 28563.0,
+        "6": 31625.0
+      },
+      "unit": "rpm",
+      "confidence": "measured",
+      "sigma": 310.0,
+      "source": "2026-12-19/runs/150517-sound/01-S1-spindle-dials/summary.json",
+      "date": "2026-12-19"
+    },
+    "spindle_flutes_default": {
+      "value": 2,
+      "unit": "flutes",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "tools/cam/tools.py (#102 2-flute: the default tool)",
+      "date": "2026-12-19"
+    },
+    "chatter_lines_hz": {
+      "value": [
+        536.7,
+        1217.8,
+        3706,
+        4878.3
+      ],
+      "unit": "Hz",
+      "confidence": "measured",
+      "sigma": null,
+      "source": "2026-12-19/chatter-map-sound-pass2.json",
+      "date": "2026-12-19"
+    },
+    "cut_force_k_n_per_mm2": {
+      "value": {
+        "6061|201": 750.0,
+        "6061|102": 750.0,
+        "1018|201": 2100.0,
+        "1018|102": 2100.0
+      },
+      "unit": "N/mm^2",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "tools/edge_model.py KT (Altintas / Sandvik typical, size-adjusted)",
+      "date": "2026-12-19"
+    },
+    "deflection_tool_mm_per_n": {
+      "value": {
+        "102": 0.00092,
+        "201": 0.00014,
+        "112": 0.0074
+      },
+      "unit": "mm/N",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "tool bend only, cantilever estimate from tool geometry (tools/intent seed); machine compliance is stiffness_x/y",
+      "date": "2026-12-20"
+    },
+    "chatter_onset_ap_mm": {
+      "value": {
+        "6061|201": {
+          "1": 0.47,
+          "2": 0.22,
+          "3": 0.31,
+          "4": 0.33,
+          "5": 0.61,
+          "6": 0.61
+        }
+      },
+      "unit": "mm",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "2026-12-19/chatter-map-sound-pass2.json (earliest onset per dial; dials 5-6 mic clipped, dial 6 set to dial 5)",
+      "date": "2026-12-19"
+    },
+    "mic_clipped_dials": {
+      "value": [
+        5,
+        6
+      ],
+      "unit": "dial",
+      "confidence": "measured",
+      "sigma": null,
+      "source": "2026-12-19/chk_clip2.py (15-22 % full-scale samples in air)",
+      "date": "2026-12-19"
+    },
+    "runner_feed_cap_xy_mm_min": {
+      "value": 2500.0,
+      "unit": "mm/min",
+      "confidence": "measured",
+      "sigma": null,
+      "source": "tools/jobrun.py feed cap",
+      "date": "2026-12-20"
+    },
+    "runner_feed_cap_z_mm_min": {
+      "value": 600.0,
+      "unit": "mm/min",
+      "confidence": "measured",
+      "sigma": null,
+      "source": "tools/jobrun.py feed cap",
+      "date": "2026-12-20"
+    },
+    "spindle_power_w": {
+      "value": 700.0,
+      "unit": "W",
+      "confidence": "estimated",
+      "sigma": null,
+      "source": "router nameplate class (not measured)",
+      "date": "2026-12-20"
+    },
+    "squareness_xy_deg": {
+      "value": null,
+      "unit": "deg",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "surface_tilt_mm_per_m": {
+      "value": null,
+      "unit": "mm/m",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "surface_residual_mm": {
+      "value": null,
+      "unit": "mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "probe_repeat_um": {
+      "value": null,
+      "unit": "um",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "probe_plate_mm": {
+      "value": null,
+      "unit": "mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "tool_sensor_repeat_um": {
+      "value": null,
+      "unit": "um",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "spindle_tram_x_mm_per_m": {
+      "value": null,
+      "unit": "mm/m",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "spindle_tram_y_mm_per_m": {
+      "value": null,
+      "unit": "mm/m",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "spoilboard_flatness_mm": {
+      "value": null,
+      "unit": "mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "pitch_error_x_um_per_m": {
+      "value": null,
+      "unit": "um/m",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "periodic_error_x_um": {
+      "value": null,
+      "unit": "um",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "servo_accel_lag_s2": {
+      "value": null,
+      "unit": "s^2",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "servo_lag_s": {
+      "value": null,
+      "unit": "s",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "axis_map": {
+      "value": null,
+      "unit": "joints",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "loop_stiffness_n_per_mm": {
+      "value": null,
+      "unit": "N/mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "servo_friction_mm": {
+      "value": null,
+      "unit": "mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "ferror_limit_mm": {
+      "value": null,
+      "unit": "mm",
+      "confidence": "default",
+      "sigma": null,
+      "source": "template",
+      "date": "2026-12-20"
+    },
+    "spindle_max_rpm": {
+      "value": 31625.0,
+      "unit": "rpm",
+      "confidence": "measured",
+      "sigma": 310.0,
+      "source": "highest dial of spindle_dial_rpm (2026-12-19/runs/150517-sound/01-S1-spindle-dials/summary.json)",
+      "date": "2026-12-19"
+    }
+  }
+}

@@ -33,15 +33,21 @@ FZ_MAX_PER_D = 0.013         # chip ceiling in 6061: 0.013 * D (1/8 in -> 0.041 
 TAYLOR_N = 0.3               # tool-life exponent (carbide), default
 T_REF_MIN = 60.0             # tool life (min) at the material's vc ceiling, default
 REF_DIAL = "1"
+# the stick-outs behind the profile's deflection_tool_mm_per_n estimate (its source: "cantilever
+# estimate (E 600 GPa, core 0.8 D, stickout 15/20/8 mm)"); a tool held at another stick-out scales
+# by (L / L_ref)^3 (cantilever tip compliance L^3 / 3EI) until its assembly is measured
+REF_STICKOUT_MM = {"102": 15.0, "201": 20.0, "112": 8.0}
+CARBIDE_E_N_MM2 = 600_000.0   # the same estimate's E (600 GPa)
+CORE_RATIO = 0.8              # ... and core diameter (0.8 D)
 
 LIMITS = ("chip_max", "deflection", "machine_rate", "power", "allowance")  # feed ceilings
 GATES = ("chatter", "min_chip", "heat", "tool_wear", "tolerance")       # yes/no feasibility
 
 # which profile params each constraint rests on
 RESTS_ON = {
-    "chip_max": ["tool library (cam/tools.py)", "spindle_dial_rpm"],
+    "chip_max": ["tool library (cam/tools.py)", "spindle_dial_rpm", "runout_um (tool library, measured)"],
     "deflection": ["cut_force_k_n_per_mm2", "stiffness_x_n_per_mm", "stiffness_y_n_per_mm",
-                   "deflection_tool_mm_per_n", "spindle_dial_rpm"],
+                   "deflection_tool_mm_per_n", "stickout_mm (tool library)", "spindle_dial_rpm"],
     "machine_rate": ["max_rate_x_mm_min", "max_rate_y_mm_min", "runner_feed_cap_xy_mm_min"],
     "power": ["spindle_power_w"],
     "allowance": ["cut_force_k_n_per_mm2", "stiffness_x_n_per_mm"],
@@ -92,12 +98,13 @@ class Machine:
 
     def compliance(self, tool_key: str, nx: float = 1.0, ny: float = 0.0) -> float:
         """mm/N along the wall normal (nx, ny): machine axes projected + the tool's own bend."""
-        dt = self.profile.value("deflection_tool_mm_per_n") or {}
-        ct = dt.get(tool_key, dt.get("*", 0.0))
-        return nx * nx / self.k_x + ny * ny / self.k_y + ct
+        return nx * nx / self.k_x + ny * ny / self.k_y + tool_compliance(self, tool_key).value
 
-    def worst_compliance(self, tool_key: str) -> float:
-        return max(self.compliance(tool_key, 1, 0), self.compliance(tool_key, 0, 1))
+    def axis_compliance(self) -> float:
+        return max(1.0 / self.k_x, 1.0 / self.k_y)
+
+    def worst_compliance(self, tool_key: str, tool=None) -> float:
+        return self.axis_compliance() + tool_compliance(self, tool_key, tool).value
 
     def lm_residual_um(self, comp: bool) -> float:
         """Size error left by lost motion on the worse axis (comp rounds to whole steps)."""
@@ -114,6 +121,37 @@ class Machine:
 
     def grid_um(self) -> float:
         return 500.0 * self.step_mm  # a wall lands within half a step
+
+
+def cantilever_mm_per_n(dia_mm: float, stickout_mm: float) -> float:
+    """Tip compliance of a carbide end mill held at stickout_mm: L^3 / (3 E I), core 0.8 D."""
+    core = CORE_RATIO * dia_mm
+    return stickout_mm ** 3 / (3.0 * CARBIDE_E_N_MM2 * math.pi * core ** 4 / 64.0)
+
+
+def tool_compliance(m: "Machine", tool_key: str, tool=None) -> "Coeff":
+    """The tool's own bend (mm/N) for the assembly as held: a value measured on this assembly
+    wins; else a measured profile value; else the profile's estimate scaled to this stick-out;
+    else the same cantilever estimate from diameter and stick-out."""
+    from cam.tools import TOOLS
+    tool = tool if tool is not None else TOOLS.get(tool_key)
+    if tool is not None and tool.compliance_mm_per_n is not None:
+        return Coeff(float(tool.compliance_mm_per_n), 0.1, "measured", tool.compliance_source or "tool assembly (Learn)")
+    dt = m.profile.value("deflection_tool_mm_per_n") or {}
+    conf = m.profile.confidence("deflection_tool_mm_per_n")
+    L = tool.stickout_mm if tool is not None else None
+    if tool_key in dt:
+        base = float(dt[tool_key])
+        rel = m.profile.rel_sigma("deflection_tool_mm_per_n", tool_key)
+        ref = REF_STICKOUT_MM.get(tool_key)
+        if conf == "measured" or not L or not ref:
+            return Coeff(base, rel, conf, f"deflection_tool_mm_per_n[{tool_key}]")
+        return Coeff(base * (L / ref) ** 3, rel, "estimated",
+                     f"deflection_tool_mm_per_n[{tool_key}] x (stick-out {L:g} / {ref:g} mm)^3")
+    if tool is not None and L and tool.kind == "flat":
+        return Coeff(cantilever_mm_per_n(tool.dia, L), 0.5, "estimated",
+                     f"cantilever at stick-out {L:g} mm (E 600 GPa, core 0.8 D)")
+    return Coeff(float(dt.get("*", 0.0)), 1.0, "default", "no tool compliance known")
 
 
 def abs_sigma(p: Profile, key: str) -> float:
@@ -141,11 +179,16 @@ def cut_k(m: Machine, mat: Material, tool) -> Coeff:
     if key in tab:
         return Coeff(float(tab[key]), m.profile.rel_sigma("cut_force_k_n_per_mm2", key), conf,
                      f"cut_force_k_n_per_mm2[{key}]")
+    # an uncited material (spec.MATERIALS confidence "default") widens the margin and stays "default"
+    guess = getattr(mat, "confidence", "estimated") == "default"
+    margin = float(getattr(mat, "margin", 0.0) or 0.0)
     al = f"6061|{tool.key}"
     if al in tab:
-        return Coeff(float(tab[al]) * mat.kt / 750.0, max(0.6, m.profile.rel_sigma("cut_force_k_n_per_mm2", al)),
-                     "estimated", f"cut_force_k_n_per_mm2[{al}] x Kt ratio")
-    return Coeff(0.6 * mat.kt * tool.flutes / math.pi, 0.7, "default", "0.6 Kt z / pi (edge_model)")
+        return Coeff(float(tab[al]) * mat.kt / 750.0,
+                     max(0.6, margin, m.profile.rel_sigma("cut_force_k_n_per_mm2", al)),
+                     "default" if guess else "estimated",
+                     f"cut_force_k_n_per_mm2[{al}] x Kt ratio" + (f" ({mat.key}: Kt not cited)" if guess else ""))
+    return Coeff(0.6 * mat.kt * tool.flutes / math.pi, max(0.7, margin), "default", "0.6 Kt z / pi (edge_model)")
 
 
 def onset_table(m: Machine, mat: Material, tool) -> tuple[dict, str, str]:
@@ -179,6 +222,19 @@ def chip_factor(x) -> np.ndarray:
     return np.where(x < 0.5, 2.0 * np.sqrt(x * (1.0 - x)), 1.0)
 
 
+def runout_mm(tool) -> float:
+    """Measured TIR at the tip (tool library), mm; 0 when none was recorded."""
+    return float(getattr(tool, "runout_um", 0.0) or 0.0) / 1000.0
+
+
+# a once-per-revolution mark of height TIR has, as a triangular profile, Ra = Rt / 4
+RUNOUT_RA_PER_TIR = 0.25
+
+
+def runout_ra_um(tool) -> float:
+    return RUNOUT_RA_PER_TIR * runout_mm(tool) * 1000.0
+
+
 def fz_max(tool, mat: Material) -> float:
     return FZ_MAX_PER_D * tool.dia * mat.fz_scale
 
@@ -203,7 +259,8 @@ def feed_limits(m: Machine, mat: Material, tool, K: float, rpm, ap, x, defl_allo
     per_fz = rpm * z  # feed per unit fz
     xs = np.clip(x, 1e-6, 1.0)
     lim = {
-        "chip_max": fz_max(tool, mat) / chip_factor(xs) * per_fz,
+        # the high flute's chip is the nominal peak chip plus the runout (TIR): fz g(x) + e <= fz_max
+        "chip_max": np.maximum(fz_max(tool, mat) - runout_mm(tool), 0.0) / chip_factor(xs) * per_fz,
         "machine_rate": np.full(rpm.shape, m.feed_xy_max),
         "power": m.power_w * 1000.0 * 60.0 / (mat.kt * np.maximum(xs * tool.dia * ap, 1e-9)),
     }
@@ -246,15 +303,19 @@ def residual_mm(delta, rel_unc: float, comp: bool) -> np.ndarray:
     return np.maximum(delta - np.minimum(delta, COMP_MAX_MM), delta * rel_unc)
 
 
-def size_error_mm(m: Machine, wall_residual, comp_lm: bool) -> np.ndarray:
-    """Predicted +/- error on a size: both walls' residual drift, RSS with the step grid and lost motion."""
+def size_error_mm(m: Machine, wall_residual, comp_lm: bool, runout_mm: float = 0.0) -> np.ndarray:
+    """Predicted +/- error on a size: both walls' residual drift, RSS with the step grid and lost
+    motion, plus the runout (the tool cuts a circle TIR larger: systematic, so added, not RSS)."""
     base = math.hypot(m.grid_um(), m.lm_residual_um(comp_lm)) / 1000.0
-    return np.sqrt((2.0 * np.asarray(wall_residual)) ** 2 + base ** 2)
+    return np.sqrt((2.0 * np.asarray(wall_residual)) ** 2 + base ** 2) + runout_mm
 
 
-def deflection_budget_mm(m: Machine, tol_mm: float, comp_lm: bool, rel_unc: float, comp: bool) -> float:
-    """Largest predicted wall drift (before pre-offset) that keeps the size within tolerance."""
+def deflection_budget_mm(m: Machine, tol_mm: float, comp_lm: bool, rel_unc: float, comp: bool,
+                         runout_mm: float = 0.0) -> float:
+    """Largest predicted wall drift (before pre-offset) that keeps the size within tolerance
+    (the runout's share taken out first)."""
     base = math.hypot(m.grid_um(), m.lm_residual_um(comp_lm)) / 1000.0
+    tol_mm = tol_mm - runout_mm
     if tol_mm <= base:
         return 0.0
     res = math.sqrt(tol_mm ** 2 - base ** 2) / 2.0

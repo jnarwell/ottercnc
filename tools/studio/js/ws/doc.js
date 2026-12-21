@@ -3,12 +3,30 @@
 // (undo.js keeps before/after). toJobSpec() turns a setup into the intent solver's job_spec
 // (tools/intent/spec.py: stock, tools, features {kind pocket|bore|slot, geometry, depth, intent}).
 
+// The materials library (tools/intent/spec.py, GET /api/materials). This list is the offline
+// fallback; loadMaterials() replaces it in place with the server's (values, source, confidence).
+const GUESS = 'starting guess, no citation';
 export const MATERIALS = [
   { value: '6061', label: '6061 aluminium', sub: 'Kt 750 N/mm²', group: 'Aluminium' },
   { value: 'brass 360', label: 'Brass 360', sub: 'Kt 900 N/mm²', group: 'Copper alloys' },
   { value: '1018 steel', label: '1018 steel', sub: 'Kt 2100 N/mm²', group: 'Steel' },
   { value: '304 stainless', label: '304 stainless', sub: 'Kt 2600 N/mm²', group: 'Steel' },
+  ...[['hard maple', 'Hard maple', 120], ['red oak', 'Red oak', 110], ['walnut', 'Black walnut', 90], ['pine', 'Pine (softwood)', 50],
+    ['mdf', 'MDF', 70], ['birch plywood', 'Birch plywood', 100]].map(([value, label, kt]) => ({ value, label, sub: `Kt ${kt} N/mm² · ${GUESS}`, group: 'Wood' })),
+  ...[['acrylic', 'Acrylic (cast PMMA)', 150], ['hdpe', 'HDPE', 60], ['delrin', 'Delrin (acetal)', 130]].map(([value, label, kt]) => ({ value, label, sub: `Kt ${kt} N/mm² · ${GUESS}`, group: 'Plastics' })),
+  { value: 'fr4', label: 'PCB FR4', sub: `Kt 300 N/mm² · ${GUESS}`, group: 'Composites' },
 ];
+export async function loadMaterials() {
+  try {
+    const r = await fetch('/api/materials');
+    if (!r.ok) return MATERIALS;
+    const list = (await r.json()).materials || [];
+    const next = list.map(m => ({ value: m.key, label: m.label, group: m.group, confidence: m.confidence, source: m.source,
+      sub: `Kt ${m.kt_n_per_mm2} N/mm²${m.confidence === 'default' ? ` · ${GUESS}` : ''}` }));
+    if (next.length) MATERIALS.splice(0, MATERIALS.length, ...next);
+  } catch (e) { /* offline or mock: keep the fallback */ }
+  return MATERIALS;
+}
 export const FEATURE_KINDS = {
   pocket: { label: 'Pocket', icon: 'pocket', solver: 'pocket' },
   profile: { label: 'Profile', icon: 'profile', solver: 'profile' },
@@ -201,7 +219,7 @@ export function pinsFromPoint(p) {
 export const hasPins = f => !!(f.pins && Object.keys(f.pins).length);
 
 /** The setup as the solver's job_spec, in stock coordinates (front-left-top corner 0,0,0). */
-export function toJobSpec(setup, only = null) {
+export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
   const skipped = [];
   const feats = [];
   const fr = stockFrame(setup);
@@ -213,7 +231,7 @@ export function toJobSpec(setup, only = null) {
     if (!k || !k.solver) { skipped.push({ id: f.id, name: f.name, why: `${k ? k.label : f.kind}: not a feature kind the solver knows` }); continue; }
     const fin = FINISHES.find(x => x.value === f.intent.finish) || FINISHES[1];
     const pri = PRIORITIES.find(x => x.value === f.intent.priority) || PRIORITIES[1];
-    const intent = { tolerance_mm: f.intent.tolerance_mm, finish: fin.api, priority: pri.api };
+    const intent = { tolerance_mm: f.intent.tolerance_mm, finish: f.intent.ra_um > 0 ? { ra_um: f.intent.ra_um } : fin.api, priority: pri.api };
     if (f.intent.limits && f.intent.limits.max_tool_wear) intent.max_tool_wear = f.intent.limits.max_tool_wear;
     if (setup.keepouts && setup.keepouts.length) intent.keep_out = setup.keepouts.map(k2 => [k2.x0 - fr.x0, k2.y0 - fr.y0, k2.x1 - fr.x0, k2.y1 - fr.y0]);
     let geometry = shiftGeometry(f.geometry, -fr.x0, -fr.y0);
@@ -225,7 +243,8 @@ export function toJobSpec(setup, only = null) {
     if (hasPins(f)) out.pin = { ...f.pins };
     feats.push(out);
   }
-  const tools = setup.features.some(f => f.intent.tools === 'loaded') ? setup.tools.slice(0, 1) : setup.tools;
+  const pool = libTools && libTools.length ? libTools : setup.tools; // the shop's library when the caller has it
+  const tools = setup.features.some(f => f.intent.tools === 'loaded') ? pool.slice(0, 1) : pool.slice();
   const wo = wcsOffset(setup);
   return { spec: { name: setup.name, machine: setup.machine, stock: { x: +fr.x.toFixed(3), y: +fr.y.toFixed(3), z: +fr.z.toFixed(3), material: setup.stock.material }, tools, features: feats,
     wcs: { origin: setup.wcs.origin, offset_mm: wo.map(v => +v.toFixed(3)), register: setup.post.wcs || 'G54' } }, skipped };

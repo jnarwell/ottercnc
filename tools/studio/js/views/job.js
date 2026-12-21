@@ -35,6 +35,7 @@ export function jobView(app) {
       go: step => select(step),
       paint: () => paint(),
       draft: (d, label) => serverDraft(d, label),
+      feature: (edit, label) => serverFeature(edit, label),
       save: () => save(cur),
       card: c => guide.card(c),
       clearCards: key => guide.clearCards(key),
@@ -99,6 +100,23 @@ export function jobView(app) {
     if (name === cur) { app.undo.reset(); app.set({ doc }); }
     save(name);
     return true;
+  }
+  /** one feature edit (add / update / mark / remove / job) through the route agents use too */
+  async function serverFeature(edit, label) {
+    const name = cur;
+    if (app.mock) { toast('Feature edits need the server (this is the mock page)', 'warn'); return null; }
+    if (!(await save(name))) return null;
+    const c = cache.get(name);
+    const r = await app.post(`/api/jobs/${name}/features`, c.rev != null ? { ...edit, base_rev: c.rev } : edit);
+    if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return null; }
+    const g = await app.get(`/api/cam/docs/${name}`);
+    if (!g.ok) return null;
+    let doc = normalizeDoc(g.data.doc);
+    if (label) doc = Object.freeze({ ...doc, job: { ...doc.job, log: [...(doc.job.log || []), { step: 'part', text: label, at: new Date().toISOString() }].slice(-200) } });
+    Object.assign(c, { rev: g.data.rev, saved: doc, doc });
+    if (name === cur) { app.undo.reset(); app.set({ doc }); }
+    if (label) await save(name);
+    return r.data;
   }
   /** an assistant changed the document on the server: take it when nothing local is unsaved */
   async function pull(name) {

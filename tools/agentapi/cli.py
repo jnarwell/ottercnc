@@ -342,6 +342,52 @@ def c_namespace(ns: str):
     return run
 
 
+# ---------------------------------------------------------------- features and the tool library
+def _sets(pairs: list[str] | None) -> dict:
+    """--set k=v (v parsed as JSON when it is JSON: numbers, lists, true/false; else a string)."""
+    out: dict = {}
+    for kv in pairs or []:
+        k, sep, v = kv.partition("=")
+        if not sep or not k:
+            raise SystemExit(f"--set {kv!r}: key=value")
+        try:
+            out[k] = json.loads(v)
+        except ValueError:
+            out[k] = v
+    return out
+
+
+def _emit(out: Out, r: Reply) -> int:
+    if not r.ok:
+        return _refused(out, r)
+    out.emit(r.data, lambda d: json.dumps(d, indent=2, default=str))
+    return OK
+
+
+def c_feature(c: Client, a, out: Out) -> int:
+    body = {"op": a.op, **_sets(a.set)}
+    if a.base_rev is not None:
+        body["base_rev"] = a.base_rev
+    return _emit(out, c.post(f"/api/jobs/{a.job}/features", body))
+
+
+def c_tools(c: Client, a, out: Out) -> int:
+    b = _sets(a.set)
+    if a.action == "list":
+        return _emit(out, c.get("/api/tools"))
+    if a.action == "check":
+        return _emit(out, c.post("/api/tools/check", b))
+    if a.action == "add":
+        return _emit(out, c.post("/api/tools", {"tool": b}))
+    if not a.key:
+        raise SystemExit(f"tools {a.action}: give the tool key")
+    if a.action == "edit":
+        return _emit(out, c.put(f"/api/tools/{a.key}", b))
+    if a.action == "measure":
+        return _emit(out, c.post(f"/api/tools/{a.key}/measure", b))
+    return _emit(out, c.delete(f"/api/tools/{a.key}"))
+
+
 # ---------------------------------------------------------------- parser
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agentapi", description="Studio from the shell (motion needs a person's approval)")
@@ -397,6 +443,19 @@ def parser() -> argparse.ArgumentParser:
     sn = sub.add_parser("snapshot")
     sn.add_argument("--out", default="snapshot.jpg")
     sn.set_defaults(fn=c_snapshot)
+    fp = sub.add_parser("feature", help="edit a job's features: add | update | mark | remove | job")
+    fp.add_argument("job")
+    fp.add_argument("op", choices=("add", "update", "mark", "remove", "job"))
+    fp.add_argument("--set", action="append", metavar="KEY=VALUE",
+                    help="e.g. kind=hole x=10 y=12 dia=5 depth=2; id=<feature> matters=fit tolerance_mm=0.02")
+    fp.add_argument("--base-rev", type=int)
+    fp.set_defaults(fn=c_feature)
+    tp = sub.add_parser("tools", help="the shop's tool library")
+    tp.add_argument("action", nargs="?", default="list", choices=("list", "add", "edit", "measure", "remove", "check"))
+    tp.add_argument("key", nargs="?")
+    tp.add_argument("--set", action="append", metavar="KEY=VALUE",
+                    help="e.g. kind=flat dia_mm=6.35 flutes=3 stickout_mm=19; check: tools=[\"102\"] material=6061")
+    tp.set_defaults(fn=c_tools)
     from . import cli_studio
     cli_studio.add(sub, _refused)
     for ns, help_ in (("learn", cli_studio.LEARN_HELP), ("intent", cli_studio.INTENT_HELP)):

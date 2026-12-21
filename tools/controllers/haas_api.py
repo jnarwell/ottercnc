@@ -1,0 +1,324 @@
+"""/api/haas/* : Haas machines in Studio (agentapi.routes delegates the namespace here).
+
+  POST probe {host, mtc_port?, mdc_port?}       which services answer; if none, the setting to change
+  POST add {host, mtc_port?, mdc_port?, name?}  person only: create the machine (kind mill, VF template),
+                                                learn on connect, remember it in Studio's machines
+  GET  <id>/status                              connection, last snapshot, passive-learning fit
+  GET  <id>/control                             the read from the control (control.json)
+  POST <id>/relearn                             person only: read the control again
+  POST <id>/preview {job_id, ...}               the Haas program for a job, not saved
+  POST <id>/save {job_id, folder, number, units, work_offset, tool_map, rpm, coolant, overwrite}
+                                                person only: write O#####.nc to a USB stick / Net Share
+  POST <id>/stream {job_id, ...}                DNC: refused unless dnc_enabled (off by default)
+  POST <id>/dnc {enabled}                       person only: the machine's DNC setting
+
+Studio only reads a Haas (controllers.haas has no write path). Programs go to the machine as files
+the machinist loads and proves out himself. Per-machine state: machines/<id>/haas.json (address,
+ports, dnc_enabled, last folder, next program number).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import threading
+import time
+from pathlib import Path
+
+from controllers import haas as H
+from controllers import haas_proto as HP
+from learn import haas_learn as HL
+from learn import haas_passive as HPV
+from learn import profile as P
+
+PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream"}
+POLL_S = 1.0
+SAVE_EVERY_S = 30.0
+DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
+
+
+def _root(app) -> Path | None:
+    return getattr(app, "machines_root", None)
+
+
+def link_path(mid: str, root) -> Path:
+    return P.machine_dir(mid, root) / "haas.json"
+
+
+def load_link(mid: str, root) -> dict:
+    try:
+        return {**DEFAULT_LINK, **json.loads(link_path(mid, root).read_text())}
+    except (OSError, ValueError):
+        raise H.HaasError(f"{mid} is not a Haas machine in Studio") from None
+
+
+def save_link(mid: str, link: dict, root) -> dict:
+    P.write_json(link_path(mid, root), link)
+    return link
+
+
+def _ports(b: dict) -> tuple[str, int, int]:
+    host = str(b.get("host") or "").strip()
+    mt = int(b.get("mtc_port") or HP.MTC_DEFAULT_PORT)
+    md = int(b.get("mdc_port") or HP.MDC_DEFAULT_PORT)
+    for p in (mt, md):
+        if not 0 < p < 65536:
+            raise ValueError("ports are 1-65535")
+    return host, mt, md
+
+
+# ---------------------------------------------------------------- watching (passive learning)
+class Watch:
+    """One reader per machine, polled while Studio runs: the last snapshot for the UI, and every
+    snapshot fed to passive learning. Reads only."""
+
+    def __init__(self, app, mid: str) -> None:
+        self.app, self.mid, self.root = app, mid, _root(app)
+        ln = load_link(mid, self.root)
+        self.reader = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
+        self.last: dict | None = None
+        self.error = ""
+        self.learner: HPV.PassiveLearner | None = None
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._run, daemon=True, name=f"haas-{mid}")
+        self._t.start()
+
+    def _learner(self) -> HPV.PassiveLearner | None:
+        if self.learner is None:
+            ctl = HL.load_control(self.mid, self.root)
+            prof = P.load_profile(self.mid, self.root)
+            pw = prof["params"]["spindle_power_w"]["value"]
+            if ctl and pw:
+                self.learner = HPV.PassiveLearner(self.mid, self.root, rated_power_w=pw, control=ctl)
+        return self.learner
+
+    def reload_programs(self) -> None:
+        if self.learner is not None:
+            self.learner.programs = HPV.load_programs(self.mid, self.root)
+
+    def _run(self) -> None:
+        saved = time.monotonic()
+        while not self._stop.is_set():
+            try:
+                snap = self.reader.snapshot()
+                self.last, self.error = snap, ""
+                lp = self._learner()
+                if lp is not None:
+                    lp.feed(snap)
+                    if time.monotonic() - saved > SAVE_EVERY_S:
+                        lp.save()
+                        saved = time.monotonic()
+            except (H.HaasError, OSError, ValueError) as exc:
+                self.error = str(exc)
+                self.reader.found = None  # probe again next time
+            self._stop.wait(POLL_S)
+
+    def close(self) -> None:
+        self._stop.set()
+        self.reader.close()
+
+
+def watches(app) -> dict[str, Watch]:
+    w = getattr(app, "_haas_watches", None)
+    if w is None:
+        w = {}
+        app._haas_watches = w
+    return w
+
+
+def watch(app, mid: str) -> Watch:
+    ws = watches(app)
+    if mid not in ws:
+        ws[mid] = Watch(app, mid)
+    return ws[mid]
+
+
+# ---------------------------------------------------------------- actions
+def probe(b: dict) -> dict:
+    host, mt, md = _ports(b)
+    r = H.HaasReader(host, mt, md, timeout=float(b.get("timeout") or 2.0))
+    try:
+        f = r.probe()
+        out = f.public(host)
+        if f.ok:
+            ident = r.identity()
+            out["identity"] = ident
+        return out
+    finally:
+        r.close()
+
+
+def add(app, b: dict) -> dict:
+    root = _root(app)
+    host, mt, md = _ports(b)
+    r = H.HaasReader(host, mt, md)
+    try:
+        f = r.probe()
+        if not f.ok:
+            raise H.HaasError(f.message(host))
+        ident = r.identity()
+        model = ident.get("model") or "Haas"
+        label = str(b.get("name") or f"Haas {HL.model_key(model) or model}")[:80]
+        base = "-".join("".join(c if c.isalnum() else " " for c in label.lower()).split())[:50] or "haas"
+        mid, i = base, 2
+        while (P.machine_dir(mid, root) / "profile.json").exists():
+            mid, i = f"{base}-{i}", i + 1
+        HL.create_haas_machine(mid, label, model, ident.get("software", ""), root)
+        save_link(mid, {**DEFAULT_LINK, "host": host, "mtc_port": mt, "mdc_port": md,
+                        "added": dt.datetime.now().isoformat(timespec="seconds")}, root)
+        got = HL.learn_on_connect(mid, r, root)
+    finally:
+        r.close()
+    sim = getattr(app, "haas_sim", None)
+    if sim is not None and host in ("127.0.0.1", "localhost") and mt == sim.mtc_port:
+        from controllers.haas_sim import demo_program  # the simulator's program was written by our post
+        HPV.save_cut_map(mid, 1234, demo_program()[1], "G54", root, name="simulator side cuts")
+    return {"machine": mid, "name": label, "identity": ident, "profile_keys": got["profile_keys"],
+            "tools": len(got["read"]["tool_table"]), "units": got["read"]["units"], "found": f.public(host)}
+
+
+def status(app, mid: str) -> dict:
+    w = watch(app, mid)
+    ln = load_link(mid, w.root)
+    fit = w.learner.fit() if w.learner is not None else {}
+    return {"machine": mid, "host": ln["host"], "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
+            "snapshot": w.last, "error": w.error, "dnc_enabled": bool(ln["dnc_enabled"]),
+            "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": fit,
+            "read_only": True}
+
+
+def _job_dirs(app, job_id: str) -> list[Path]:
+    from jobrun import job_dir
+    root = Path(app.jobs.root)
+    d = job_dir(root, str(job_id)).parent
+    dirs = sorted(p.parent for p in d.glob("*/job.nc"))
+    if not dirs:
+        raise H.HaasError("this job has no programs yet: write it in Setup first")
+    return dirs
+
+
+def build(app, mid: str, b: dict):
+    from cam import posts
+    from cam.posts import fromjob as FJ
+    root = _root(app)
+    ctl = HL.load_control(mid, root) or {}
+    prof = P.load_profile(mid, root)
+    max_rpm = prof["params"]["spindle_max_rpm"]["value"]
+    units = b.get("units") or ("inch" if ctl.get("units") == "inch" else "mm")
+    dirs = _job_dirs(app, b["job_id"])
+    prog = FJ.build_program(dirs, name=str(b.get("name") or dirs[0].parent.name),
+                            number=int(b.get("number") or load_link(mid, root)["next_program"]), units=units,
+                            work_offset=str(b.get("work_offset") or "G54"), tool_map=b.get("tool_map") or {},
+                            rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
+                            control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
+                            stamp=dt.date.today().isoformat())
+    post = posts.get("haas")
+    text = post.write(prog)
+    cuts = FJ.cut_map(dirs, {t.plan_tool: t.number for t in prog.tools})
+    return prog, post, text, cuts
+
+
+def preview(app, mid: str, b: dict) -> dict:
+    prog, post, text, _ = build(app, mid, b)
+    return {"filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
+            "tools": [{"number": t.number, "plan_tool": t.plan_tool, "name": t.name, "rpm": t.rpm,
+                       "diameter_mm": t.diameter_mm} for t in prog.tools]}
+
+
+def save(app, mid: str, b: dict) -> dict:
+    from cam.posts import handoff
+    root = _root(app)
+    prog, post, text, cuts = build(app, mid, b)
+    folder = str(b.get("folder") or "").strip()
+    out = handoff.save(text, folder, post.filename(prog), overwrite=bool(b.get("overwrite")))
+    HPV.save_cut_map(mid, prog.number, cuts, prog.work_offset, root, name=prog.name)
+    ln = load_link(mid, root)
+    save_link(mid, {**ln, "save_folder": folder, "next_program": max(ln["next_program"], prog.number + 1)}, root)
+    w = watches(app).get(mid)
+    if w is not None:
+        w.reload_programs()
+    return {"path": str(out), "filename": out.name, "lines": text.count("\n"), "units": prog.units,
+            "tools": [t.number for t in prog.tools], "cut_moves": len(cuts)}
+
+
+def stream(app, mid: str, b: dict) -> dict:
+    from cam.posts import handoff
+    ln = load_link(mid, _root(app))
+    sender = handoff.DncSender(None, enabled=bool(ln["dnc_enabled"]))  # no DNC transport is wired in this build
+    _, _, text, _ = build(app, mid, b)
+    sender.send(text)
+    return {"sent_lines": sender.sent_lines}
+
+
+def relearn(app, mid: str) -> dict:
+    root = _root(app)
+    ln = load_link(mid, root)
+    r = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
+    try:
+        got = HL.learn_on_connect(mid, r, root)
+    finally:
+        r.close()
+    w = watches(app).pop(mid, None)
+    if w is not None:
+        w.close()  # the next status starts a fresh watch with the new read
+    return {"profile_keys": got["profile_keys"], "read_at": got["read"]["read_at"]}
+
+
+def set_dnc(app, mid: str, b: dict) -> dict:
+    if not isinstance(b.get("enabled"), bool):
+        raise ValueError("enabled: true or false")
+    root = _root(app)
+    ln = save_link(mid, {**load_link(mid, root), "dnc_enabled": b["enabled"]}, root)
+    P.append_history(mid, {"key": None, "before": None, "after": None, "actor": "user",
+                           "evidence": {"event": "DNC setting", "dnc_enabled": ln["dnc_enabled"]}}, root)
+    return {"dnc_enabled": ln["dnc_enabled"]}
+
+
+def remember(app, mid: str, name: str, host: str) -> None:
+    from studioapi import settings as S
+    cur = S.load(app)
+    ms = [m for m in cur["machines"] if m["id"] != mid]
+    S.update(app, {"machines": ms + [{"id": mid, "name": name, "connection": {"kind": "haas", "host": host}}]})
+
+
+# ---------------------------------------------------------------- HTTP
+def handle(app, method: str, path: str, query: dict, body, agent: str | None):
+    from cam.posts import PostError
+    from cam.posts.handoff import DncDisabled, HandoffError
+    b = body if isinstance(body, dict) else {}
+    parts = [p for p in path.split("/") if p][2:]
+    try:
+        if method == "GET" and len(parts) == 2:
+            mid, what = parts
+            load_link(mid, _root(app))
+            if what == "status":
+                return 200, status(app, mid)
+            if what == "control":
+                return 200, HL.load_control(mid, _root(app)) or {}
+            return None
+        if method != "POST":
+            return None
+        if parts == ["probe"]:
+            return 200, probe(b)
+        if parts == ["add"]:
+            if agent:
+                return 403, {"error": "a person adds a machine in Studio"}
+            out = add(app, b)
+            remember(app, out["machine"], out["name"], str(b.get("host")))
+            return 200, out
+        if len(parts) == 2:
+            mid, what = parts
+            if agent and what in PERSON_ONLY:
+                return 403, {"error": "a person does this in Studio"}
+            load_link(mid, _root(app))  # a Haas machine of this Studio, or a plain refusal
+            fn = {"relearn": lambda: relearn(app, mid), "preview": lambda: preview(app, mid, b), "save": lambda: save(app, mid, b),
+                  "stream": lambda: stream(app, mid, b), "dnc": lambda: set_dnc(app, mid, b)}.get(what)
+            if fn is None:
+                return 404, {"error": f"no haas action {what!r}"}
+            return 200, fn()
+        return None
+    except DncDisabled as exc:
+        return 409, {"error": str(exc), "code": "dnc_off"}
+    except (H.HaasError, PostError, HandoffError, P.ProfileError) as exc:
+        return 409, {"error": str(exc)}
+    except (KeyError, ValueError, TypeError) as exc:
+        return 400, {"error": f"missing {exc}" if isinstance(exc, KeyError) else str(exc)}

@@ -11,6 +11,8 @@ import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
 import { trackFromPlan } from '../ws/mfg_sim.js';
 import { bindWord } from '../ws/bindings.js';
+import { forMaterial, missingTools } from '../ws/toollib.js';
+import { searchView, showRemoval } from './plan_extra.js';
 
 
 
@@ -23,7 +25,16 @@ export function planStep(app, job) {
   async function plan() {
     const doc = job.doc();
     const setup = doc.setups[0];
-    const { spec, skipped } = toJobSpec(setup);
+    // the shop's tool library decides what the planner may use (Machines > Tool library)
+    const lr = app.mock ? null : await app.get('/api/tools');
+    const lib = lr && lr.ok ? lr.data.tools : null;
+    const usable = lib ? forMaterial(lib, doc.job.material) : null;
+    if (usable && !usable.length) {
+      job.card({ key: 'plan:notools', kind: 'bad', title: 'No tool in your library suits this', text: `Nothing on your tool shelf can plan ${doc.job.material}: add a flat end mill or V-bit to the tool library, or check the counts.`,
+        actions: [{ label: 'Open the tool library', kind: 'primary', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }] });
+      return;
+    }
+    const { spec, skipped } = toJobSpec(setup, null, { tools: usable });
     if (!spec.features.length) { job.card({ key: 'plan:none', title: 'Nothing to plan', text: 'The part has no features the planner knows yet.', actions: [{ label: 'Back to the part', run: () => job.go('part') }] }); return; }
     const r = mine();
     r.results = {}; r.err = null;
@@ -58,6 +69,10 @@ export function planStep(app, job) {
     if (!res) return;
     for (const e of planErrors(res, job.doc())) job.card({ key: `plan:err:${e}`, kind: 'bad', title: 'The plan cannot hold this', text: e,
       actions: [{ label: 'Loosen what matters', run: () => job.go('part') }, { label: 'Try Safest', run: () => choose('accurate') }] });
+    const off = res.not_in_library || [];
+    if (off.length) job.card({ key: 'plan:offlib', kind: 'warn', title: `Not in your tool library: ${off.map(k => `T${k}`).join(', ')}`,
+      text: 'This plan uses a cutter your library does not list (or has none left of). Add it to the library if you have it, or plan again so the planner picks from what you own.',
+      actions: [{ label: 'Open the tool library', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
     // a plan from typical values: one chip on the plan, not a card (the server's sentence is its tooltip)
     for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
     const nt = res.next_test;
@@ -119,6 +134,8 @@ export function planStep(app, job) {
         h('p', {}, `Cut from ${matName}, a blank of at least ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm, ${doc.job.quantity > 1 ? `${doc.job.quantity} parts, ` : ''}about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
         h('ol', {}, planWords(res, doc).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text))),
         h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: res.ok ? '' : 'The plan cannot hold everything yet', onClick: () => job.go('setup') }))));
+      const sv = searchView(res, doc);
+      if (sv) parts.push(sv);
       parts.push(hoodEl(res, doc));
     } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${chosen.alt}, about ${fmtSecs(chosen.time_s)}. Studio keeps a plan's moves only while it is open: plan again to see them and write the job.`));
     return h('div', { class: 'planview' }, parts);
@@ -147,7 +164,9 @@ export function planStep(app, job) {
       plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, `T${c.tool}`), h('td', { class: 'n' }, c.dial),
         h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.time_s)),
         h('td', { class: 'n' }, `${fmt(c.pred_error_mm * 1000, 1)} µm`), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
-      h('div', { class: 'row' }, button('Watch the toolpath', { icon: 'simulate', onClick: () => preview(res, doc) })));
+      h('div', { class: 'row' }, button('Watch the toolpath', { icon: 'simulate', onClick: () => preview(res, doc) }),
+        button(removal ? 'Hide stock removal' : 'Show stock removal', { icon: 'stock', kind: removal ? 'primary' : '', tip: 'The stock after this plan, as a heightfield on the twin (2.5D: flat-bottom tool shape)', onClick: () => toggleRemoval(res, doc) }),
+        removal ? h('small', { class: 'muted' }, `${fmt(removal.removed_mm3 / 1000, 2)} cm³ removed`) : null));
     return d;
   }
   function preview(res, doc) {
@@ -161,12 +180,21 @@ export function planStep(app, job) {
     app.player.play();
     job.paint();
   }
-  let previewPts = null, split = false;
+  let previewPts = null, split = false, removal = null;
+  function zeroOf() {
+    const wz = (app.getState().twin || {}).work_zero;
+    return wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2, -app.travel.Y / 2, -app.travel.Z + 20];
+  }
+  function toggleRemoval(res, doc) {
+    removal = removal ? showRemoval(app, null, null, null, false) : showRemoval(app, res, doc.setups[0], zeroOf(), true);
+    if (removal) { split = true; app.scene.setLayer && app.scene.setLayer('stock', true); }
+    job.paint();
+  }
 
   return {
     get view() { return split ? 'split' : 'center'; },
     render() { reload(); return render(); },
-    leave() { split = false; previewPts = null; for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
+    leave() { split = false; previewPts = null; if (removal) { removal = null; showRemoval(app, null, null, null, false); } for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
     drawing() {
       if (!previewPts) return {};
       const sm = app.player.track ? app.player.sample() : null;

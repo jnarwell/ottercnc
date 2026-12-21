@@ -37,12 +37,96 @@ def tools() -> list[dict]:
     return [describe(t) for t in TOOLS.values()]
 
 
+def _lib_row(e: dict) -> dict:
+    from intent import toollib as TL
+    t = TL.to_cam(e)
+    row = describe(t) if t.kind in ("flat", "vee", "ball") else {
+        "key": t.key, "name": t.name, "kind": e["kind"], "dia_mm": t.dia, "flutes": t.flutes,
+        "flute_len_mm": t.flute_len, "angle_deg": None, "label": f"T{t.key} · {_frac(t.dia)} {t.flutes}FL drill",
+        "chart": None, "plans": []}
+    if e["kind"] == "chamfer":
+        row["label"] = row["label"].replace(" V", " chamfer")
+    return {**row, "kind": e["kind"], "name": e["name"], "in_library": True,
+            **{k: e[k] for k in ("stickout_mm", "coating", "tool_material", "count", "materials", "notes",
+                                 "source", "measured", "holder", "helix_deg", "learn")},
+            "nominal_dia_mm": e["dia_mm"]}
+
+
+def attach_from_learn(path, session: dict) -> list[str]:
+    """After a Learn session is accepted: a tool-assembly result (the tool's own bend) attaches to
+    the tool in the library at the stick-out it is held at now. Returns the tool keys attached."""
+    from intent import toollib as TL
+    tk = str((session.get("context") or {}).get("tool") or "")
+    accepted = set((session.get("decision") or {}).get("accepted") or [])
+    lib = {e["key"]: e for e in TL.load(path)}
+    if tk not in lib:
+        return []
+    done = []
+    for p in session.get("proposals") or []:
+        if p.get("key") not in TL.LEARNED or p["key"] not in accepted:
+            continue
+        v = ((p.get("after") or {}).get("value") or {}).get(tk)
+        if v:
+            TL.attach_learn(path, tk, p["key"], float(v), lib[tk]["stickout_mm"],
+                            f"learn:{session.get('test_id')} {session.get('id')}")
+            done.append(tk)
+    return done
+
+
+def listing(app) -> dict:
+    """The library first (in_library), then catalog tools the shop does not have."""
+    from intent import toollib as TL
+    lib = TL.load(TL.path_for(app))
+    keys = {e["key"] for e in lib}
+    rows = [_lib_row(e) for e in lib]
+    rows += [{**describe(t), "in_library": False} for k, t in TL.CATALOG.items() if k not in keys]
+    return {"tools": rows, "library": [e["key"] for e in lib], "kinds": list(TL.KINDS),
+            "coatings": list(TL.COATINGS), "tool_materials": list(TL.TOOL_MATERIALS), "holders": list(TL.HOLDERS),
+            "source": "the shop's tool library (studio/toollib.json; seeded from tools/cam/tools.py)"}
+
+
 def handle(app, method: str, path: str, query: dict, body, agent: str | None):
-    if method == "GET" and path.rstrip("/") == "/api/tools":
-        return 200, {"tools": tools(), "source": "tools/cam/tools.py"}
-    if method == "GET" and path.startswith("/api/tools/"):
-        key = path[len("/api/tools/"):]
-        if key not in TOOLS:
-            return 404, {"error": f"no tool {key!r}"}
-        return 200, describe(TOOLS[key])
-    return None
+    """GET /api/tools | /api/tools/<key>; POST /api/tools {tool}; PUT /api/tools/<key> {fields};
+    POST /api/tools/<key>/measure {dia_mm?, stickout_mm?, runout_um?, by}; DELETE /api/tools/<key>;
+    POST /api/tools/check {tools: [keys], material?} -> {missing, for_material}."""
+    from intent import toollib as TL
+    b = body if isinstance(body, dict) else {}
+    route = path[len("/api/tools"):].strip("/")
+    p = TL.path_for(app)
+    try:
+        if method == "GET" and not route:
+            return 200, listing(app)
+        if method == "GET":
+            row = next((r for r in listing(app)["tools"] if r["key"] == route), None)
+            return (200, row) if row else (404, {"error": f"no tool {route!r}"})
+        if method == "POST" and route == "check":
+            lib = TL.load(p)
+            keys = b.get("tools") or []
+            if not isinstance(keys, list):
+                raise TL.ToolLibError("tools: a list of tool keys")
+            out = {"missing": TL.missing(lib, keys)}
+            if b.get("material"):
+                out["for_material"] = TL.for_material(lib, str(b["material"]))
+            return 200, out
+        if method == "POST" and not route:
+            lib = TL.add(p, b.get("tool") if isinstance(b.get("tool"), dict) else b)
+            TL.sync(lib)
+            return 200, {"tool": _lib_row(lib[-1]), "library": [e["key"] for e in lib]}
+        if method == "POST" and route.endswith("/measure"):
+            key = route[:-len("/measure")]
+            lib = TL.measure(p, key, b)
+        elif method == "PUT" and route:
+            key = route
+            lib = TL.update(p, key, b.get("tool") if isinstance(b.get("tool"), dict) else b)
+        elif method == "DELETE" and route:
+            lib = TL.remove(p, route)
+            TL.sync(lib)
+            return 200, {"deleted": route, "library": [e["key"] for e in lib]}
+        else:
+            return None
+        TL.sync(lib)
+        return 200, {"tool": _lib_row(next(e for e in lib if e["key"] == key)), "library": [e["key"] for e in lib]}
+    except KeyError as exc:
+        return 404, {"error": str(exc).strip("'\"")}
+    except TL.ToolLibError as exc:
+        return 400, {"error": str(exc)}

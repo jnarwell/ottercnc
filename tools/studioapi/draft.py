@@ -18,7 +18,9 @@ import itertools
 import math
 import time
 
-MATERIALS = ("6061", "brass 360", "1018 steel", "304 stainless", "wood", "acrylic", "hdpe")
+from intent.spec import MATERIALS as _LIB
+
+MATERIALS = tuple(_LIB)  # the materials library (intent/spec.py)
 MAX_ITEMS = 200
 _seq = itertools.count()
 

@@ -25,6 +25,13 @@ class Tool:
     doc: float = 0.25  # depth per pass
     stepover: float = 0.4  # fraction of diameter (pocketing)
     router_dial: str = "1 (~10k rpm)"
+    # the tool assembly as the shop holds it (intent.toollib); None / 0 = not recorded (catalog tools)
+    stickout_mm: float | None = None   # collet face to tip
+    runout_um: float = 0.0             # measured TIR at the tip
+    holder: str = ""                   # router-collet | er-collet | shrink-fit | other
+    helix_deg: float | None = None     # recorded only: no effect on the plan yet
+    compliance_mm_per_n: float | None = None  # measured on this assembly (Learn), at stickout_mm
+    compliance_source: str = ""
 
     @property
     def r(self) -> float:

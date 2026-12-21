@@ -1,0 +1,60 @@
+/* Audit-2 features: the Part step's feature editor, the plan's search view, the tool library,
+   starting templates and the probe entry. Light theme first; tokens from tokens.css. */
+
+/* ---- Part: selection and the feature inspector */
+.partsvg .feat.sel { stroke: var(--accent); stroke-width: 2; fill: rgba(11, 107, 216, .18); }
+.partsvg text.feat.sel { fill: var(--accent); }
+.featlist .frow { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.featlist .frow:hover { background: var(--bg-1); }
+.featlist .frow.on { background: var(--accent-bg); }
+.featlist .panehead { padding: 4px 8px; }
+.finsp { display: flex; flex-direction: column; gap: 8px; }
+.finsp .tin.fname { width: 100%; }
+.finsp .sep { height: 1px; background: var(--line-2); margin: 2px 0; }
+.finsp .seg { flex-wrap: wrap; }
+.finsp .fld { display: flex; flex-direction: column; gap: 2px; }
+.jobint { display: flex; flex-direction: column; gap: 6px; }
+.jobint .dlw { padding-bottom: 6px; }
+.col { display: flex; flex-direction: column; }
+
+/* ---- Plan: how it was chosen */
+.search { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.search > summary { padding: 8px 12px; cursor: pointer; display: flex; gap: 8px; align-items: center; list-style: none; }
+.search > summary::-webkit-details-marker { display: none; }
+.search .sbody { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 14px; }
+.search .sfeat { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; }
+.search .sfeat h4 { margin: 0 0 4px; font-size: 13px; }
+.search .why { font-size: 12.5px; line-height: 1.5; color: var(--text); margin: 0; }
+.search .axes { font-size: 11.5px; color: var(--text-2); margin-top: 4px; }
+.fchart { width: 340px; height: 180px; background: #fbfcfd; border: 1px solid var(--line-2); border-radius: 4px; }
+.fchart .ax { stroke: #b9c2cd; stroke-width: 1; }
+.fchart .tl { stroke: #cf222e; stroke-dasharray: 4 3; stroke-width: 1; }
+.fchart .pt { fill: #8c959f; }
+.fchart .fl2 { fill: none; stroke: #8c959f; stroke-width: 1; }
+.fchart .ch { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
+.fchart text { font-size: 10px; fill: #57606a; font-family: var(--font-ui, system-ui); }
+.fchart text.tlt { fill: #cf222e; }
+
+/* ---- Machines: tool library */
+.tlib { display: flex; flex-direction: column; gap: 10px; }
+.tlib table.kvt td.n { text-align: right; }
+.tlib tr.on td { background: var(--accent-bg); }
+.tlib tr.cat td { color: var(--text-2); }
+.tlib tr { cursor: pointer; }
+.tform { display: flex; flex-direction: column; gap: 8px; }
+.tform .row { align-items: flex-end; }
+.tform .tin { width: 100%; }
+.tform .row > .fld:last-child:has(input.tin) { flex: 1; }
+
+/* ---- Machines: probe entry */
+.probe .msg { font-size: 12.5px; line-height: 1.5; margin: 4px 0 0; }
+.probe .row { align-items: flex-end; }
+.tlib table.kvt { table-layout: fixed; width: 100%; }
+.tlib table.kvt th:nth-child(1) { width: 32%; }
+.tlib table.kvt th:nth-child(2) { width: 13%; }
+.tlib table.kvt th:nth-child(3), .tlib table.kvt th:nth-child(4), .tlib table.kvt th:nth-child(5), .tlib table.kvt th:nth-child(7) { width: 8%; }
+.tlib table.kvt th:nth-child(6) { width: 9%; }
+.tlib table.kvt th.n { text-align: right; }
+
+/* ---- Part: actions first, so they stay in reach on short windows */
+.partside > .partact { justify-content: flex-end; }

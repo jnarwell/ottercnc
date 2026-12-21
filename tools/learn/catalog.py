@@ -395,17 +395,42 @@ TESTS = TESTS + (
         "loop_stiffness", kinds=_LCNC_KINDS, controllers=("linuxcnc",)),
 )
 
+# Haas VMCs (controllers/haas.py, learn/haas_learn.py, learn/haas_passive.py). Studio only reads a
+# Haas, so its tests are reads: what the control reports, and spindle load during the
+# machinist's own programs. Nothing here moves the machine.
+_HAAS_ON = (_s("Haas on the network: Setting 143 = 5051 and/or MTConnect on", "haas.network"),)
+TESTS = TESTS + (
+    LearnTest(
+        "haas-control", "Read the Haas control",
+        ("travel_x_mm", "travel_y_mm", "travel_z_mm", "spindle_max_rpm"),
+        "Model, software, travels, max rpm, tool table and work offsets: read when Studio connects.",
+        ("computer",), _HAAS_ON, 1, "none", False, True, (), "controllers.haas.HaasReader", "haas_control",
+        kinds=("mill",), stale_days=30, controllers=("haas",),
+        estimates=("travel_x_mm", "travel_y_mm", "travel_z_mm")),
+    LearnTest(
+        "haas-passive-load", "Cutting force from spindle load, during your own programs",
+        ("cut_force_k_n_per_mm2",),
+        "Spindle load against the cut Studio knows from the program: no extra machine time.",
+        ("computer",),
+        (*_HAAS_ON, _s("Run a program Studio wrote (Save for the machine) as you normally would", "haas.own_program")),
+        1, "none", False, True, ("haas-control",), "learn.haas_passive.PassiveLearner", "haas_passive",
+        kinds=("mill",), controllers=("haas",), estimates=("cut_force_k_n_per_mm2",)),
+)
+
 BY_ID = {t.id: t for t in TESTS}
 
 
 def fits(t: LearnTest, controller: str | None) -> bool:
     """Is this test for a machine with this controller string (the profile's `controller`)? An
-    unknown/empty controller is taken as Grbl-family, so LinuxCNC-only tests stay hidden."""
+    unknown/empty controller is taken as Grbl-family, so LinuxCNC- and Haas-only tests stay hidden.
+    A Haas gets only its own (read-only) tests."""
+    if controller is not None and "haas" in controller.lower():
+        return "haas" in t.controllers  # Studio only reads a Haas: tests that drive the machine do not apply
     if controller is None or not t.controllers:
         return True
     c = controller.lower()
     if not c:
-        return "linuxcnc" not in t.controllers
+        return "linuxcnc" not in t.controllers and "haas" not in t.controllers
     return any(x in c for x in t.controllers)
 
 

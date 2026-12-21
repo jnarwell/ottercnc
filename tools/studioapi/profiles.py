@@ -1,10 +1,13 @@
 """Machine profile files (the open format: learn/profile.py's profile.json in an envelope), the
-community library, and "most valuable next" Learn tests for a machine and the user's goals.
+starting templates (one per machine kind, plus any shared files shipped in studioapi/library/), and "most valuable next" Learn tests for a machine and the user's goals.
 
 Profile file (.studio-machine.json):
     {"format": "studio-machine-profile", "version": 1, "exported": "YYYY-MM-DD",
      "profile": {id, name, kind, controller, params{...}},
-     "equipment": [catalog ids], "notes": "..."}
+     "equipment": [catalog ids], "notes": "...",
+     "probe": {kind none|bitsetter|touch-plate, ...}?, "history": [profile history rows]?}
+Bundle file (.studio-bundle.json): {"format": "studio-machine-bundle", "version": 1, "exported",
+     "machines": [profile files], "tools": [the shop's tool library]}
 Importing validates the profile with learn.profile.validate_profile and never overwrites a machine:
 an existing id gets -2, -3 ...
 """
@@ -19,7 +22,10 @@ from learn import profile as P
 from learn import programme as PG
 
 FORMAT = "studio-machine-profile"
+BUNDLE = "studio-machine-bundle"
 VERSION = 1
+URL_MAX_BYTES = 2_000_000
+URL_TIMEOUT_S = 10.0
 LIBRARY = Path(__file__).resolve().parent / "library"
 
 # goal -> {test id: weight}: which tests most improve what the user said they want to make
@@ -42,11 +48,43 @@ class ProfileFileError(ValueError):
 
 
 def export_file(machine_id: str, root: Path | None, equipment: list[str] | None = None) -> dict:
+    from . import probe as PB
     prof = P.load_profile(machine_id, root)
     return {"format": FORMAT, "version": VERSION, "exported": dt.date.today().isoformat(),
             "profile": prof, "equipment": list(equipment or []),
+            "probe": PB.get(machine_id, root), "history": P.read_history(machine_id, root)[-500:],
             "notes": "Machine profile for Studio. Values marked 'measured' came from tests on this machine; "
                      "'default' values are typical for the kind, not claims about this machine."}
+
+
+def export_bundle(machine_ids: list[str], root: Path | None, equipment: list[str] | None, tools: list[dict]) -> dict:
+    """Every machine's profile file plus the shop's tool library, in one file."""
+    return {"format": BUNDLE, "version": VERSION, "exported": dt.date.today().isoformat(),
+            "machines": [export_file(m, root, equipment) for m in machine_ids], "tools": tools,
+            "notes": "A Studio bundle: machine profile files (studio-machine-profile) and the tool library."}
+
+
+def fetch_url(url: str) -> dict:
+    """A profile or bundle file from an http(s) URL (JSON, at most URL_MAX_BYTES)."""
+    import json
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlparse
+    u = urlparse(str(url or ""))
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ProfileFileError("url: an http:// or https:// address of a .studio-machine.json file")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
+                                    timeout=URL_TIMEOUT_S) as r:
+            raw = r.read(URL_MAX_BYTES + 1)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ProfileFileError(f"could not download {url}: {getattr(exc, 'reason', exc)}") from exc
+    if len(raw) > URL_MAX_BYTES:
+        raise ProfileFileError(f"{url}: larger than {URL_MAX_BYTES // 1_000_000} MB, not a profile file")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise ProfileFileError(f"{url} is not JSON: not a Studio profile file") from None
 
 
 def _free_id(base: str, root: Path | None) -> str:
@@ -73,6 +111,12 @@ def import_file(data, root: Path | None, actor: str = "user") -> dict:
         raise ProfileFileError(f"profile is not valid: {exc}") from exc
     prof["id"] = _free_id(prof["id"], root)
     P.save_profile(prof, root)
+    if isinstance(data.get("probe"), dict) and data["probe"].get("kind") not in (None, "none"):
+        from . import probe as PB
+        try:
+            PB.put(prof["id"], data["probe"], root)
+        except PB.ProbeError:
+            pass  # a bad probe entry does not block the machine; it reads as "none"
     P.append_history(prof["id"], {"key": None, "before": None, "after": None, "actor": actor,
                                   "evidence": {"event": "imported", "from_id": data["profile"]["id"],
                                                "exported": data.get("exported")}}, root)
@@ -80,7 +124,7 @@ def import_file(data, root: Path | None, actor: str = "user") -> dict:
 
 
 def library(root: Path | None) -> list[dict]:
-    """The community library: files shipped in studioapi/library/ plus a template per machine kind."""
+    """Starting templates: profile files shipped in studioapi/library/ plus a template per machine kind."""
     out = []
     import json
     for f in sorted(LIBRARY.glob("*.json")) if LIBRARY.is_dir() else []:
@@ -92,7 +136,7 @@ def library(root: Path | None) -> list[dict]:
             continue
         meas = sum(1 for p in pr["params"].values() if p["confidence"] == "measured")
         out.append({"key": f.stem, "name": pr["name"], "kind": pr["kind"], "controller": pr["controller"],
-                    "measured": meas, "params": len(pr["params"]), "source": "community", "file": d})
+                    "measured": meas, "params": len(pr["params"]), "source": "shared file", "file": d})
     for kind in P.KINDS:
         pr = {"id": f"my-{kind}", "name": f"Generic {kind}", "kind": kind, "controller": "",
               "params": P.template(kind)}

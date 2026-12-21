@@ -214,7 +214,12 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if rest == ["session", "abort"]:
                 return 200, session_abort(mid, b.get("reason", ""), root=R)
             if rest == ["accept"]:
-                return 200, accept_update(mid, b.get("keys"), b.get("by") or "user", root=R)
+                done = accept_update(mid, b.get("keys"), b.get("by") or "user", root=R)
+                if app is not None:  # a tool's own bend belongs to the tool assembly in the library
+                    from intent import toollib as TL, toolsapi
+                    if toolsapi.attach_from_learn(TL.path_for(app), done):
+                        TL.sync(TL.load(TL.path_for(app)))
+                return 200, done
             if rest == ["reject"]:
                 return 200, reject_update(mid, b.get("by") or "user", b.get("reason", ""), root=R)
         return None

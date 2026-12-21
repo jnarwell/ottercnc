@@ -1,0 +1,323 @@
+"""The shop's tool library: the cutters actually on the shelf, as the person keeps them.
+
+cam/tools.py is the CATALOG (every cutter Studio has cutting data for); this library is what the
+shop owns, how many, coating, stick-out and what was measured. It is seeded from the catalog's
+shop tools (Jamie's shop, photos 2026-12-18) and written only when the person changes it:
+
+    <data root>/studio/toollib.json   {"version": 1, "tools": [entry, ...]}
+
+Entry: {key, name, kind flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, flute_len_mm,
+        angle_deg (vee/chamfer), coating, tool_material, count, materials (None = any, or a list of
+        material groups such as ["Wood"]), notes, source, measured {dia_mm?, stickout_mm?,
+        runout_um?, at, by} | None}
+
+Plans choose from it (for_material), and plans that use a tool not in it are flagged (missing).
+sync() makes library tools plannable: cam.tools.TOOLS = the catalog + the library (measured
+diameters win), rebuilt from a pristine copy every time so nothing accumulates.
+
+Every function returns a new list; nothing mutates its argument.
+"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import json
+import math
+import os
+import re
+import tempfile
+import threading
+from dataclasses import replace
+from pathlib import Path
+
+from cam.tools import TOOLS, Tool
+
+VERSION = 1
+KINDS = ("flat", "ball", "vee", "chamfer", "drill")
+COATINGS = ("uncoated", "TiN", "TiAlN", "AlTiN", "ZrN", "DLC", "diamond", "other")
+TOOL_MATERIALS = ("carbide", "HSS", "cobalt", "diamond")
+HOLDERS = ("router-collet", "er-collet", "shrink-fit", "other")  # router-collet: the machine's own
+LEARNED = ("deflection_tool_mm_per_n",)  # Learn results that attach to a tool assembly
+CAM_KIND = {"flat": "flat", "ball": "ball", "vee": "vee", "chamfer": "vee", "drill": "drill"}
+SOLVER_KINDS = ("flat", "vee")  # what the planner plans with today (ball and drill: not yet)
+KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+CATALOG: dict[str, Tool] = dict(TOOLS)  # pristine copy, taken at import
+_LOCK = threading.Lock()
+
+_SHOP_SRC = "seeded from the cutters in the shop (2026-12-18); cutting data from Carbide 3D's chart, scaled"
+# key -> (count, coating, materials, stickout, notes)
+_SHOP = {
+    "101": (1, "uncoated", None, 12.7, ""),
+    "102": (1, "uncoated", None, 12.7, "only one on the shelf"),
+    "201": (3, "uncoated", None, 19.0, "three, all uncoated"),
+    "251": (1, "uncoated", ["Wood"], 19.0, "downcut: wood only (it packs chips in metal); flute count not "
+                                           "checked on the tool"),
+    "302": (1, "uncoated", None, 11.1, ""),
+    "501": (1, "uncoated", None, 3.0, ""),
+    "502": (1, "uncoated", None, 3.0, ""),
+}
+_EXTRA = {  # shop tools the catalog has no cutting data for yet
+    "251": {"name": '#251 1/4" downcut flat', "kind": "flat", "dia_mm": 6.35, "flutes": 2, "flute_len_mm": 19.0,
+            "angle_deg": None},
+}
+
+
+class ToolLibError(ValueError):
+    pass
+
+
+def path_for(app) -> Path:
+    from studioapi import settings as S
+    return S.path_for(app).parent / "toollib.json"
+
+
+def _from_catalog(key: str) -> dict:
+    t = CATALOG[key]
+    kind = "vee" if t.kind == "vee" else t.kind
+    return {"name": t.name, "kind": kind, "dia_mm": t.dia, "flutes": t.flutes, "flute_len_mm": t.flute_len,
+            "angle_deg": t.angle or None}
+
+
+def seed() -> list[dict]:
+    out = []
+    for key, (count, coat, mats, stick, notes) in _SHOP.items():
+        base = _EXTRA.get(key) or _from_catalog(key)
+        out.append({"key": key, **base, "stickout_mm": stick, "coating": coat, "tool_material": "carbide",
+                    "count": count, "materials": mats, "notes": notes, "source": _SHOP_SRC, "measured": None,
+                    "holder": "router-collet", "helix_deg": None, "learn": {}})
+    return out
+
+
+def _num(v, name: str, lo: float, hi: float) -> float:
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or not lo < v <= hi:
+        raise ToolLibError(f"{name}: a number above {lo:g} and at most {hi:g}")
+    return float(v)
+
+
+def validate(e: dict) -> dict:
+    """A clean copy of the entry, or ToolLibError naming the field."""
+    if not isinstance(e, dict):
+        raise ToolLibError("a tool is an object")
+    key = str(e.get("key") or "")
+    if not KEY.match(key):
+        raise ToolLibError("key: letters, digits, '-' and '_' (1-32), such as 102 or my-8mm")
+    kind = e.get("kind")
+    if kind not in KINDS:
+        raise ToolLibError(f"kind: one of {', '.join(KINDS)}")
+    name = str(e.get("name") or "").strip()[:80] or f"T{key}"
+    out = {"key": key, "name": name, "kind": kind,
+           "dia_mm": _num(e.get("dia_mm"), "diameter", 0.0, 50.0),
+           "flutes": e.get("flutes")}
+    if not isinstance(out["flutes"], int) or isinstance(out["flutes"], bool) or not 1 <= out["flutes"] <= 8:
+        raise ToolLibError("flutes: a whole number from 1 to 8")
+    ang = e.get("angle_deg")
+    if kind in ("vee", "chamfer"):
+        out["angle_deg"] = _num(ang, "angle", 0.0, 179.0)
+    else:
+        out["angle_deg"] = None
+    out["stickout_mm"] = _num(e.get("stickout_mm", 20.0), "stick-out", 0.0, 200.0)
+    out["flute_len_mm"] = _num(e.get("flute_len_mm") or min(out["stickout_mm"], 4 * out["dia_mm"]), "flute length", 0.0, 200.0)
+    coat = e.get("coating") or "uncoated"
+    if coat not in COATINGS:
+        raise ToolLibError(f"coating: one of {', '.join(COATINGS)}")
+    tm = e.get("tool_material") or "carbide"
+    if tm not in TOOL_MATERIALS:
+        raise ToolLibError(f"tool material: one of {', '.join(TOOL_MATERIALS)}")
+    cnt = e.get("count", 1)
+    if not isinstance(cnt, int) or isinstance(cnt, bool) or not 0 <= cnt <= 999:
+        raise ToolLibError("count: how many you have, 0 to 999")
+    mats = e.get("materials")
+    if mats is not None and (not isinstance(mats, list) or not all(isinstance(m, str) for m in mats)):
+        raise ToolLibError("materials: a list of material groups (such as Wood), or null for any")
+    meas = e.get("measured")
+    if meas is not None and not isinstance(meas, dict):
+        raise ToolLibError("measured: an object or null")
+    holder = e.get("holder") or "router-collet"
+    if holder not in HOLDERS:
+        raise ToolLibError(f"holder: one of {', '.join(HOLDERS)}")
+    hx = e.get("helix_deg")
+    out["helix_deg"] = None if hx in (None, "") else _num(hx, "helix angle", 0.0, 60.0)
+    out["holder"] = holder
+    out["learn"] = _learned(e.get("learn"))
+    out.update({"coating": coat, "tool_material": tm, "count": cnt, "materials": mats,
+                "notes": str(e.get("notes") or "")[:300], "source": str(e.get("source") or "added in Studio")[:200],
+                "measured": copy.deepcopy(meas)})
+    return out
+
+
+def _learned(d) -> dict:
+    """Learn results attached to this assembly: {param: {value, stickout_mm, source, at?}}."""
+    if d in (None, {}):
+        return {}
+    if not isinstance(d, dict):
+        raise ToolLibError("learn: an object of measured parameters")
+    out = {}
+    for k, v in d.items():
+        if k not in LEARNED or not isinstance(v, dict):
+            raise ToolLibError(f"learn: {k!r} is not a tool-assembly parameter ({', '.join(LEARNED)})")
+        out[k] = {"value": _num(v.get("value"), k, 0.0, 1.0),
+                  "stickout_mm": _num(v.get("stickout_mm"), "learn stick-out", 0.0, 200.0),
+                  "source": str(v.get("source") or "learn")[:200], "at": str(v.get("at") or "")[:40]}
+    return out
+
+
+# ---- the file -----------------------------------------------------------------------------------
+def load(path: Path) -> list[dict]:
+    try:
+        d = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return seed()
+    except ValueError as exc:
+        raise ToolLibError(f"{Path(path).name} is not JSON ({exc}): fix or remove it") from exc
+    tools = d.get("tools") if isinstance(d, dict) else None
+    if not isinstance(tools, list):
+        raise ToolLibError(f"{Path(path).name}: no tools list")
+    return [validate(t) for t in tools]
+
+
+def _write(path: Path, tools: list[dict]) -> list[dict]:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=p.name, suffix=".tmp")
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"version": VERSION, "tools": tools}, fh, indent=1)
+    os.replace(tmp, p)
+    return tools
+
+
+def _free_key(tools: list[dict]) -> str:
+    taken = {t["key"] for t in tools} | set(CATALOG)
+    n = 1001
+    while f"T{n}" in taken:
+        n += 1
+    return f"T{n}"
+
+
+def add(path: Path, entry: dict) -> list[dict]:
+    with _LOCK:
+        tools = load(path)
+        e = dict(entry or {})
+        if not e.get("key"):
+            e["key"] = _free_key(tools)
+        if any(t["key"] == str(e["key"]) for t in tools):
+            raise ToolLibError(f"tool {e['key']} is already in the library: edit it instead")
+        return _write(path, [*tools, validate(e)])
+
+
+def update(path: Path, key: str, patch: dict) -> list[dict]:
+    if not isinstance(patch, dict):
+        raise ToolLibError("send the fields to change")
+    with _LOCK:
+        tools = load(path)
+        if not any(t["key"] == key for t in tools):
+            raise KeyError(f"no tool {key!r} in the library")
+        clean = {k: v for k, v in patch.items() if k not in ("key", "measured", "learn")}
+        return _write(path, [validate({**t, **clean}) if t["key"] == key else t for t in tools])
+
+
+def measure(path: Path, key: str, m: dict) -> list[dict]:
+    """Record what was measured on the tool (calipers, pin gauge, indicator)."""
+    if not isinstance(m, dict):
+        raise ToolLibError("send the measured values")
+    rec = {"at": dt.datetime.now().isoformat(timespec="seconds"), "by": str(m.get("by") or "studio")[:60]}
+    if m.get("dia_mm") is not None:
+        rec["dia_mm"] = _num(m["dia_mm"], "measured diameter", 0.0, 50.0)
+    if m.get("stickout_mm") is not None:
+        rec["stickout_mm"] = _num(m["stickout_mm"], "measured stick-out", 0.0, 200.0)
+    if m.get("runout_um") is not None:
+        rec["runout_um"] = _num(m["runout_um"], "runout", -1e-9, 1000.0)
+    if len(rec) == 2:
+        raise ToolLibError("measured: give a diameter, a stick-out or a runout")
+    with _LOCK:
+        tools = load(path)
+        if not any(t["key"] == key for t in tools):
+            raise KeyError(f"no tool {key!r} in the library")
+        out = []
+        for t in tools:
+            if t["key"] == key:
+                merged = {**(t.get("measured") or {}), **rec}
+                t = {**t, "measured": merged, **({"stickout_mm": rec["stickout_mm"]} if "stickout_mm" in rec else {})}
+            out.append(t)
+        return _write(path, out)
+
+
+def attach_learn(path: Path, key: str, param: str, value: float, stickout_mm: float, source: str) -> list[dict]:
+    """A Learn result measured on this tool assembly (tool + holder + stick-out). It wins over
+    the profile's estimate while the assembly keeps that stick-out."""
+    rec = _learned({param: {"value": value, "stickout_mm": stickout_mm, "source": source,
+                            "at": dt.datetime.now().isoformat(timespec="seconds")}})
+    with _LOCK:
+        tools = load(path)
+        if not any(t["key"] == key for t in tools):
+            raise KeyError(f"no tool {key!r} in the library")
+        return _write(path, [{**t, "learn": {**(t.get("learn") or {}), **rec}} if t["key"] == key else t
+                             for t in tools])
+
+
+def runout_um(e: dict) -> float:
+    return float((e.get("measured") or {}).get("runout_um") or 0.0)
+
+
+def remove(path: Path, key: str) -> list[dict]:
+    with _LOCK:
+        tools = load(path)
+        if not any(t["key"] == key for t in tools):
+            raise KeyError(f"no tool {key!r} in the library")
+        return _write(path, [t for t in tools if t["key"] != key])
+
+
+# ---- what plans use -----------------------------------------------------------------------------
+def dia(e: dict) -> float:
+    return float((e.get("measured") or {}).get("dia_mm") or e["dia_mm"])
+
+
+def to_cam(e: dict) -> Tool:
+    """The planner's Tool for a library entry: the catalog's cutting data when it has the key,
+    else feeds estimated from diameter and flutes (0.03 mm/tooth at the dial-1 ~10k rpm)."""
+    d = dia(e)
+    lc = (e.get("learn") or {}).get("deflection_tool_mm_per_n")
+    lc = lc if lc and abs(lc["stickout_mm"] - e["stickout_mm"]) < 1e-6 else None  # only at the measured stick-out
+    asm = {"stickout_mm": e["stickout_mm"], "runout_um": runout_um(e), "holder": e.get("holder") or "router-collet",
+           "helix_deg": e.get("helix_deg"), "compliance_mm_per_n": lc["value"] if lc else None,
+           "compliance_source": lc["source"] if lc else ""}
+    base = CATALOG.get(e["key"])
+    if base is not None:
+        return replace(base, dia=d, flutes=e["flutes"], **asm)
+    feed = min(1200.0, 0.03 * e["flutes"] * 10000.0)
+    return Tool(e["key"], e["name"], CAM_KIND[e["kind"]], d, e["flutes"], e["flute_len_mm"],
+                angle=float(e.get("angle_deg") or 0.0), feed=feed, plunge=round(feed / 5.0),
+                doc=round(max(0.05, 0.04 * d), 3), stepover=0.35, **asm)
+
+
+def sync(tools: list[dict]) -> None:
+    """cam.tools.TOOLS := catalog + library (in place: every module holds that dict)."""
+    fresh = dict(CATALOG)
+    for e in tools:
+        fresh[e["key"]] = to_cam(e)
+    with _LOCK:
+        TOOLS.clear()
+        TOOLS.update(fresh)
+
+
+def _group(material: str) -> str | None:
+    from intent.spec import MATERIALS
+    m = MATERIALS.get(material)
+    return m.group if m else None
+
+
+def for_material(tools: list[dict], material: str) -> list[str]:
+    """Keys the planner may use for this material: on the shelf, a kind it plans, allowed here."""
+    g = _group(material)
+    return [t["key"] for t in tools
+            if t["count"] > 0 and CAM_KIND[t["kind"]] in SOLVER_KINDS
+            and (not t.get("materials") or g in t["materials"])]
+
+
+def missing(tools: list[dict], keys) -> list[str]:
+    have = {t["key"] for t in tools if t["count"] > 0}
+    out = []
+    for k in keys:
+        k = str(k)
+        if k not in have and k not in out:
+            out.append(k)
+    return out

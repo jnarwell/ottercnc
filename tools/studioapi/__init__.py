@@ -8,8 +8,10 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   POST /api/assistant/token                    a new pairing token (the old one stops working)
   GET  /api/discover                           serial controllers (read-only probe), this server's machine
   POST /api/discover/bridge {host, port}       a LinuxCNC studio-bridge at that address?
-  GET  /api/studio/library                     community profiles + a template per kind
-  POST /api/studio/machines {from, ...}        add a machine (this-server | library | file | serial | bridge)
+  GET  /api/studio/library                     starting templates (a template per kind + shipped files)
+  GET  /api/studio/bundle                      every machine's profile file + the tool library, one file
+  POST /api/studio/machines {from, ...}        add a machine (this-server | library | file | url | serial | bridge)
+  GET|POST /api/studio/machines/<id>/probe     the probe entry (none | bitsetter | touch-plate); probing stays off
   POST /api/studio/machines/<id>/remove        take it off the user's list (the profile stays)
   GET  /api/studio/machines/<id>/page          capabilities, next tests for the user's goals, history
   GET  /api/studio/machines/<id>/export        the profile file
@@ -26,6 +28,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/guide/<job>[?since=&wait=]         the job's guide entries
   POST /api/guide/<job>/post {text, kind?, options?, answer_to?}
   POST /api/jobs/<job>/draft {draft, base_rev?}       agent-drafted part into the job document
+  POST /api/jobs/<job>/features {op, ..., base_rev?}  add / update / mark / remove a feature (features.py)
 """
 from __future__ import annotations
 
@@ -144,7 +147,20 @@ class Router:
             h._json(200, discover(app, self.sim))
         elif path == "/api/studio/library":
             from .profiles import library
-            h._json(200, {"profiles": library(self.mroot)})
+            h._json(200, {"title": "Starting templates", "profiles": library(self.mroot)})
+        elif path == "/api/studio/bundle":
+            from intent import toollib as TL
+            from . import profiles as PR
+            st = S.load(app)
+            h._json(200, PR.export_bundle([m["id"] for m in st["machines"]], self.mroot, st["equipment"],
+                                          TL.load(TL.path_for(app))))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/probe"):
+            from learn import profile as P
+            from . import probe as PB
+            try:
+                h._json(200, PB.public(PB.get(path[len("/api/studio/machines/"):-len("/probe")], self.mroot)))
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
         elif path == "/api/studio/capabilities":
             step = _has_build123d()
             h._json(200, {"step_import": step, "sim": self.sim,
@@ -209,6 +225,17 @@ class Router:
             mid = path[len("/api/studio/machines/"):-len("/remove")]
             st = S.load(app)
             h._json(200, S.update(app, {"machines": [m for m in st["machines"] if m["id"] != mid]}))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/probe"):
+            if agent:
+                return self._human(h, "a person records the machine's probe")
+            from learn import profile as P
+            from . import probe as PB
+            try:
+                e = PB.put(path[len("/api/studio/machines/"):-len("/probe")], b, self.mroot)
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
+                return True
+            h._json(200, PB.public(e))
         elif path.startswith("/api/studio/machines/") and path.endswith("/check"):
             mid = path[len("/api/studio/machines/"):-len("/check")]
             from .profiles import record_check
@@ -247,6 +274,8 @@ class Router:
                 h._json(400, {"error": str(exc)})
         elif path.startswith("/api/jobs/") and path.endswith("/draft"):
             h._json(*self.draft(path[len("/api/jobs/"):-len("/draft")], b, agent))
+        elif path.startswith("/api/jobs/") and path.endswith("/features"):
+            h._json(*self.edit_feature(path[len("/api/jobs/"):-len("/features")], b, agent))
         else:
             return False
         return True
@@ -311,14 +340,18 @@ class Router:
                 self._seed_from_model(mid)
             name = f"{own['name']} (simulator)" if self.sim else own["name"]
             conn = {"kind": "this-server", "label": "simulator in this Studio" if self.sim else "this Studio's machine port"}
-        elif src in ("library", "file"):
+        elif src in ("library", "file", "url"):
             if src == "library":
                 lib = {x["key"]: x for x in PR.library(root)}
                 if b.get("key") not in lib:
-                    raise ValueError(f"no library profile {b.get('key')!r}")
+                    raise ValueError(f"no starting template {b.get('key')!r}")
                 data = lib[b["key"]]["file"]
+            elif src == "url":
+                data = PR.fetch_url(b.get("url"))
             else:
                 data = b.get("file")
+            if isinstance(data, dict) and data.get("format") == PR.BUNDLE:
+                return self._add_bundle(data, st)
             prof = PR.import_file(data, root)
             mid, name = prof["id"], prof["name"]
             conn = {"kind": "profile-only"}
@@ -343,7 +376,7 @@ class Router:
             conn = ({"kind": "serial", "port": str(b.get("port") or ""), "firmware": fw} if src == "serial"
                     else {"kind": "linuxcnc", "host": str(b.get("host") or ""), "port_number": int(b.get("port_number") or 0) or 7781})
         else:
-            raise ValueError("from: this-server | library | file | serial | bridge")
+            raise ValueError("from: this-server | library | file | url | serial | bridge")
         ms = [m for m in st["machines"] if m["id"] != mid] + [{"id": mid, "name": name, "connection": conn}]
         out = S.update(self.app, {"machines": ms})
         if st["equipment"]:
@@ -352,6 +385,21 @@ class Router:
             except Exception:  # noqa: BLE001 - equipment is a convenience; the machine is added
                 pass
         return {**out, "added": mid}
+
+    def _add_bundle(self, data: dict, st: dict) -> dict:
+        """Every machine in a bundle file becomes a machine (profile only); its tools are not merged
+        into this shop's library (they are another shop's shelf)."""
+        from . import profiles as PR
+        if data.get("version") != PR.VERSION or not isinstance(data.get("machines"), list) or not data["machines"]:
+            raise PR.ProfileFileError("bundle: version 1 with a machines list")
+        added, ms = [], list(st["machines"])
+        for f in data["machines"][:50]:
+            prof = PR.import_file(f, self.mroot)
+            added.append(prof["id"])
+            ms = [m for m in ms if m["id"] != prof["id"]] + [{"id": prof["id"], "name": prof["name"],
+                                                               "connection": {"kind": "profile-only"}}]
+        out = S.update(self.app, {"machines": ms})
+        return {**out, "added": added[0], "added_all": added}
 
     # controller settings the server's machine model holds -> profile keys (audit 2 C14)
     MODEL_KEYS = {"travel_mm": "travel_{a}_mm", "steps_per_mm": "steps_per_mm_{a}",
@@ -401,6 +449,31 @@ class Router:
         if agent:
             self.guide.post(job, {"text": f"Drafted the part: {', '.join(f['name'] for f in feats)[:600]}"}, agent)
         return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats], "t": time.time()}
+
+
+    def edit_feature(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
+        """One feature edit (studioapi.features) on the server's job document."""
+        from intent import camdocs
+        from .features import FeatureError, apply
+        root = camdocs.root_for(self.app)
+        try:
+            env = camdocs.get(root, job)
+        except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
+            return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
+        edit = {k: v for k, v in b.items() if k != "base_rev"}
+        try:
+            doc, changed = apply(env["doc"], edit, "agent" if agent else "studio")
+            r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
+        except camdocs.Conflict as exc:
+            return 409, {"error": str(exc)}
+        except (FeatureError, camdocs.DocError) as exc:
+            return 400, {"error": str(exc)}
+        if agent:
+            what = changed.get("name") or "the job"
+            self.guide.post(job, {"text": f"{edit.get('op', 'edit').capitalize()}: {what}"[:600]}, agent)
+        key = "job" if edit.get("op") == "job" else "feature"
+        return 200, {**r, key: changed, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]}
+                                                     for f in doc["setups"][0]["features"]]}
 
 
 def mcp_launch(url: str | None, token: str | None) -> dict:

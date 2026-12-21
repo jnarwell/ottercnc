@@ -53,7 +53,11 @@ def test_emitted_job_passes_jobrun_dfm_check(emitted):
     assert head.endswith(": OK")
     meta = json.loads((d / "job.json").read_text())
     assert meta["dfm_ok"] is True and meta["tool"] == "102"
-    assert meta["comp"] is True and meta["comp_um"] == {"X": 129.2, "Y": 3.3}
+    from intent.profile import seed_shapeoko_4xl
+    lm = seed_shapeoko_4xl()  # the example machine's measured lost motion, from its file
+    assert meta["comp"] is True
+    assert meta["comp_um"]["X"] == pytest.approx(lm.value("lost_motion_x_um"), abs=0.05)
+    assert meta["comp_um"]["Y"] == pytest.approx(lm.value("lost_motion_y_um"), abs=0.05)
     assert jobrun.job_setup(meta)[0] is not None  # the runner can draw its stock
     text = (d / "dfm.txt").read_text()
     assert "intent pocket:" in text and "binding" in text

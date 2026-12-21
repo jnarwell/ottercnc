@@ -15,6 +15,7 @@ import { createRun } from './control_run.js';
 import { createPanes } from './control_panes.js';
 import { createTools } from './control_tools.js';
 import { createLcnc } from './control_lcnc.js';
+import { createHaas } from './control_haas.js';
 import { createZones } from './control_zones.js';
 
 export function controlWorkspace(app) {
@@ -25,6 +26,7 @@ export function controlWorkspace(app) {
   // Learn tests run only from Machines: Control has no Tests pane (STUDIO-FLOW)
   const panes = createPanes(app, tools, null);
   const lcnc = createLcnc(app);
+  const haas = createHaas(app);
   const jog = createJog(app, { onGoto: g => run.requestPlan({ path: '/api/move/plan', body: { target: g.target, frame: g.frame }, title: g.title, source: 'goto' }) });
   let paper = Number(localStorage.getItem('studio.paper')) || 0.1;
   let posName = '';
@@ -297,6 +299,17 @@ export function controlWorkspace(app) {
       return;
     }
     lcnc.stop();
+    if (haas.current()) {   // a Haas is selected: its read-only panel
+      haas.start();
+      const hs = haas.sig();
+      if (force || sigs.haas !== hs || !host.querySelector('.haas')) {
+        if (!force && focusInside(host)) return;
+        sigs.haas = hs;
+        host.replaceChildren(haas.inspector());
+      }
+      return;
+    }
+    haas.stop();
     if (host.querySelector('.lcnc')) { host.replaceChildren(); force = true; }
     if (force) { for (const k of Object.keys(secs)) delete secs[k]; sigs.secs = {}; }
     sigs.secs = sigs.secs || {};
@@ -537,7 +550,7 @@ export function controlWorkspace(app) {
       panes.restorePips();
       app.scene.setFocus(null);
     },
-    leave() { if (vbar) { vbar.remove(); vbar = null; } lcnc.stop(); jog.stop(); panes.closePips(); app.scene.setPins([], null); app.scene.setGhost(null); if (toolPip) toggleToolView(); },
+    leave() { if (vbar) { vbar.remove(); vbar = null; } lcnc.stop(); haas.stop(); jog.stop(); panes.closePips(); app.scene.setPins([], null); app.scene.setGhost(null); if (toolPip) toggleToolView(); },
     dockTabs: panes.dockTabs,
     refresh, refreshBrowser, drawing, frame, update, key, marking,
     jogStop: () => jog.stop(),

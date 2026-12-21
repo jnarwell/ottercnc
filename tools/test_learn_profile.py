@@ -78,7 +78,7 @@ def test_updates_do_not_mutate_arguments(tmp_path):
 
 
 def test_registry(tmp_path):
-    assert P.list_machines(tmp_path) == []
+    # a fresh root starts with the shipped example (test_profile_files); this one starts with "a"
     P.create_machine("a", "A", "router", "", tmp_path)
     P.create_machine("b", "B", "printer", "klipper", tmp_path)
     with pytest.raises(P.ProfileError):

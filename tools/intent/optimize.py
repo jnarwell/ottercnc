@@ -92,8 +92,9 @@ def _default_onset_ap(onset: dict, conf: str, sf: float) -> tuple[float, ...]:
     return (round(ap, 3),) if 0.0 < ap < AP_GRID[0] - 1e-9 else ()
 
 
-def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
-    """All candidates for one feature: flat numpy arrays."""
+def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = None) -> dict:
+    """All candidates for one feature: flat numpy arrays. swap {key: Tool}: evaluate only these
+    tools, held as given (the stick-out search asks "what if this tool were shorter")."""
     from intent import kinds
     mat = spec.material
     it = f.intent
@@ -104,8 +105,8 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
     cols = {k: [] for k in ("tool", "dial", "ap", "x", "allow", "f_clear", "f_wall", "bind", "head", "time",
                             "t_cut", "err", "delta", "wear", "risk", "ok", "why", "ap_f", "n_f", "f_ramp")}
     has_walls = kinds.walls(f)
-    for tk in kinds.tools_for(f, spec):
-        tool = TOOLS[tk]
+    for tk in (list(swap) if swap else kinds.tools_for(f, spec)):
+        tool = swap[tk] if swap else TOOLS[tk]
         if tool.kind == "vee":
             depth_v = kinds.depth_for(f, tool)
             aps = np.array(_grid_values(AP_GRID, pin.get("ap"), depth_v) or [depth_v])
@@ -113,7 +114,7 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
             continue
         K = M.cut_k(m, mat, tool)
         onset, onset_conf, _ = M.onset_table(m, mat, tool)
-        comp_c = m.worst_compliance(tk)
+        comp_c = m.worst_compliance(tk, tool)
         ap_extra = _default_onset_ap(onset, onset_conf, sf)
         for A in ALLOWANCES:
             g = geometry(f, tool, A)
@@ -127,8 +128,9 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
                 continue
             rpm = m.rpm(D)
             on = np.array([onset[str(d)] for d in D])
+            e_run = M.runout_mm(tool)
             budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma,
-                                            spec.deflection_comp)
+                                            spec.deflection_comp, e_run)
             # roughing / clearing (non-wall) feed
             lim_c = M.feed_limits(m, mat, tool, K.value, rpm, AP, X, None, A if A else None, comp_c)
             f_clear, b_clear, _ = M.resolve(lim_c)
@@ -191,12 +193,21 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine) -> dict:
             if not has_walls:
                 delta = np.zeros(n)
             res = M.residual_mm(delta, K.rel_sigma, spec.deflection_comp)
-            err = M.size_error_mm(m, res, spec.lost_motion_comp)
+            err = M.size_error_mm(m, res, spec.lost_motion_comp, e_run if has_walls else 0.0)
             wear = (t_cut + t_fin) / 60.0 / M.tool_life_min(tool, mat, rpm)
             why = np.full(n, "", dtype=object)
+            floor_mm = math.hypot(m.grid_um(), m.lm_residual_um(spec.lost_motion_comp)) / 1000.0
             floor = math.hypot(m.grid_um(), m.lm_residual_um(spec.lost_motion_comp)) / 1000.0
+            ra_target = it.finish.get("ra_um") if isinstance(it.finish, dict) else None
+            ra_run = M.runout_ra_um(tool)
             fails = [
                 (over_pin, "pin: feed over the ceiling the model allows here"),
+                (np.full(n, e_run >= M.fz_max(tool, mat) - mat.h_min),
+                 f"runout: {e_run * 1000:g} µm TIR leaves no chip between the edge's minimum and the ceiling"),
+                (np.full(n, bool(has_walls and e_run > 0 and e_run >= it.tolerance_mm - floor_mm)),
+                 f"runout: {e_run * 1000:g} µm TIR uses up the +/-{it.tolerance_mm:g} mm tolerance"),
+                (np.full(n, bool(ra_target and ra_run > ra_target)),
+                 f"finish: runout leaves Ra ~{ra_run:.1f} µm (TIR / 4), over the Ra {ra_target} µm target"),
                 (np.full(n, budget <= 0.0), f"tolerance: under the machine floor (step grid + lost motion = "
                                             f"+/-{floor:.3f} mm)"),
                 (AP > chat_lim + 1e-9, "chatter: step-down past the measured onset"),
@@ -418,7 +429,15 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
               "chosen": _public(ch) if ch else None,
               "chosen_on_frontier": bool(i is not None and i in set(front.tolist())),
               "rejected": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
-              "priority": f.intent.priority, "tolerance_mm": f.intent.tolerance_mm}
+              "priority": f.intent.priority, "tolerance_mm": f.intent.tolerance_mm,
+              "searched": _searched(g)}
+        fx["cut_direction"] = CUT_DIRECTION
+        fx["open_theses"] = list(OPEN_THESES)
+        fx["assembly"] = {tk: assembly(m, tk) for tk in dict.fromkeys(str(t) for t in g["tool"]) if tk in TOOLS}
+        if not fx["feasible"]:
+            hint = stickout_hint(f, spec, m, g)
+            if hint:
+                fx["stickout_hint"] = hint
         if f.pin:
             fx["pins"] = dict(f.pin)
             fx["pin"] = _pin_report(f, g, masks[f.id], refusals[f.id], ch)
@@ -429,6 +448,72 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
            "predicted_time_s": round(float(sum(c["time"] for c in chosen_rows if c)), 1)}
     rep["_chosen"] = {f.id: c for f, c in zip(spec.features, chosen_rows)}
     return rep
+
+
+def assembly(m: M.Machine, tk: str) -> dict:
+    """The tool as held, for why-this-plan: stick-out, holder, runout and where its bend comes from."""
+    t = TOOLS[tk]
+    c = M.tool_compliance(m, tk)
+    return {"stickout_mm": t.stickout_mm, "holder": t.holder or None, "runout_um": float(t.runout_um or 0.0),
+            "helix_deg": t.helix_deg, "compliance_mm_per_n": c.value, "compliance_confidence": c.confidence,
+            "compliance_source": c.source}
+
+
+# cam/ops cuts climb with a CW spindle: outside profiles CW, pocket walls and inside rings CCW
+CUT_DIRECTION = "climb"
+# what the plan assumes and the model cannot yet tell apart: said, not searched
+OPEN_THESES = (
+    {"id": "cut-direction",
+     "text": "Climb or conventional: the cutting model (force = K x chip area) has no direction term, so it "
+             "predicts the same force and wall error for both; plans cut climb. Not searched until measured.",
+     "test": "cut one wall climb and its twin conventional at the same feed and step-over; measure both walls"},
+)
+
+STICKOUT_STEP_MM = 0.5
+DEFLECTION_WHY = ("tolerance: predicted size error", "min chip / deflection budget")
+
+
+def stickout_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | None:
+    """A feature no plan holds, refused on deflection: the longest stick-out (0.5 mm steps, no
+    shorter than the flutes) at which some plan holds, per tool held in the library; the first
+    tool that has one. Feasibility only grows as the tool shortens, so bisect."""
+    from dataclasses import replace
+    whys = [str(w) for w in g["why"][~g["ok"]]]
+    if not any(w.startswith(DEFLECTION_WHY) for w in whys):
+        return None
+    for tk in dict.fromkeys(str(t) for t in g["tool"]):
+        tool = TOOLS.get(tk)
+        if tool is None or tool.kind != "flat" or not tool.stickout_mm:
+            continue
+        L0 = float(tool.stickout_mm)
+        lo = max(tool.flute_len, STICKOUT_STEP_MM)
+        held = lambda L: bool(_feature_grid(f, spec, m, {tk: replace(tool, stickout_mm=L)})["ok"].any())  # noqa: E731
+        if lo >= L0 or not held(lo):
+            continue
+        a, b = lo, L0  # held(a), not held(b)
+        while b - a > STICKOUT_STEP_MM:
+            mid = (a + b) / 2
+            a, b = (mid, b) if held(mid) else (a, mid)
+        need = math.floor(a / STICKOUT_STEP_MM) * STICKOUT_STEP_MM
+        need = max(need, lo)
+        return {"tool": tk, "stickout_mm": L0, "needed_mm": round(need, 1),
+                "text": f"Shorten T{tk}'s stick-out from {L0:g} to {need:g} mm to hold "
+                        f"+/-{f.intent.tolerance_mm:g} mm (estimated: cantilever bend scales with stick-out cubed)"}
+    return None
+
+
+def _searched(g: dict) -> dict:
+    """The axes the sweep crossed for one feature: tools, dials, step-downs, engagements, strategies."""
+    n = len(g["ok"])
+    if not n:
+        return {"tools": [], "dials": 0, "step_downs": 0, "engagements": 0, "strategies": [], "directions": []}
+    allow = sorted({float(a) for a in np.asarray(g["allow"]).tolist()})
+    return {"tools": sorted({str(t) for t in np.asarray(g["tool"]).tolist()}),
+            "dials": int(len(set(np.asarray(g["dial"]).tolist()))),
+            "step_downs": int(len(set(np.round(np.asarray(g["ap"], float), 4).tolist()))),
+            "engagements": int(len(set(np.round(np.asarray(g["x"], float), 4).tolist()))),
+            "strategies": ["single" if not a else f"rough+finish {a:g} mm" for a in allow],
+            "directions": [CUT_DIRECTION]}
 
 
 def _pin_report(f: Feature, g: dict, mask: np.ndarray, refusal: str | None, ch: dict | None) -> dict:

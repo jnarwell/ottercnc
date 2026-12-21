@@ -1,0 +1,233 @@
+"""Feature editing on a job's intent document (tools/studio/js/ws/doc.js format): the one
+implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) and MCP
+(studio_edit_feature), so a person and an agent make the same edits.
+
+    {"op": "add", "kind": "hole",    "x", "y", "dia", "depth"}
+    {"op": "add", "kind": "pocket",  "rect": [x0, y0, x1, y1] | "polygon": [[x, y], ...], "depth"}
+    {"op": "add", "kind": "slot",    "a": [x, y], "b": [x, y], "depth"}        (the tool's width)
+    {"op": "add", "kind": "profile", "rect" | "polygon", "side": "outside"|"inside", "depth"?}
+    {"op": "add", "kind": "text",    "text", "x", "y", "height", "depth"?, "style": "engrave"|"vcarve"}
+    {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, text, height, side}
+    {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "finish"?, "ra_um"?}
+    {"op": "remove", "id"}
+    {"op": "job",    "quantity"?, "deadline"? (YYYY-MM-DD), "priority"?}
+
+All on the top face of setup 1, in mm from the part's front-left corner, Z down from the top.
+apply() returns (a new document, the feature or job it changed); it never mutates its input and
+marks the later steps stale.
+"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+
+from .draft import DraftError, _num, _poly, _pt, feature
+
+KINDS = ("hole", "pocket", "slot", "profile", "text")
+MATTERS = {"fit": (0.02, "machined"), "tolerance": (0.05, "machined"), "cosmetic": (0.2, "smooth"),
+           "dontcare": (0.2, "any")}
+FINISHES = ("any", "machined", "smooth", "fine")
+PRIORITIES = ("fastest", "balanced", "accurate")
+LATER = ["plan", "setup", "cut", "check"]
+
+
+class FeatureError(ValueError):
+    pass
+
+
+def _stock_depth(doc: dict) -> float:
+    st = doc["setups"][0].get("stock") or {}
+    return float(st.get("z") or 0) + float(st.get("top") or 0) + float(st.get("bottom") or 0)
+
+
+def _depth(doc: dict, v, name: str = "depth") -> float:
+    lim = _stock_depth(doc) + 0.3
+    return _num(v, f"{name} (mm, at most the stock thickness {lim - 0.3:g} + 0.3)", 0, lim, pos=True)
+
+
+def _rect(v, name: str) -> list[float]:
+    if not isinstance(v, (list, tuple)) or len(v) != 4:
+        raise DraftError(f"{name}: [x0, y0, x1, y1]")
+    x0, y0, x1, y1 = (_num(c, name) for c in v)
+    if x0 == x1 or y0 == y1:
+        raise DraftError(f"{name}: needs a width and a height")
+    return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+
+
+def _region(b: dict, kind: str) -> dict:
+    if "rect" in b:
+        return {"rect": _rect(b["rect"], f"{kind}.rect")}
+    if "polygon" in b:
+        return {"polygon": _poly(b["polygon"], f"{kind}.polygon")}
+    raise DraftError(f"{kind}: give rect [x0, y0, x1, y1] or polygon [[x, y], ...]")
+
+
+def _next_name(doc: dict, stem: str) -> str:
+    names = {f.get("name") for f in doc["setups"][0]["features"]}
+    n = 1
+    while f"{stem}{n}" in names:
+        n += 1
+    return f"{stem}{n}"
+
+
+def _new(doc: dict, b: dict, by: str) -> dict:
+    kind = b.get("kind")
+    if kind not in KINDS:
+        raise DraftError(f"kind: one of {', '.join(KINDS)}")
+    name = str(b.get("name") or "").strip()[:80]
+    if kind == "hole":
+        x, y = _pt([b.get("x"), b.get("y")], "hole (x, y)")
+        g = {"cx": x, "cy": y, "dia": _num(b.get("dia"), "hole dia", 0, 500, True)}
+        return feature("hole", name or _next_name(doc, "Hole"), g, _depth(doc, b.get("depth", _stock_depth(doc))), "fit", by)
+    if kind == "pocket":
+        return feature("pocket", name or _next_name(doc, "Pocket"), _region(b, "pocket"), _depth(doc, b.get("depth")),
+                       "tolerance", by)
+    if kind == "slot":
+        g = {"a": _pt(b.get("a"), "slot.a"), "b": _pt(b.get("b"), "slot.b")}
+        if g["a"] == g["b"]:
+            raise DraftError("slot: a and b must differ")
+        return feature("slot", name or _next_name(doc, "Slot"), g, _depth(doc, b.get("depth")), "tolerance", by)
+    if kind == "profile":
+        side = b.get("side", "outside")
+        if side not in ("outside", "inside"):
+            raise DraftError("profile.side: outside or inside")
+        dep = _depth(doc, b.get("depth", _stock_depth(doc)))
+        g = {**_region(b, "profile"), "side": side,
+             "tabs": {"count": 4 if side == "outside" else 0, "width": 6, "height": min(1.5, dep / 2)}}
+        return feature("profile", name or _next_name(doc, "Profile"), g, dep, "tolerance", by)
+    s = b.get("text")
+    if not isinstance(s, str) or not 0 < len(s) <= 200:
+        raise DraftError("text: 1 to 200 characters")
+    x, y = _pt([b.get("x"), b.get("y")], "text (x, y)")
+    hh = _num(b.get("height"), "text height", 0.5, 500, True)
+    style = b.get("style", "engrave")
+    if style not in ("engrave", "vcarve"):
+        raise DraftError("text.style: engrave or vcarve")
+    g = {"text": s, "cap_height": hh, "x": x, "y": y, **({"angle": 90} if style == "vcarve" else {})}
+    dep = _depth(doc, b.get("depth", 0.3 if style == "engrave" else 2.0))
+    return feature(style, name or f"Text {s[:20]}", g, dep, "cosmetic", by)
+
+
+def _updated(doc: dict, f: dict, b: dict) -> dict:
+    g = dict(f.get("geometry") or {})
+    out = {**f}
+    if "depth" in b:
+        out["depth"] = round(_depth(doc, b["depth"]), 4)
+    if "name" in b:
+        nm = str(b["name"] or "").strip()[:80]
+        if not nm:
+            raise DraftError("name: not empty")
+        out["name"] = nm
+    if "cx" in g:
+        if "x" in b:
+            g["cx"] = _num(b["x"], "x")
+        if "y" in b:
+            g["cy"] = _num(b["y"], "y")
+        if "dia" in b:
+            g["dia"] = _num(b["dia"], "dia", 0, 500, True)
+    if "text" in g:
+        if "x" in b:
+            g["x"] = _num(b["x"], "x")
+        if "y" in b:
+            g["y"] = _num(b["y"], "y")
+        if "text" in b:
+            if not isinstance(b["text"], str) or not 0 < len(b["text"]) <= 200:
+                raise DraftError("text: 1 to 200 characters")
+            g["text"] = b["text"]
+        if "height" in b:
+            g["cap_height"] = _num(b["height"], "text height", 0.5, 500, True)
+    if "rect" in b:
+        if "rect" not in g and "polygon" not in g:
+            raise DraftError(f"{f['name']} has no rectangle to resize")
+        g.pop("polygon", None)
+        g["rect"] = _rect(b["rect"], "rect")
+    if "polygon" in b:
+        g.pop("rect", None)
+        g["polygon"] = _poly(b["polygon"], "polygon")
+    if "a" in b or "b" in b:
+        if "a" not in g:
+            raise DraftError(f"{f['name']} is not a slot")
+        g["a"] = _pt(b.get("a", g["a"]), "a")
+        g["b"] = _pt(b.get("b", g["b"]), "b")
+    if "side" in b:
+        if f["kind"] != "profile" or b["side"] not in ("outside", "inside"):
+            raise DraftError("side: outside or inside, on a profile")
+        g["side"] = b["side"]
+    out["geometry"] = g
+    return out
+
+
+def _marked(f: dict, b: dict) -> dict:
+    m = b.get("matters", f.get("matters") or "dontcare")
+    if m not in MATTERS:
+        raise DraftError(f"matters: one of {', '.join(MATTERS)}")
+    tol, fin = MATTERS[m]
+    it = {**(f.get("intent") or {}), "tolerance_mm": tol, "finish": fin}
+    it.pop("ra_um", None)
+    if b.get("tolerance_mm") is not None:
+        it["tolerance_mm"] = round(_num(b["tolerance_mm"], "tolerance_mm (± mm)", 0, 10, True), 4)
+    if b.get("finish") is not None:
+        if b["finish"] not in FINISHES:
+            raise DraftError(f"finish: one of {', '.join(FINISHES)}")
+        it["finish"] = b["finish"]
+    if b.get("ra_um") is not None:
+        it["ra_um"] = round(_num(b["ra_um"], "ra_um (surface roughness Ra, µm)", 0, 50, True), 3)
+    return {**f, "matters": m, "intent": it}
+
+
+def _job(doc: dict, b: dict) -> dict:
+    j = dict(doc.get("job") or {})
+    if "quantity" in b:
+        q = b["quantity"]
+        if not isinstance(q, int) or isinstance(q, bool) or not 1 <= q <= 100000:
+            raise DraftError("quantity: a whole number from 1")
+        j["quantity"] = q
+    if "deadline" in b:
+        d = b["deadline"]
+        if d is not None:
+            try:
+                d = dt.date.fromisoformat(str(d)).isoformat()
+            except ValueError:
+                raise DraftError("deadline: a date, YYYY-MM-DD (or null for none)") from None
+        j["deadline"] = d
+    if "priority" in b:
+        if b["priority"] not in PRIORITIES:
+            raise DraftError(f"priority: one of {', '.join(PRIORITIES)}")
+        j["priority"] = b["priority"]
+    return j
+
+
+def apply(doc: dict, b: dict, by: str = "studio") -> tuple[dict, dict]:
+    if not isinstance(b, dict):
+        raise FeatureError("an edit is an object with an op")
+    op = b.get("op")
+    if not isinstance(doc, dict) or not doc.get("setups"):
+        raise FeatureError("the job document has no setup")
+    out = copy.deepcopy(doc)
+    s0 = out["setups"][0]
+    fs = list(s0.get("features") or [])
+    try:
+        if op == "job":
+            out["job"] = _job(out, b)
+            return out, out["job"]
+        if op == "add":
+            f = _new(out, b, by)
+            s0["features"] = [*fs, f]
+        elif op in ("update", "mark", "remove"):
+            fid = b.get("id")
+            cur = next((x for x in fs if x.get("id") == fid), None)
+            if cur is None:
+                raise DraftError(f"no feature {fid!r} in this job (ids: {', '.join(x['id'] for x in fs)[:300]})")
+            if op == "remove":
+                f = cur
+                s0["features"] = [x for x in fs if x is not cur]
+            else:
+                f = _updated(out, cur, b) if op == "update" else _marked(cur, b)
+                s0["features"] = [f if x is cur else x for x in fs]
+        else:
+            raise DraftError("op: add | update | mark | remove | job")
+    except DraftError as exc:
+        raise FeatureError(str(exc)) from None
+    job = out.get("job") or {}
+    out["job"] = {**job, "stale": sorted(set((job.get("stale") or []) + LATER))}
+    return out, f

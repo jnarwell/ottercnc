@@ -166,3 +166,8 @@ table.caps td.n, table.caps td.conf { white-space: nowrap; }
 @media (max-width: 1440px) { #viewport.split-mode #viewcube { transform: scale(.75); transform-origin: top right; } }
 .planin { margin-top: 14px; max-width: 720px; } .planin h3 { margin: 0 0 6px; font-size: 13px; } .planin .pg { grid-template-columns: 110px minmax(0,1fr); margin-bottom: 8px; }
 .chipwarn { margin-left: 8px; vertical-align: 2px; }
+
+/* Haas Cut step (views/job_haas.js) */
+.haascut .ncprev { margin: 0; padding: 8px 10px; max-height: 260px; overflow: auto; font-size: var(--fs-label);
+  background: var(--bg-2, rgba(127, 127, 127, .08)); border-radius: 6px; white-space: pre; }
+.haascut .row .grow { min-width: 160px; }

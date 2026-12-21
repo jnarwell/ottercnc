@@ -248,7 +248,7 @@ def test_probe_trip_is_converted_motor_to_tool_and_refused_until_configured(tmp_
         probing.trip_to_tool(probing.parse_report("[PRB:0,0,0:0]"), "Z", -1, 0.0)  # no touch: unused
     svc = service.MachineService(lambda: None, tmp_path)
     assert service.probe_why() and svc.status()["probe_why"] == service.probe_why()
-    with pytest.raises(service.SafetyAbort, match="No probe configured"):
+    with pytest.raises(service.SafetyAbort, match="Probing is off"):
         svc.probe("Z", -1, "[PRB:0,0,-60.000:1]")
 
 

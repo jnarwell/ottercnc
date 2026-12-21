@@ -572,3 +572,8 @@ try:
     import learn.lcnc_analyses  # noqa: E402,F401 - needs NoData/_prop defined above
 except ImportError:  # pragma: no cover - only while lcnc_analyses is itself mid-import
     pass
+
+# Haas (read-only adapter): what the control reports on connect, and passive spindle-load learning
+from learn import haas_learn as _haas_learn  # noqa: E402
+
+_haas_learn._register()

@@ -1,6 +1,7 @@
 """Learning a Haas: VF templates (typical, cited), learn on connect against the simulator, and
 passive spindle-load learning recovering the simulator's hidden cutting-force coefficient."""
 from __future__ import annotations
+import datetime as dt
 
 import json
 
@@ -58,7 +59,12 @@ def test_learn_on_connect(sim, tmp_path):
     p = P.load_profile("vf2", tmp_path)["params"]
     assert p["travel_y_mm"]["value"] == 406.0 and p["travel_y_mm"]["source"].startswith("read from the control")
     assert p["spindle_max_rpm"]["confidence"] == "measured"
-    assert p["stiffness_x_n_per_mm"]["source"] == "template"  # nothing claimed that was not read
+    # nothing claimed that was not read: typical VMC values stay "default", each naming its source
+    for k in ("stiffness_x_n_per_mm", "lost_motion_x_um", "steps_per_mm_x"):
+        assert p[k]["confidence"] == "default" and p[k]["source"] not in ("template", "") and "not this machine" in p[k]["source"] or "Setting 9" in p[k]["source"]
+    assert p["stiffness_x_n_per_mm"]["value"] >= 10000  # a VMC, not the router template's 2000 N/mm
+    assert p["steps_per_mm_x"]["value"] == 1000.0 and p["runner_feed_cap_xy_mm_min"]["value"] == 16510.0
+    assert p["spindle_dial_rpm"]["value"] == {}  # a programmable spindle has no dial table
     on_disk = json.loads((tmp_path / "vf2" / "control.json").read_text())
     assert on_disk["read_at"] == read["read_at"]
     hist = P.read_history("vf2", tmp_path)
@@ -91,14 +97,14 @@ def _run_passive(sim, tmp_path, n=500, dt=0.25):
 def test_passive_learning_recovers_the_hidden_kc(sim, tmp_path):
     lp = _run_passive(sim, tmp_path)
     fit = lp.save()
-    f = fit["6061|haas-T1"]
+    f = fit["6061|T1"]
     assert f["confidence"] in ("medium", "high") and f["n"] >= 15
     assert f["kc_n_mm2"] == pytest.approx(750.0, rel=0.12)  # the simulator's truth for 6061
     p = P.load_profile("vf2", tmp_path)["params"]["cut_force_k_n_per_mm2"]
-    assert p["confidence"] == "estimated" and p["value"]["6061|haas-T1"] == f["kc_n_mm2"]
+    assert p["confidence"] == "estimated" and p["value"]["6061|T1"] == f["kc_n_mm2"]
     assert "spindle load" in p["source"]
     lp2 = HPV.PassiveLearner("vf2", tmp_path, rated_power_w=22400.0, control=lp.control)
-    assert lp2.fit()["6061|haas-T1"]["n"] == f["n"]  # survives a restart
+    assert lp2.fit()["6061|T1"]["n"] == f["n"]  # survives a restart
     assert analyses.run("haas_passive", {"fit": fit}, {"date": "2026-12-21"})[0]["confidence"] == "estimated"
 
 
@@ -121,3 +127,37 @@ def test_program_numbers():
     assert HPV.program_number("O01234 SIM SIDE CUTS") == "O01234"
     assert HPV.program_number("1234.nc") == "O01234"
     assert HPV.program_number("M4036-985-S4036-985-1-Top.nc") is None
+
+
+def test_passive_does_not_rewrite_the_profile_for_noise(sim, tmp_path):
+    """Every profile write makes plans solved before it unwritable ("solve again"): a fit that
+    moves less than two standard errors leaves the profile alone."""
+    lp = _run_passive(sim, tmp_path)
+    fit = lp.save()
+    n0 = len(P.read_history("vf2", tmp_path))
+    f = fit["6061|T1"]
+    lp.fit = lambda: {"6061|T1": {**f, "kc_n_mm2": f["kc_n_mm2"] + f["sigma_n_mm2"]}}  # within the noise
+    lp.save()
+    assert len(P.read_history("vf2", tmp_path)) == n0
+    lp.fit = lambda: {"6061|T1": {**f, "kc_n_mm2": f["kc_n_mm2"] + 3 * f["sigma_n_mm2"]}}  # a real change
+    later = dt.datetime.now() + HPV.SNAPSHOT_GAP + dt.timedelta(minutes=1)
+    lp.save(now=later)
+    assert len(P.read_history("vf2", tmp_path)) == n0 + 1
+
+
+def test_passive_takes_one_snapshot_a_day_at_most(sim, tmp_path):
+    """The profile is a periodic snapshot of the machinist's own cuts, not a live calibration:
+    a real change the same day waits for the next day, and every snapshot is a history line."""
+    lp = _run_passive(sim, tmp_path)
+    t0 = dt.datetime(2026, 12, 22, 9, 0)
+    fit = lp.save(now=t0)
+    n0 = len(P.read_history("vf2", tmp_path))
+    f = fit["6061|T1"]
+    lp.fit = lambda: {"6061|T1": {**f, "kc_n_mm2": f["kc_n_mm2"] + 5 * f["sigma_n_mm2"]}}
+    lp.save(now=t0 + dt.timedelta(hours=6))
+    assert len(P.read_history("vf2", tmp_path)) == n0            # same day: waits
+    lp.save(now=t0 + dt.timedelta(hours=25))
+    assert len(P.read_history("vf2", tmp_path)) == n0 + 1        # next day: one snapshot
+    again = HPV.PassiveLearner.__new__(HPV.PassiveLearner)        # the gap survives a restart
+    again.__dict__.update(lp.__dict__); again.snapshot_at = None; again._restore()
+    assert again.snapshot_at == (t0 + dt.timedelta(hours=25)).isoformat(timespec="seconds")

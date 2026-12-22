@@ -1,4 +1,4 @@
-// download.html: offer the build for this visitor's OS, list the rest. Links work without this
+// download.html (and the home page's OS links): offer the build for this visitor's OS, list the rest. Links work without this
 // script (/download/<os> always redirects to the newest release); with it, the button names the OS and
 // latest.json fills in the version, sizes and versioned URLs.
 (() => {
@@ -77,14 +77,22 @@
         if (card) { card.classList.add("missing"); card.querySelector("span").textContent = "coming soon"; }
       }
     }
-    if (f) $("dl-version").textContent = `Version ${f.version}${f.date ? `, ${f.date}` : ""}. Free and open source.`;
+    if (f && $("dl-version")) $("dl-version").textContent = `Version ${f.version}${f.build ? ` (build ${f.build})` : ""}${f.date ? `, released ${f.date}` : ""}. Free and open source.`;
 
     const li = who.key && document.querySelector(`#dl-list li[data-key="${who.key}"]`);
     if (li && !li.classList.contains("dl-missing")) li.classList.add("dl-this");
     // the icon for this computer stands out; an Intel Mac gets the Intel build behind the Mac icon
     const mine = document.querySelector(`.os a[href="/download/${who.os}"]`);
     if (mine) mine.classList.add("mine");
-    if (who.key === "macos-x86_64" && mine) mine.href = "/download/mac-intel";
+    if (who.key === "macos-x86_64") {
+      if (mine) {
+        mine.href = "/download/mac-intel";
+        const sub = mine.querySelector("span");
+        if (sub) sub.textContent = "Intel · .dmg";
+      }
+      const home = document.querySelector('.oslinks a[href="/download/mac"]');
+      if (home) home.href = "/download/mac-intel";
+    }
   }
 
   main();

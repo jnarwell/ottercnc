@@ -7,7 +7,7 @@
 
 export const DRO_FRAMES = [
   { value: 'auto', label: 'Auto', tip: 'Work coordinates once a work zero is set, machine coordinates until then' },
-  { value: 'work', label: 'Work G54', tip: 'Work coordinates: the work zero Studio keeps (G54). Showing them changes nothing on the machine.' },
+  { value: 'work', label: 'Work G54', tip: 'Work coordinates from G54 (on a Haas, the control\'s G54 and the tool\'s length offset). Showing them changes nothing on the machine.' },
   { value: 'machine', label: 'Machine G53', tip: 'Machine coordinates from homing. Showing them changes nothing on the machine.' },
 ];
 
@@ -32,14 +32,27 @@ export function droView(tw, pref = 'auto') {
   return { frame, label: 'Machine', values: tw.mpos, note: tw.homed ? '' : 'not homed: from where it started', unknown: !tw.homed };
 }
 
-/** What the readout reads: the twin's controller, or for an active Haas its polled position
- * (machine coordinates; Studio keeps no work zero for a Haas). */
+/** What the readout reads: the twin's controller, or for an active Haas its polled machine
+ * position, with Work G54 worked out from the control's own G54 and the length offset of the tool
+ * in the spindle (work = machine - G54, and on Z also - the tool length), as the control reads them. */
 export function droSource(s) {
   const st = s.settings || {};
   const m = (st.machines || []).find(x => x.id === st.active_machine);
   if (!(m && m.connection && m.connection.kind === 'haas')) return { tw: s.twin, pref: s.frame };
-  const p = s.haasLink && s.haasLink !== 'down' ? s.haasPos : null;
-  return { tw: p ? { connected: true, homed: true, mpos: p, wpos: null, work_zero: null } : null, pref: 'machine' };
+  const p = s.haasLink && s.haasLink !== 'down' && s.haasLink !== 'connecting' ? s.haasPos : null;
+  if (!p) return { tw: null, pref: s.frame };
+  const z = haasWorkZero(s.haasControl && s.haasControl.id === m.id ? s.haasControl : null, s.haasTool);
+  return { tw: { connected: true, homed: true, mpos: p, wpos: z ? p.map((v, i) => v - z[i]) : null, work_zero: z }, pref: s.frame };
+}
+
+/** Machine position of work zero on a Haas: G54 plus, on Z, the length (and wear) of the tool in
+ *  the spindle. null when the control did not report G54 or the tool's length. */
+export function haasWorkZero(control, tool) {
+  const g = control && control.work_offsets && control.work_offsets.G54;
+  if (!Array.isArray(g) || g.length < 3 || !g.every(Number.isFinite)) return null;
+  const t = tool != null && control.tool_table ? control.tool_table[String(tool)] : null;
+  if (!t || !Number.isFinite(t.length_mm)) return [g[0], g[1], null];
+  return [g[0], g[1], g[2] + t.length_mm + (t.length_wear_mm || 0)];
 }
 
 export function nextPref(pref) {

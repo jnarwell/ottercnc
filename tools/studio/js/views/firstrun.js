@@ -5,7 +5,7 @@
 // The app always starts on the Simulator; a USB machine chosen here restarts the app on it
 // (POST /api/desktop/machine), a Haas or LinuxCNC machine is added by address.
 import { h, icon } from '../core/dom.js';
-import { button } from '../ui/components.js';
+import { button, setDisabled } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import { testerState, OPTIONS, INSTRUMENTS, dataLists, noticeLink } from './firstrun_tester.js';
 
@@ -15,7 +15,9 @@ const USB_FW = ['grbl', 'grblhal', 'fluidnc'];
 // which way this machine connects, from its controller
 export function connectOrder(intake) {
   const c = (intake || {}).controller;
-  const first = c === 'haas' ? 'haas' : c === 'linuxcnc' ? 'lcnc' : USB_FW.includes(c) || !c ? 'usb' : 'file';
+  // a router whose controller is unknown is almost always a USB board (Grbl, grblHAL, FluidNC)
+  const unsureRouter = c === 'unknown' && ['router', undefined, null, ''].includes((intake || {}).machine_type);
+  const first = c === 'haas' ? 'haas' : c === 'linuxcnc' ? 'lcnc' : USB_FW.includes(c) || !c || unsureRouter ? 'usb' : 'file';
   return [first, ...['usb', 'lcnc', 'haas', 'file'].filter(k => k !== first)];
 }
 
@@ -26,11 +28,11 @@ function select(label, options, value, onChange) {
   el.addEventListener('change', () => onChange(el.value));
   return h('label', { class: 'setup-field' }, h('span', {}, label), el);
 }
-function text(label, value, onChange, { area = false, placeholder = '' } = {}) {
+function text(label, value, onChange, { area = false, placeholder = '', onInput = null } = {}) {
   const el = h(area ? 'textarea' : 'input', { class: 'setup-in', rows: area ? '4' : null, maxlength: area ? '600' : '60', placeholder, 'aria-label': label }, area ? (value || '') : null);
   if (!area) el.value = value || '';
   let tm = 0;
-  el.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => onChange(el.value), 600); });
+  el.addEventListener('input', () => { if (onInput) onInput(el.value); clearTimeout(tm); tm = setTimeout(() => onChange(el.value), 600); });
   el.addEventListener('change', () => { clearTimeout(tm); onChange(el.value); });
   return h('label', { class: 'setup-field' }, h('span', {}, label), el);
 }
@@ -46,14 +48,18 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   const t = testerState(app);
   let cur = step, found = null, scanning = false, desk = null, otherOpen = false, presets = null, notListed = false;
   const bridge = { host: '', port: 7781, code: '', res: null };
-  const haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false };
+  const haas = { host: '', mtc: 8082, mdc: 5051, res: null, busy: false, adding: false };
 
+  const before = new Set((s().machines || []).map(m => m.id));   // the machines there when this opened
   const root = h('div', { class: 'setup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Set up OtterCNC' });
   layer.append(root);
   async function close() {
     root.remove();
     document.removeEventListener('keydown', onKey, true);
-    if (!(s().machines || []).length) {  // nothing added: open on the machine this app's server runs (the Simulator)
+    // nothing added: open on the machine this app's server runs (the Simulator). On a simulator the
+    // Simulator stays in the machine list beside a machine added here, so there is a way back to it
+    const ms = s().machines || [];
+    if (!ms.length || ((app.getState().caps || {}).sim && !ms.some(m => m.connection && m.connection.kind === 'this-server'))) {
       const r = await app.post('/api/studio/machines', { from: 'this-server' });
       if (r.ok) app.set({ settings: r.data });
     }
@@ -62,6 +68,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   }
   function onKey(e) {
     if (e.key === 'Escape' && !app.motionPossible()) { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter === 'own') return;  // the box's own Enter (Haas IP: Check)
     if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && answered(cur)) { e.preventDefault(); next(); }
   }
   document.addEventListener('keydown', onKey, true);
@@ -80,16 +87,18 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       select('What do you mostly make?', OPTIONS.goal, (s().goals || [])[0], v => app.saveSettings({ goals: v ? [v] : [] }).then(paint)),
       select('Main material', OPTIONS.material, (i().materials || [])[0], v => save({ materials: v ? [v] : [] }))]],
     accuracy: () => ['How accurate do your parts need to be?', null, [
-      select('Tightest tolerance you hold', [...OPTIONS.tolerance, ...(beginner() ? [['unsure', 'Not sure yet']] : [])], i().tolerance_mm ?? (tolUnsure ? 'unsure' : ''),
-        v => { tolUnsure = v === 'unsure'; save({ tolerance_mm: v && v !== 'unsure' ? +v : null }); })]],
+      select('Tightest tolerance you hold', [...OPTIONS.tolerance, ...(beginner() || i().tolerance_unsure ? [['unsure', 'Not sure yet']] : [])], i().tolerance_mm ?? (i().tolerance_unsure ? 'unsure' : ''),
+        v => save({ tolerance_mm: v && v !== 'unsure' ? +v : null, tolerance_unsure: v === 'unsure' }))]],
     measure: measurePage,
     problem: () => ['What goes wrong today?', 'When a part comes out wrong, what is usually the cause?',
-      [text('Your answer', i().problem, v => t.save({ problem: v }), { area: true, placeholder: 'One line is enough' })]],
+      [text('Your answer', problemDraft ?? i().problem, v => t.save({ problem: v }).then(paintActions), { area: true, placeholder: 'One line is enough', onInput: v => { problemDraft = v; paintActions(); } })]],
     sharing: sharingPage,
     connect: connectPage,
     done: () => ['You\'re set up', s().machines && s().machines.length ? 'Your machine is added. Learn runs short tests to measure it; start there when you\'re at the machine.' : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.', null],
   };
-  let tolUnsure = false;
+  let problemDraft = null;   // what is typed in the problem box, before it is saved
+  let instruments = null;    // the measuring kit as ticked here (the saves catch up in order)
+  let instSave = Promise.resolve();
   const beginner = () => i().experience === 'new';
   // presets: the library's machine files (not the generic per-kind templates)
   const CTRL = { grbl: 'grbl', grblhal: 'grblhal', fluidnc: 'fluidnc', linuxcnc: 'linuxcnc', pathpilot: 'linuxcnc', haas: 'haas', fanuc: 'fanuc', siemens: 'siemens', mach3: 'mach', mach4: 'mach', mach: 'mach', centroid: 'centroid' };
@@ -130,12 +139,19 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   }
   // what the person measures with: their own list, Learn's catalog ids among it go to settings
   function measurePage() {
-    const have = new Set(i().instruments || []);
+    if (!instruments) instruments = new Set(i().instruments || []);
+    const have = instruments;
+    // each tick changes the one set at once; the saves go one after another, each sending the set as
+    // it is when its turn comes, so quick ticks are never lost to a reply about an older list
     const toggle = (id, on) => {
-      const nx = on ? [...have, id] : [...have].filter(x => x !== id);
-      const probing = [nx.some(x => x === 'spindle_probe' || x === 'touch_plate') ? 'probe' : null, nx.includes('tool_sensor') ? 'tool_setter' : null].filter(Boolean);
-      const learnIds = nx.filter(x => INSTRUMENTS.learn.includes(x));
-      t.save({ instruments: nx, probing: probing.length ? probing : ['none'] }).then(() => app.saveSettings({ equipment: learnIds })).then(paint);
+      if (on) have.add(id); else have.delete(id);
+      paintActions();
+      instSave = instSave.then(async () => {
+        const nx = [...have];
+        const probing = [nx.some(x => x === 'spindle_probe' || x === 'touch_plate') ? 'probe' : null, nx.includes('tool_sensor') ? 'tool_setter' : null].filter(Boolean);
+        await t.save({ instruments: nx, probing: probing.length ? probing : ['none'] });
+        await app.saveSettings({ equipment: nx.filter(x => INSTRUMENTS.learn.includes(x)) });
+      }).catch(() => {});
     };
     return ['What do you measure with?', 'Check everything you have. OtterCNC picks tests that use it.', [
       h('div', { class: 'setup-groups' }, INSTRUMENTS.groups.map(([g, items]) => h('div', { class: 'setup-group' }, h('div', { class: 'setup-gl' }, g),
@@ -145,10 +161,10 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     const a = i();
     if (k === 'you') return !!(a.role && a.experience);
     if (k === 'machine') return !!(a.machine_model || (a.machine_type && a.controller));
-    if (k === 'measure') return (a.instruments || []).length > 0;
+    if (k === 'measure') return (instruments ? [...instruments] : a.instruments || []).length > 0;
     if (k === 'work') return !!(((s().goals || []).length) && (a.materials || []).length);
-    if (k === 'accuracy') return !!a.tolerance_mm || tolUnsure;
-    if (k === 'problem') return !!(a.problem || '').trim();
+    if (k === 'accuracy') return !!a.tolerance_mm || !!a.tolerance_unsure;
+    if (k === 'problem') return !!((problemDraft ?? a.problem) || '').trim();
     if (k === 'sharing') { const sh = t.data && t.data.sharing; return !!(sh && sh.consent_at); }
     return true;
   }
@@ -189,8 +205,9 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     const other = h('details', { class: 'setup-more' }, h('summary', {}, 'Other ways to add a machine'), ...rest.flatMap(k => parts[k](true)));
     if (otherOpen) other.open = true;
     other.addEventListener('toggle', () => { otherOpen = other.open; });
+    const added = mine.filter(m => !before.has(m.id));   // only what was added on this page, this time
     return [title, lead, [...parts[first](false), other,
-      mine.length ? h('div', { class: 'setup-ok' }, icon('check', 14), `Added: ${mine.map(m => m.name).join(', ')}`) : null]];
+      added.length ? h('div', { class: 'setup-ok' }, icon('check', 14), `Added: ${added.map(m => m.name).join(', ')}`) : null]];
   }
   function usbSection(head) {
     const rows = [];
@@ -210,7 +227,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
   }
   function lcncSection(mine, head) {
     const host = h('input', { class: 'setup-in', type: 'text', placeholder: 'Computer name or IP address', value: bridge.host, 'aria-label': 'LinuxCNC computer' });
-    host.addEventListener('input', () => { bridge.host = host.value.trim(); });
+    host.addEventListener('input', () => { const had = !!bridge.host; bridge.host = host.value.trim(); if (had !== !!bridge.host) { const b = host.parentElement.querySelector('button'); if (b) setDisabled(b, bridge.host ? '' : 'Enter the computer name or IP address'); } });
     const code = h('input', { class: 'setup-in short', type: 'text', inputmode: 'numeric', maxlength: '7', placeholder: 'Pairing code', value: bridge.code, 'aria-label': 'Pairing code' });
     code.addEventListener('input', () => { bridge.code = code.value.trim(); });
     const nets = ((found && found.network && found.network.bridges) || []).map(b => {
@@ -219,35 +236,47 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
         has ? h('span', { class: 'badge ok' }, 'added') : button('Use this', { onClick: () => { Object.assign(bridge, { host: b.host, port: b.port, res: { ok: true } }); paint(); } }));
     });
     return [head ? h('h3', { class: 'setup-sub' }, 'LinuxCNC') : null, nets.length ? h('div', { class: 'setup-list' }, nets) : null,
-      h('div', { class: 'setup-row' }, host, button('Check', { onClick: async () => { const r = await app.post('/api/discover/bridge', { host: bridge.host, port: bridge.port }); bridge.res = r.ok ? r.data : { ok: false, error: r.error }; paint(); } })),
+      h('div', { class: 'setup-row' }, host, button('Check', { disabled: bridge.host ? '' : 'Enter the computer name or IP address', onClick: async () => { const r = await app.post('/api/discover/bridge', { host: bridge.host, port: bridge.port }); bridge.res = r.ok ? r.data : { ok: false, error: r.error }; paint(); } })),
       bridge.res ? (bridge.res.ok ? h('div', { class: 'setup-row' }, code, button('Pair and add', { kind: 'primary', onClick: () => add({ from: 'bridge', host: bridge.host, port_number: bridge.port, code: bridge.code }, `LinuxCNC on ${bridge.host}`) }))
         : h('div', { class: 'setup-note bad' }, bridge.res.error)) : null];
   }
   function haasSection(mine, head) {
     const sim = found && found.haas_sim;
     if (sim && !haas.host) Object.assign(haas, { host: sim.host, mtc: sim.mtc_port, mdc: sim.mdc_port });
-    const host = h('input', { class: 'setup-in', type: 'text', placeholder: 'IP address (Settings > Network on the control)', value: haas.host, 'aria-label': 'Haas IP address' });
-    host.addEventListener('input', () => { haas.host = host.value.trim(); haas.res = null; });
+    const host = h('input', { class: 'setup-in', type: 'text', placeholder: 'IP address (Settings > Network on the control)', value: haas.host, 'aria-label': 'Haas IP address', 'data-enter': 'own' });
     const res = haas.res;
     const has = mine.some(m => m.connection.kind === 'haas' && m.connection.host === haas.host);
     const addIt = async () => {
-      haas.busy = true; paint();
+      haas.adding = true; paint();
       const r = await app.post('/api/haas/add', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
-      haas.busy = false;
+      haas.adding = false;
       if (!r.ok) { toast(r.error, 'bad', { title: 'Add Haas' }); paint(); return; }
       await app.reloadSettings();
       toast(`Added ${r.data.name}: read ${r.data.tools} tools from the control`, 'ok');
       paint();
     };
+    const checkIt = async () => {
+      if (!haas.host || haas.busy) return;
+      haas.busy = true; paint();
+      const r = await app.post('/api/haas/probe', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
+      haas.busy = false; haas.res = r.ok ? r.data : { ok: false, message: r.error }; paint();
+    };
+    const check = button(haas.busy ? 'Checking…' : 'Check', { kind: res && res.ok ? '' : 'primary', disabled: haas.host ? (haas.busy || haas.adding ? 'Checking' : '') : 'Enter the IP address', onClick: checkIt });
+    const out = res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, 'Found: read only')),
+      has ? h('span', { class: 'badge ok' }, 'added') : button(haas.adding ? 'Adding…' : 'Add', { kind: 'primary', disabled: haas.adding ? 'Adding' : '', onClick: addIt }))
+      : res ? h('div', { class: 'setup-note bad' }, res.message) : null;
+    // typing changes only the button and drops the old answer; no repaint, so the box keeps focus
+    host.addEventListener('input', () => { haas.host = host.value.trim(); haas.res = null; setDisabled(check, haas.host ? '' : 'Enter the IP address'); if (out) out.remove(); });
+    host.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); checkIt(); } });
+    const port = (k, label, tip) => {
+      const el = h('input', { class: 'setup-in', type: 'text', inputmode: 'numeric', value: String(haas[k]), maxlength: '5', 'aria-label': `${label} port`, style: { width: '80px' } });
+      el.addEventListener('input', () => { const v = Number(el.value); if (Number.isInteger(v) && v > 0 && v < 65536) { haas[k] = v; haas.res = null; } });
+      return h('label', { class: 'setup-note', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', whiteSpace: 'nowrap' }, 'data-tip': tip }, label, el);
+    };
     return [head ? h('h3', { class: 'setup-sub' }, 'Haas') : null,
-      h('div', { class: 'setup-row' }, host, button(haas.busy ? 'Checking…' : 'Check', { kind: res && res.ok ? '' : 'primary', disabled: haas.host ? (haas.busy ? 'Checking' : '') : 'Enter the IP address', onClick: async () => {
-        haas.busy = true; paint();
-        const r = await app.post('/api/haas/probe', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
-        haas.busy = false; haas.res = r.ok ? r.data : { ok: false, message: r.error }; paint();
-      } })),
-      res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, 'Found: read only')),
-        has ? h('span', { class: 'badge ok' }, 'added') : button('Add', { kind: 'primary', onClick: addIt }))
-        : res ? h('div', { class: 'setup-note bad' }, res.message) : null];
+      h('div', { class: 'setup-row' }, host, check),
+      h('div', { class: 'setup-row' }, port('mtc', 'MTConnect port', 'Settings > Network > MTConnect on the control'), port('mdc', 'MDC port', 'Setting 143 on the control')),
+      out];
   }
   function fileSection() {
     const kind = { router: 'router', mill: 'mill', lathe: 'lathe' }[i().machine_type] || 'router';
@@ -258,7 +287,11 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       list.map(p => h('option', { value: p.key, selected: p.key === key ? '' : null }, p.name)));
     sel.addEventListener('change', () => { key = sel.value; });
     return [h('h3', { class: 'setup-sub' }, 'Without a connection'), h('div', { class: 'setup-row' }, sel,
-      button('Add', { icon: 'plus', onClick: () => { const p = list.find(x => x.key === key); add({ from: 'library', key: p ? p.key : `template-${kind}` }, p ? p.name : `a ${kind}`); } }),
+      button('Add', { icon: 'plus', onClick: () => {
+        const p = list.find(x => x.key === key);
+        if (p && (s().machines || []).some(m => m.name === p.name)) { toast(`${p.name} is already in your machines.`, 'info', { title: 'Add a machine' }); return; }
+        add({ from: 'library', key: p ? p.key : `template-${kind}` }, p ? p.name : `a ${kind}`);
+      } }),
       button('Import a profile file…', { icon: 'import', onClick: importFile }))];
   }
   function importFile() {
@@ -277,27 +310,36 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     if (only || cur === 'done') { close(); return; }
     go(PAGES[PAGES.indexOf(cur) + 1]);
   }
+  /** Back, Skip and Continue: they follow the answer as it is typed or ticked (no full repaint) */
+  function actionsRow() {
+    const k = PAGES.indexOf(cur);
+    const last = only || cur === 'done';
+    const ok = answered(cur);
+    return h('div', { class: 'setup-actions' },
+      !only && k > 0 && cur !== 'done' ? button('Back', { onClick: () => go(PAGES[k - 1]) }) : h('span'),
+      h('span', { class: 'grow' }),
+      !last && cur !== 'welcome' && !ok ? h('button', { class: 'setup-skip', type: 'button', onclick: next }, 'Skip') : null,
+      button(cur === 'welcome' ? 'Get started' : cur === 'done' ? 'Open OtterCNC' : cur === 'connect' && !(s().machines || []).length ? 'Skip for now' : last ? 'Done' : 'Continue', { kind: cur === 'connect' && !(s().machines || []).length ? '' : 'primary', disabled: ok ? '' : 'Answer, or skip', onClick: next }));
+  }
+  function paintActions() {
+    const row = root.querySelector('.setup-actions');
+    if (row) row.replaceWith(actionsRow());
+  }
   function paint() {
     const k = PAGES.indexOf(cur);
     const [title, lead, body] = page[cur]();
-    const last = only || cur === 'done';
-    const ok = answered(cur);
     const n = PAGES.length - 2;  // welcome and done are not numbered
-    root.replaceChildren(
+    root.replaceChildren(...[   // (replaceChildren writes a null as the text "null")
       h('header', { class: 'setup-top' }, h('img', { src: 'img/ottercnc.png', alt: '', width: '28', height: '28' }), h('b', {}, 'OtterCNC'),
         h('span', { class: 'grow' }),
         !only && k > 0 && cur !== 'done' ? h('span', { class: 'setup-count' }, `Step ${k} of ${n}`) : null,
         h('button', { class: 'setup-x', type: 'button', 'aria-label': 'Close setup', 'data-tip': 'Close (Help > First-time setup opens it again)', onclick: close }, icon('close', 16))),
-      only ? null : h('div', { class: 'setup-bar' }, h('i', { style: { width: `${Math.round(100 * k / (PAGES.length - 1))}%` } })),
+      ...(only ? [] : [h('div', { class: 'setup-bar' }, h('i', { style: { width: `${Math.round(100 * k / (PAGES.length - 1))}%` } }))]),  // replaceChildren writes a null as "null"
       h('main', { class: 'setup-main' }, h('div', { class: 'setup-col' },
         cur === 'welcome' || cur === 'done' ? h('img', { class: 'setup-logo', src: 'img/ottercnc.png', alt: '' }) : null,
         h('h1', {}, title), lead ? h('p', { class: 'setup-lead' }, lead) : null,
         body ? h('div', { class: 'setup-body' }, body) : null,
-        h('div', { class: 'setup-actions' },
-          !only && k > 0 && cur !== 'done' ? button('Back', { onClick: () => go(PAGES[k - 1]) }) : h('span'),
-          h('span', { class: 'grow' }),
-          !last && cur !== 'welcome' && !ok ? h('button', { class: 'setup-skip', type: 'button', onclick: next }, 'Skip') : null,
-          button(cur === 'welcome' ? 'Get started' : cur === 'done' ? 'Open OtterCNC' : cur === 'connect' && !(s().machines || []).length ? 'Skip for now' : last ? 'Done' : 'Continue', { kind: cur === 'connect' && !(s().machines || []).length ? '' : 'primary', disabled: ok ? '' : 'Answer, or skip', onClick: next })))));
+        actionsRow()))].filter(Boolean));
     const f = root.querySelector('.setup-body select, .setup-body input, .setup-body textarea');
     if (f && !root.contains(document.activeElement)) f.focus();
   }

@@ -3,11 +3,15 @@
 import { h } from '../core/dom.js';
 import { stepper, picker, field } from '../ui/components.js';
 import { toast, modal } from '../ui/overlay.js';
+import { isHaas } from '../ws/control_haas.js';
 
-const PROBE_WORD = { none: 'None', bitsetter: 'BitSetter (tool length setter)', 'touch-plate': 'Touch plate (Z zero)' };
+const PROBE_WORD = { none: 'None', bitsetter: 'BitSetter (tool length setter)', 'touch-plate': 'Touch plate (Z zero)',
+  'spindle-probe': 'Spindle probe', 'tool-setter': 'Tool setter', 'probe-and-setter': 'Spindle probe and tool setter' };
+const VMC_PROBES = ['none', 'spindle-probe', 'tool-setter', 'probe-and-setter'];
+const ROUTER_PROBES = ['none', 'bitsetter', 'touch-plate'];
 
 /** the probe card for a machine page; loads itself, repaints through paint() */
-export function probeCard(app, mid, paint, cache) {
+export function probeCard(app, mid, paint, cache, { mill = isHaas(app, mid) } = {}) {
   if (!cache[mid]) {
     cache[mid] = { loading: true };
     app.get(`/api/studio/machines/${mid}/probe`).then(r => { cache[mid] = r.ok ? r.data : { error: r.error }; paint(); });
@@ -22,7 +26,8 @@ export function probeCard(app, mid, paint, cache) {
     cache[mid] = r.data;
     paint();
   };
-  const kind = picker({ items: p.kinds.map(k => ({ value: k, label: PROBE_WORD[k] || k })), value: p.kind, label: 'Probe', width: '250px', onChange: k => save({ kind: k }) });
+  const offer = p.kinds.filter(k => (mill ? VMC_PROBES : ROUTER_PROBES).includes(k) || k === p.kind);
+  const kind = picker({ items: offer.map(k => ({ value: k, label: PROBE_WORD[k] || k })), value: p.kind, label: 'Probe', width: '250px', onChange: k => save({ kind: k }) });
   const extra = [];
   if (p.kind === 'touch-plate') {
     extra.push(field('Plate thickness', stepper({ value: p.thickness_mm ?? null, allowEmpty: true, step: 0.01, min: 0.01, max: 100, unit: 'mm', digits: 3, label: 'Plate thickness', width: '120px', onChange: v => save({ thickness_mm: v }) })));
@@ -36,7 +41,7 @@ export function probeCard(app, mid, paint, cache) {
   return h('div', { class: 'card probe' },
     h('div', { class: 'row between' }, h('b', {}, 'Probe and tool setter'), h('span', { class: 'badge', 'data-tip': p.why_off }, 'probing off')),
     h('div', { class: 'row wrap' }, field('On this machine', kind), ...extra),
-    p.kind !== 'none' ? h('p', { class: 'msg' }, p.if_enabled) : h('p', { class: 'msg muted' }, 'Studio sends no probe moves.'));
+    p.kind !== 'none' ? h('p', { class: 'msg' }, p.if_enabled) : h('p', { class: 'msg muted' }, 'OtterCNC sends no probe moves.'));
 }
 
 /** POST /api/studio/machines {from: url}: a profile or bundle file someone published */

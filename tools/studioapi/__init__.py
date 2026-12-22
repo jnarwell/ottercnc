@@ -5,6 +5,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/studio/settings                    the user's settings (studioapi/settings.py)
   POST /api/studio/settings {field: value}     validated patch
   GET  /api/assistant                          switch, pairing token, connected assistants, how to connect
+  POST /api/studio/launch                      a one-time link that signs another window in (person only)
   POST /api/assistant/token                    a new pairing token (the old one stops working)
   GET  /api/desktop                            inside the app? and which machine it runs (simulator or usb)
   POST /api/assistant/install                  add OtterCNC to Claude Desktop's MCP servers (person only)
@@ -43,6 +44,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
 from __future__ import annotations
 
 import secrets
+import threading
 import time
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -57,6 +59,14 @@ STEP_MISSING = ("STEP import is not included in this copy of Studio (the downloa
                 "Export the part as DXF or SVG, or install Studio from the download page.")
 GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester")
 TOKEN_HEADER = "X-Studio-Token"
+LAUNCH_PARAM = "launch"
+MAX_LAUNCH_TOKENS = 16
+# a page asked for without the person's session (a program, or an old or copied link)
+NO_SESSION_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>OtterCNC</title>
+<style>body{{font:15px -apple-system,system-ui,sans-serif;margin:15vh auto;max-width:34em;padding:0 1em;color:#222}}
+h1{{font-size:20px}}</style></head><body><h1>Open OtterCNC from the app</h1>
+<p>{why} This page only opens from the window OtterCNC opens itself.</p>
+<p>Quit OtterCNC and open it again.</p></body></html>"""
 
 
 def _agent(h) -> str | None:
@@ -70,10 +80,49 @@ class Router:
         from intent import camdocs
         from .guide import Guide
         self.guide = Guide(lambda: camdocs.root_for(app))
-        self.ui_session = secrets.token_urlsafe(24)  # per launch; the Studio/twin pages get it as a cookie
+        # The person's credential: a per-launch secret held as an HttpOnly SameSite=Strict cookie.
+        # It is never handed to a plain GET of a page. The app's own window (or the browser tab it
+        # opens) loads launch_url(), whose one-time token is exchanged for the cookie and then
+        # forgotten, so another program that only talks HTTP to this port never gets it.
+        self.ui_session = secrets.token_urlsafe(32)
+        self._launch: dict[str, float] = {}  # unused one-time links, oldest first
+        self._launch_lock = threading.Lock()
 
     def session_cookie(self) -> str:
         return f"{SESSION_COOKIE}={self.ui_session}; Path=/; HttpOnly; SameSite=Strict"
+
+    def launch_url(self, base: str, page: str = "/studio/") -> str:
+        """A one-time link that signs the window that opens it in as the person (base: http://host:port)."""
+        tok = secrets.token_urlsafe(32)
+        with self._launch_lock:
+            if len(self._launch) >= MAX_LAUNCH_TOKENS:  # unused links from earlier windows: oldest go
+                self._launch.pop(next(iter(self._launch)))
+            self._launch[tok] = time.time()
+        return f"{base.rstrip('/')}{page}?{LAUNCH_PARAM}={tok}"
+
+    def exchange_launch(self, h, path: str, query: str) -> bool:
+        """GET <page>?launch=<token>: a valid unused token becomes the session cookie (303 to the
+        page without the token); any other token is refused. True when answered."""
+        vals = parse_qs(query).get(LAUNCH_PARAM)
+        if not vals:
+            return False
+        tok = vals[0]
+        with self._launch_lock:
+            ok = self._launch.pop(tok, None) is not None
+        if not ok:
+            h._send_page(403, NO_SESSION_HTML.format(why="This link was already used or is from an earlier launch."))
+            return True
+        h.send_response(303)
+        h.send_header("Location", path or "/studio/")
+        h.send_header("Set-Cookie", self.session_cookie())
+        h.send_header("Cache-Control", "no-store")
+        h.send_header("Referrer-Policy", "no-referrer")
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return True
+
+    def has_session(self, h) -> bool:
+        return self._has_session(h)
 
     def _has_session(self, h) -> bool:
         jar = SimpleCookie()
@@ -119,10 +168,14 @@ class Router:
             h._json(403, {"error": "the AI assistant is off in Studio (a person turns it on in Studio: "
                                    "Help > AI assistant…)", "assistant": "off"})
             return True
-        if a["require_token"] and (h.headers.get(TOKEN_HEADER) or "") != (a.get("token") or ""):
-            h._json(401, {"error": "Studio needs the pairing token: set STUDIO_TOKEN for the MCP server "
-                                   "(Studio: Help > AI assistant…)", "assistant": "token"})
-            return True
+        if a["require_token"]:
+            sent, want = h.headers.get(TOKEN_HEADER) or "", a.get("token") or ""
+            if not want or not secrets.compare_digest(sent.encode(), want.encode()):
+                why = ("Studio needs the pairing token: set STUDIO_TOKEN for the MCP server"
+                       if not sent else "the pairing token is wrong or out of date (a new token was made): "
+                                        "copy the setup again")
+                h._json(401, {"error": f"{why} (Studio: Help > AI assistant…)", "assistant": "token"})
+                return True
         hint = None
         for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
             if path.startswith(pre):
@@ -171,7 +224,8 @@ class Router:
             from learn import profile as P
             from . import probe as PB
             try:
-                h._json(200, PB.public(PB.get(path[len("/api/studio/machines/"):-len("/probe")], self.mroot)))
+                mid = path[len("/api/studio/machines/"):-len("/probe")]
+                h._json(200, PB.public(PB.get(mid, self.mroot), PB.kinds_for(mid, self.mroot)))
             except P.ProfileError as exc:
                 h._json(404, {"error": str(exc)})
         elif path == "/api/studio/capabilities":
@@ -229,7 +283,15 @@ class Router:
         if path == "/api/studio/settings":
             if agent:
                 return self._human(h, "settings belong to the person at this computer")
-            h._json(200, S.update(app, b))
+            out = S.update(app, b)
+            if not out["assistant"]["enabled"]:
+                self.guide.forget_agents()  # off: nothing is connected any more
+            h._json(200, out)
+        elif path == "/api/studio/launch":   # another one-time link, for a second window (the person only)
+            if agent:
+                return self._human(h, "only the person's own window opens another window")
+            port = h.server.server_address[1] if getattr(h, "server", None) else 0
+            h._json(200, {"url": self.launch_url(f"http://localhost:{port}")})
         elif path == "/api/assistant/token":
             if agent:
                 return self._human(h, "only a person makes a new pairing token")
@@ -243,9 +305,10 @@ class Router:
             if agent:
                 return self._human(h, "a person connects an assistant")
             S.update(app, {"assistant": {"enabled": True}})
-            a = S.load(app)["assistant"]
+            a = S.ensure_token(app)["assistant"]
             port = h.server.server_address[1] if getattr(h, "server", None) else None
             launch = mcp_launch(f"http://localhost:{port}" if port else None, a.get("token") if a["require_token"] else None)
+            launch = {**launch, "env": {**launch.get("env", {}), "STUDIO_AGENT": "Claude Desktop"}}
             h._json(200, install_claude_desktop(launch))
         elif path == "/api/desktop/machine":
             if agent:
@@ -281,11 +344,12 @@ class Router:
             from learn import profile as P
             from . import probe as PB
             try:
-                e = PB.put(path[len("/api/studio/machines/"):-len("/probe")], b, self.mroot)
+                mid = path[len("/api/studio/machines/"):-len("/probe")]
+                e = PB.put(mid, b, self.mroot)
             except P.ProfileError as exc:
                 h._json(404, {"error": str(exc)})
                 return True
-            h._json(200, PB.public(e))
+            h._json(200, PB.public(e, PB.kinds_for(mid, self.mroot)))
         elif path.startswith("/api/studio/machines/") and path.endswith("/check"):
             mid = path[len("/api/studio/machines/"):-len("/check")]
             from .profiles import record_check
@@ -340,6 +404,8 @@ class Router:
                 h._json(200, T.update_intake(app, b))
             elif path == "/api/tester/sharing":
                 out = T.set_sharing(app, b.get("on"))
+                if not out["on"]:
+                    telemetry.drop_queue(app)  # off means nothing waiting goes out later either
                 telemetry.wake(app)
                 h._json(200, out)
             elif path == "/api/tester/event":
@@ -361,12 +427,12 @@ class Router:
 
     # ------------------------------------------------------------ actions
     def assistant(self, h) -> dict:
-        st = S.load(self.app)
+        st = S.ensure_token(self.app)  # the first setup a person copies already carries it
         a = st["assistant"]
         port = h.server.server_address[1] if getattr(h, "server", None) else None
         url = f"http://localhost:{port}" if port else None
         return {"enabled": a["enabled"], "require_token": a["require_token"], "token": a.get("token"),
-                "agents": self.guide.connected(), "url": url,
+                "agents": self.guide.connected() if a["enabled"] else [], "url": url,
                 "tools_dir": str(Path(__file__).resolve().parents[1]), "sim": self.sim,
                 "mcp_launch": mcp_launch(url, a.get("token") if a["require_token"] else None)}
 
@@ -461,19 +527,30 @@ class Router:
         return {**out, "added": mid}
 
     def _add_bundle(self, data: dict, st: dict) -> dict:
-        """Every machine in a bundle file becomes a machine (profile only); its tools are not merged
-        into this shop's library (they are another shop's shelf)."""
+        """Every machine in a bundle file becomes a machine (profile only), unless the same machine
+        is already here (importing a bundle twice adds nothing), and its tools join the library
+        (a tool already here is kept, a number taken by another tool gets the next free one)."""
         from . import profiles as PR
+        from intent import toollib as TL
         if data.get("version") != PR.VERSION or not isinstance(data.get("machines"), list) or not data["machines"]:
             raise PR.ProfileFileError("bundle: version 1 with a machines list")
-        added, ms = [], list(st["machines"])
+        added, known, ms = [], [], list(st["machines"])
+        listed = {m["id"] for m in ms}
         for f in data["machines"][:50]:
-            prof = PR.import_file(f, self.mroot)
+            have = PR.already_here(f, self.mroot)
+            if have and have in listed:
+                known.append(have)
+                continue
+            prof = PR.import_file(f, self.mroot) if not have else {"id": have, "name": f["profile"]["name"]}
             added.append(prof["id"])
             ms = [m for m in ms if m["id"] != prof["id"]] + [{"id": prof["id"], "name": prof["name"],
                                                                "connection": {"kind": "profile-only"}}]
+        tools = PR.merge_tools(TL.path_for(self.app), data.get("tools"))
+        TL.sync(TL.load(TL.path_for(self.app)))
         out = S.update(self.app, {"machines": ms})
-        return {**out, "added": added[0], "added_all": added}
+        return {**out, "added": (added or known)[0], "added_all": added, "already_here": known,
+                "tools_added": [b for _, b in tools["added"]], "tools_renumbered": [list(x) for x in tools["added"] if x[0] != x[1]],
+                "tools_same": tools["same"]}
 
     # controller settings the server's machine model holds -> profile keys (audit 2 C14)
     MODEL_KEYS = {"travel_mm": "travel_{a}_mm", "steps_per_mm": "steps_per_mm_{a}",
@@ -513,7 +590,7 @@ class Router:
             return 404, {"error": f"no job document {job!r} ({exc})"}
         base = b.get("base_rev", env["rev"])
         try:
-            doc = apply(env["doc"], b.get("draft"))
+            doc = apply(env["doc"], b.get("draft"), self.machine_floor(env["doc"]))
             r = camdocs.put(root, job, doc, base_rev=base, by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
@@ -524,6 +601,17 @@ class Router:
             self.guide.post(job, {"text": f"Drafted the part: {', '.join(f['name'] for f in feats)[:600]}"}, agent)
         return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats], "t": time.time()}
 
+
+    def machine_floor(self, doc: dict) -> float | None:
+        """The job machine's floor in mm (None when its profile cannot be read)."""
+        from intent import model as M, profile as P
+        mid = (doc or {}).get("machine")
+        if not mid:
+            return None
+        try:
+            return M.floor_mm(M.Machine.of(P.load(str(mid), self.mroot or P.MACHINES)))
+        except (OSError, ValueError, KeyError):
+            return None
 
     def edit_feature(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
         """One feature edit (studioapi.features) on the server's job document."""
@@ -536,7 +624,7 @@ class Router:
             return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
         edit = {k: v for k, v in b.items() if k != "base_rev"}
         try:
-            doc, changed = apply(env["doc"], edit, "agent" if agent else "studio")
+            doc, changed = apply(env["doc"], edit, "agent" if agent else "studio", self.machine_floor(env["doc"]))
             r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
@@ -554,10 +642,14 @@ def mcp_launch(url: str | None, token: str | None) -> dict:
     """How an assistant starts Studio's MCP server (audit 2 C10). Packaged: the app itself with
     --mcp, which finds the running Studio's port at each launch (no uv, no checkout, no stale
     URL). From source: uv run in tools/, with this server's URL."""
+    import os
     import sys
     env = {"STUDIO_TOKEN": token} if token else {}
     if getattr(sys, "frozen", False):
-        return {"command": sys.executable, "args": ["--mcp"], "env": env}
+        # the data root this Studio runs on, so an assistant finds this Studio and not the one of
+        # the default data root (settings.md 18)
+        root = os.environ.get("STUDIO_DATA_ROOT")
+        return {"command": sys.executable, "args": ["--mcp", *(["--data-root", root] if root else [])], "env": env}
     tools = str(Path(__file__).resolve().parents[1])
     return {"command": "uv", "args": ["run", "--directory", tools, "python", "-m", "agentapi.mcp_server"],
             "env": {**({"STUDIO_URL": url} if url else {}), **env}}

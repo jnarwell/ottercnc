@@ -28,7 +28,8 @@ p { margin: 0; }
 
 /* nav: the logo is home */
 .nav { position: sticky; top: 0; z-index: 10; background: rgba(10, 48, 66, .94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.nav-in { display: flex; align-items: center; height: 64px; }
+.nav-in { display: flex; align-items: center; gap: 12px; height: 64px; }
+.brand { flex-shrink: 0; }
 .brand img { height: 30px; width: auto; }
 .nav nav { margin-left: auto; display: flex; gap: 28px; }
 .nav nav a { text-decoration: none; font-size: 15px; color: var(--muted); }
@@ -119,10 +120,15 @@ p { margin: 0; }
 
 @media (max-width: 860px) {
   .hero-in, .cards.three { grid-template-columns: 1fr; }
-  .hero { padding-top: 48px; }
+  .hero { padding: 48px 0 24px; }
   .sec { padding: 56px 0; }
   .nav nav { gap: 18px; }
   .foot-row nav { margin-left: 0; }
   .compare { font-size: 14px; }
   .compare th, .compare td { padding: 10px 10px; }
+}
+@media (max-width: 480px) {  /* phone: logo and three links fit one row */
+  .brand img { height: 22px; }
+  .nav nav { gap: 12px; }
+  .nav nav a { font-size: 14px; }
 }

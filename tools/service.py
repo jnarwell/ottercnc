@@ -490,6 +490,25 @@ class MachineService:
                   + " (given position)")
         return dict(new)
 
+    def read_settings(self, timeout: float = 5.0) -> str:
+        """The controller's settings report ($$): a read (policy.QUERIES), never a write. Refused while
+        anything else drives the controller (the busy lock) or while it runs."""
+        self._begin("read settings")
+        try:
+            link = self._need_link()
+            st = link.status.state if link.status is not None else None
+            if st not in (None, "Idle", "Alarm"):
+                raise SafetyAbort(f"the machine is {st}: settings are read only while it is Idle")
+            start = len(link.messages)
+            link.send("$$", timeout=timeout)
+            lines = [str(m) for m in link.messages[start:] if str(m).startswith("$")]
+            if not lines:
+                raise SafetyAbort("the controller sent no settings for $$")
+            self.note(f"read the controller's settings ($$): {len(lines)} lines")
+            return "\n".join(lines)
+        finally:
+            self._end()
+
     def unlock(self) -> None:
         self._begin("unlock")
         try:

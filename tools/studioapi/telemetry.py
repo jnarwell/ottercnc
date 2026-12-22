@@ -21,7 +21,7 @@ which is called once every part of that capture is queued. Register one with
 register_capture_source(fn); the Haas controller's is picked up by name when it exists
 (controllers.haas.captures_for_upload). Sources are responsible for leaving out program text.
 
-What never goes: part geometry, G-code, job names, camera frames, audio, file paths (any home
+What never goes: anything about the simulator's machines (they are the bundled examples), part geometry, G-code, job names, camera frames, audio, file paths (any home
 path left in a profile source is cut to ~), the machine's own name and id (sent as a hash keyed by
 the install id, so profiles connect over time without naming anyone).
 
@@ -154,6 +154,15 @@ def _write_queue(app, events: list[dict]) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(text)
     os.replace(tmp, p)
+
+
+def drop_queue(app) -> int:
+    """Sharing turned off: what was waiting is not sent later either. Returns how many went."""
+    p = _paths(app)["queue"]
+    with _LOCK:
+        n = len(read_queue(app))
+        p.unlink(missing_ok=True)
+    return n
 
 
 def usage(app, name, detail=None) -> int:
@@ -337,7 +346,11 @@ def collect(app) -> int:
         if T.answered(intake) and isha != cur.get("intake"):
             events.append(event("intake", answers={k: intake.get(k) for k in T.INTAKE_FIELDS}))
         root = _machines_root(app)
-        for m in S.load(app).get("machines") or []:
+        from agentapi import simjobs
+        # the simulator's machines are the bundled example profiles and simulated Learn and
+        # capture results, not this person's machine: nothing about them is sent (settings.md 9)
+        machines = [] if simjobs.is_sim(app) else S.load(app).get("machines") or []
+        for m in machines:
             mid = m["id"]
             d = root / mid
             try:

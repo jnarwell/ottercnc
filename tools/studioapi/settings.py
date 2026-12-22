@@ -1,8 +1,10 @@
 """The user's Studio settings: first-run answers, their machines and how each connects, equipment on
-hand, the AI assistant switch and its pairing token, recent jobs. One JSON file per data root:
+hand, the AI assistant switch and its pairing token, recent jobs. One set per install:
 
-    real server:  <data root>/studio-data/settings.json
-    --sim server: <data root>/sim-runs/studio/settings.json
+    <data root>/studio-data/settings.json   everything that belongs to the person (setup answers,
+                                            equipment, tools, the assistant), and the real side's
+                                            machines and jobs
+    <data root>/sim-runs/studio/settings.json   the simulator's machines and jobs only (SIDE_KEYS)
     <data root> = STUDIO_DATA_ROOT (the packaged app's Application Support folder), else the repo;
     read at each call, so the app never writes inside its own bundle.
     STUDIO_SETTINGS=<path> overrides both (tests).
@@ -39,6 +41,8 @@ DEFAULTS = {
     "assistant": {"enabled": False, "require_token": True, "token": None},
     "recent_jobs": [],       # [{name, title}]
     "open_jobs": [],         # tab order of open job documents (names)
+    "units": "mm",           # lengths shown in the job: "mm" or "in" (stored values are always mm)
+    "operator": "",          # the name Learn records with each confirmation (kept across restarts)
 }
 
 
@@ -46,7 +50,14 @@ class SettingsError(ValueError):
     pass
 
 
+# Per install (one set, whichever machine the app runs): the setup answers, equipment, tools and
+# the AI assistant. Per machine side (the simulator keeps its own profiles and job documents in
+# sim-runs/): the machine list and the jobs, which name things that exist only on that side.
+SIDE_KEYS = ("machines", "active_machine", "open_jobs", "recent_jobs")
+
+
 def path_for(app) -> Path:
+    """The install's settings file (and, on a real machine, its machines and jobs too)."""
     env = os.environ.get("STUDIO_SETTINGS")
     if env:
         return Path(env).expanduser()
@@ -54,30 +65,53 @@ def path_for(app) -> Path:
     if root:
         return Path(root) / "studio" / "settings.json"
     import dataroot
-    base = dataroot.data_root(REPO)
+    return dataroot.data_root(REPO) / "studio-data" / "settings.json"
+
+
+def sim_file(app) -> Path | None:
+    """The simulator's own file (None when a test keeps everything in one file)."""
+    if os.environ.get("STUDIO_SETTINGS") or getattr(app, "data_root", None):
+        return None
+    import dataroot
+    return dataroot.data_root(REPO) / "sim-runs" / "studio" / "settings.json"
+
+
+def side_path_for(app) -> Path:
+    """Where this side's machines and jobs are kept: the simulator's own file under sim-runs/,
+    else the install file."""
     from agentapi import simjobs
-    if app is not None and simjobs.is_sim(app):
-        return base / "sim-runs" / "studio" / "settings.json"
-    return base / "studio-data" / "settings.json"
+    sim = sim_file(app)
+    return sim if sim is not None and app is not None and simjobs.is_sim(app) else path_for(app)
 
 
-def load(app) -> dict:
-    p = path_for(app)
+def _read(p: Path) -> dict:
     try:
         data = json.loads(p.read_text())
     except (OSError, ValueError):
-        data = {}
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def load(app) -> dict:
+    main, side_p, sim_p = path_for(app), side_path_for(app), sim_file(app)
+    data = _read(main)
+    if sim_p is not None:
+        sim = _read(sim_p)
+        # before one set per install, the simulator kept everything in its own file: its
+        # answers stand until the install file has its own
+        data = {**{k: v for k, v in sim.items() if k not in SIDE_KEYS},
+                **{k: v for k, v in data.items() if k not in SIDE_KEYS},
+                **({k: sim[k] for k in SIDE_KEYS if k in sim} if side_p == sim_p
+                   else {k: data[k] for k in SIDE_KEYS if k in data})}
     out = copy.deepcopy(DEFAULTS)
-    if isinstance(data, dict):
-        for k in DEFAULTS:
-            if k in data:
-                out[k] = data[k]
-        out["assistant"] = {**DEFAULTS["assistant"], **(data.get("assistant") or {})}
+    for k in DEFAULTS:
+        if k in data:
+            out[k] = data[k]
+    out["assistant"] = {**DEFAULTS["assistant"], **(data.get("assistant") or {})}
     return out
 
 
-def _write(app, data: dict) -> None:
-    p = path_for(app)
+def _write_file(p: Path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=p.name, suffix=".tmp")
     try:
@@ -87,6 +121,17 @@ def _write(app, data: dict) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _write(app, data: dict) -> None:
+    main, side_p = path_for(app), side_path_for(app)
+    if side_p == main:  # a real machine (or a test's one file): everything in one file
+        _write_file(main, data)
+        return
+    old = _read(main)
+    _write_file(main, {**{k: old[k] for k in SIDE_KEYS if k in old},
+                       **{k: v for k, v in data.items() if k not in SIDE_KEYS}})
+    _write_file(side_p, {"version": VERSION, **{k: data[k] for k in SIDE_KEYS if k in data}})
 
 
 def _str_list(v, name: str, allowed=None, limit: int = 200) -> list[str]:
@@ -151,6 +196,10 @@ def validate_patch(patch) -> dict:
             if len(set(ids)) != len(ids):
                 raise SettingsError("machines: an id appears twice")
             out[k] = ms
+        elif k == "units":
+            if v not in ("mm", "in"):
+                raise SettingsError("units: \"mm\" or \"in\"")
+            out[k] = v
         elif k == "active_machine":
             if v is not None and not isinstance(v, str):
                 raise SettingsError("active_machine: a machine id or null")
@@ -159,6 +208,10 @@ def validate_patch(patch) -> dict:
             if not isinstance(v, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in v):
                 raise SettingsError("recent_jobs: [{name, title}]")
             out[k] = [{"name": x["name"][:64], "title": str(x.get("title") or x["name"])[:120]} for x in v][:MAX_RECENT]
+        elif k == "operator":
+            if not isinstance(v, str) or len(v.strip()) > 60:
+                raise SettingsError("operator: a name, at most 60 characters")
+            out[k] = v.strip()
         elif k == "assistant":
             if not isinstance(v, dict) or set(v) - {"enabled", "require_token"}:
                 raise SettingsError("assistant: {enabled?, require_token?} (the token is made by the server)")
@@ -192,6 +245,17 @@ def update(app, patch) -> dict:
 def new_token(app) -> dict:
     with _LOCK:
         cur = load(app)
+        cur["assistant"] = {**cur["assistant"], "token": secrets.token_urlsafe(18)}
+        _write(app, cur)
+        return cur
+
+
+def ensure_token(app) -> dict:
+    """The settings, with a pairing token made if there is none yet."""
+    with _LOCK:
+        cur = load(app)
+        if cur["assistant"].get("token"):
+            return cur
         cur["assistant"] = {**cur["assistant"], "token": secrets.token_urlsafe(18)}
         _write(app, cur)
         return cur

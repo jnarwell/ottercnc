@@ -6,7 +6,7 @@ import { h, icon } from '../core/dom.js';
 import { stepper, segmented, picker, chips, field, iconButton } from '../ui/components.js';
 import { menu, modal, toast } from '../ui/overlay.js';
 import { stockFrame, FINISHES } from '../ws/doc.js';
-import { TOL_UNITS, RA_UNITS, deadlineWords, fmtTol } from '../ws/units.js';
+import { TOL_UNITS, RA_UNITS, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
 import { MATTERS, mattersIntent } from './part_import.js';
 
 const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
@@ -15,53 +15,107 @@ const unitScale = u => (TOL_UNITS.find(x => x[0] === u) || [0, 1])[1];
 const raScale = u => (RA_UNITS.find(x => x[0] === u) || [0, 1])[1];
 const digitsOf = (list, u) => (list.find(x => x[0] === u) || [0, 0, 3])[2];
 
-/** what the person wants added, at a sensible place on the stock (they edit the numbers after) */
+/** a spot on the part for a new feature of size w × hh that does not sit on the ones already there:
+ *  the centre, then the quarters, then the thirds (the person moves it after) */
+export function freeSpot(doc, w, hh) {
+  const fr = stockFrame(doc.setups[0]);
+  const ob = outlineBox(doc) || { x0: fr.x0, y0: fr.y0, x1: fr.x0 + fr.x, y1: fr.y0 + fr.y };
+  const taken = doc.setups[0].features.filter(f => !(outlineBox(doc) && f.id === outlineBox(doc).id)).map(f => featBox(f.geometry || {})).filter(Boolean);
+  const W = ob.x1 - ob.x0, H = ob.y1 - ob.y0;
+  const fx = [0.5, 0.25, 0.75, 1 / 6, 5 / 6], fy = [0.5, 0.25, 0.75, 1 / 6, 5 / 6];
+  const cands = [[0.5, 0.5], ...fy.flatMap(y => fx.map(x => [x, y]))];
+  const clear = 1;   // mm between features
+  for (const [px, py] of cands) {
+    const cx = ob.x0 + W * px, cy = ob.y0 + H * py;
+    const b = { x0: cx - w / 2 - clear, y0: cy - hh / 2 - clear, x1: cx + w / 2 + clear, y1: cy + hh / 2 + clear };
+    const inside = b.x0 >= ob.x0 && b.y0 >= ob.y0 && b.x1 <= ob.x1 && b.y1 <= ob.y1;
+    if (inside && !taken.some(t => t.x0 < b.x1 && t.x1 > b.x0 && t.y0 < b.y1 && t.y1 > b.y0)) return [+cx.toFixed(1), +cy.toFixed(1)];
+  }
+  return [+(ob.x0 + W / 2).toFixed(1), +(ob.y0 + H / 2).toFixed(1)];
+}
+
+/** what the person wants added, at a free place on the part. It starts as "don't care" (±0.2 mm,
+ *  any finish): the person marks the features that matter, so a first plan is one a router holds */
 export function addMenu(job, anchor, onAdded) {
   const doc = job.doc();
   const fr = stockFrame(doc.setups[0]);
-  const cx = +(fr.x0 + fr.x / 2).toFixed(1), cy = +(fr.y0 + fr.y / 2).toFixed(1);
   const w = Math.max(4, +(fr.x * 0.3).toFixed(1)), hh = Math.max(4, +(fr.y * 0.3).toFixed(1));
   const thick = +fr.z.toFixed(2);
   const add = async (edit, label) => { const r = await job.feature({ op: 'add', ...edit }, label); if (r) onAdded(r.feature.id); };
+  const at = (ww, hgt) => freeSpot(job.doc(), ww, hgt);
   menu([{ head: 'Add on the top face' },
-    { label: 'Hole', icon: 'hole', run: () => add({ kind: 'hole', x: cx, y: cy, dia: 6, depth: thick }, 'added a hole') },
-    { label: 'Pocket', icon: 'pocket', run: () => add({ kind: 'pocket', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick) }, 'added a pocket') },
-    { label: 'Slot', icon: 'slot', run: () => add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick) }, 'added a slot') },
-    { label: 'Profile (cut-out)', icon: 'profile', run: () => add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick }, 'added a profile') },
+    { label: 'Hole', icon: 'hole', run: () => { const [cx, cy] = at(6, 6); add({ kind: 'hole', x: cx, y: cy, dia: 6, depth: thick, matters: 'dontcare' }, 'added a hole'); } },
+    { label: 'Pocket', icon: 'pocket', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'pocket', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a pocket'); } },
+    { label: 'Slot', icon: 'slot', run: () => { const [cx, cy] = at(w, 6); add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a slot'); } },
+    { label: 'Profile (cut-out)', icon: 'profile', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick, matters: 'dontcare' }, 'added a profile'); } },
     { label: 'Text…', icon: 'text', run: () => askText(job, fr, add) },
   ], anchor);
 }
 
-async function askText(job, fr, add) {
+async function askText(job, fr, add, hint = '', prev = null) {
   const inp = h('input', { class: 'tin', type: 'text', maxlength: '200', 'aria-label': 'Text to cut', style: { width: '100%' } });
-  const hs = stepper({ value: Math.max(3, Math.min(10, +(fr.y * 0.15).toFixed(1))), step: 0.5, min: 0.5, max: 500, unit: 'mm', digits: 2, label: 'Letter height' });
-  const style = segmented([{ value: 'engrave', label: 'Engrave', tip: 'A line along each letter, 0.3 mm deep' }, { value: 'vcarve', label: 'V-carve', tip: 'A V-bit carves the letters, sharp walls' }], 'engrave', null, { label: 'Style' });
+  const hs = stepper({ value: prev ? prev.height : Math.max(3, Math.min(10, +(fr.y * 0.15).toFixed(1))), step: 0.5, min: 0.5, max: 500, unit: 'mm', digits: 2, label: 'Letter height' });
+  const style = segmented([{ value: 'engrave', label: 'Engrave', tip: 'A line along each letter, 0.3 mm deep' }, { value: 'vcarve', label: 'V-carve', tip: 'A V-bit carves the letters, sharp walls' }], prev ? prev.style : 'engrave', null, { label: 'Style' });
   setTimeout(() => inp.focus(), 30);
-  const ok = await modal({ title: 'Add text on the top face', ok: 'Add text', body: h('div', { class: 'col', style: { gap: '10px', minWidth: '320px' } }, field('Text', inp), h('div', { class: 'row' }, field('Letter height', hs), field('Style', style))) });
+  const ok = await modal({ title: 'Add text on the top face', ok: 'Add text', body: h('div', { class: 'col', style: { gap: '10px', minWidth: '320px' } }, field('Text', inp), hint ? h('div', { class: 'note bad' }, hint) : null, h('div', { class: 'row' }, field('Letter height', hs), field('Style', style))) });
   const text = inp.value.trim();
   if (!ok) return;
-  if (!text) { toast('Type the text to cut first', 'warn', { title: 'Text' }); return; }
+  if (!text) { askText(job, fr, add, 'Type the text to cut.', { height: hs.get(), style: style.get() }); return; }
   const ht = hs.get();
   await add({ kind: 'text', text, x: +Math.max(fr.x0 + 2, fr.x0 + fr.x / 2 - text.length * ht * 0.35).toFixed(1), y: +(fr.y0 + fr.y / 2 - ht / 2).toFixed(1), height: ht, style: style.get() }, `added text "${text.slice(0, 20)}"`);
+}
+
+/** a length field: the value is mm, shown and typed in the person's units (Units: mm / in) */
+export function lenStepper(app, { value, step = 0.5, min = -2000, max = 2000, digits = 3, label, width = '110px', onChange }) {
+  const u = app.units();
+  return stepper({ value, step: lenStep(u, step), min, max, unit: u, unitScale: LEN_SCALE[u] || 1, digits: lenDigits(u, digits), label, width, onChange });
+}
+
+const featureOf = (doc, id) => (doc ? doc.setups.flatMap(s => s.features).find(x => x.id === id) : null) || null;
+
+/** the part's outline (the outside profile) as a box, or null */
+function outlineBox(doc) {
+  const o = doc.setups[0].features.find(x => x.kind === 'profile' && (x.geometry || {}).side !== 'inside');
+  const g = o && o.geometry;
+  if (!g) return null;
+  if (g.rect) return { x0: g.rect[0], y0: g.rect[1], x1: g.rect[2], y1: g.rect[3], id: o.id };
+  if (g.polygon) { const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), id: o.id }; }
+  return null;
+}
+/** a feature's footprint as a box, or null (text has none worth checking) */
+function featBox(g) {
+  if (g.cx != null) return { x0: g.cx - g.dia / 2, y0: g.cy - g.dia / 2, x1: g.cx + g.dia / 2, y1: g.cy + g.dia / 2 };
+  if (g.rect) return { x0: g.rect[0], y0: g.rect[1], x1: g.rect[2], y1: g.rect[3] };
+  if (g.a && g.b) return { x0: Math.min(g.a[0], g.b[0]), y0: Math.min(g.a[1], g.b[1]), x1: Math.max(g.a[0], g.b[0]), y1: Math.max(g.a[1], g.b[1]) };
+  return null;
 }
 
 /** the inspector for one feature: name, size, depth, what matters, tolerance and finish */
 export function featureInspector(app, job, f, { onClose }) {
   const g = f.geometry || {};
-  const upd = (patch, label) => job.feature({ op: 'update', id: f.id, ...patch }, label);
-  const mm = (label, value, onChange, o = {}) => field(label, stepper({ value, step: o.step || 0.5, min: o.min ?? -2000, max: o.max ?? 2000, unit: 'mm', digits: 3, label, width: o.width || '110px', onChange }));
+  const u = app.units();
+  // every edit is built from the feature as it is when the edit is sent, not as this form drew it:
+  // typing X, Tab, Y, Tab keeps both (each waits for the one before)
+  const upd = (patch, label) => job.feature(d => {
+    const lf = featureOf(d, f.id);
+    if (!lf) return null;
+    return { op: 'update', id: f.id, ...(typeof patch === 'function' ? patch(lf.geometry || {}, lf) : patch) };
+  }, label);
+  const mm = (label, value, onChange, o = {}) => field(`${label}`, lenStepper(app, { value, step: o.step || 0.5, min: o.min ?? -2000, max: o.max ?? 2000, label, width: o.width || '110px', onChange }));
   const rows = [];
   if (g.cx != null) {
     rows.push(h('div', { class: 'row wrap' }, mm('X', g.cx, v => upd({ x: v }, `${f.name}: X`)), mm('Y', g.cy, v => upd({ y: v }, `${f.name}: Y`)),
-      mm('Diameter', g.dia, v => upd({ dia: v }, `${f.name}: Ø ${v}`), { min: 0.1, step: 0.1 })));
+      mm('Diameter', g.dia, v => upd({ dia: v }, `${f.name}: Ø ${lenText(v, u, 2)}`), { min: 0.1, step: 0.1 })));
   } else if (g.rect) {
     const [x0, y0, x1, y1] = g.rect;
-    const put = (nx0, ny0, w, hh, what) => upd({ rect: [nx0, ny0, nx0 + w, ny0 + hh] }, `${f.name}: ${what}`);
-    rows.push(h('div', { class: 'row wrap' }, mm('X', x0, v => put(v, y0, x1 - x0, y1 - y0, 'X')), mm('Y', y0, v => put(x0, v, x1 - x0, y1 - y0, 'Y')),
-      mm('Width', +(x1 - x0).toFixed(4), v => put(x0, y0, v, y1 - y0, `width ${v}`), { min: 0.1 }), mm('Length', +(y1 - y0).toFixed(4), v => put(x0, y0, x1 - x0, v, `length ${v}`), { min: 0.1 })));
+    // fn(x0, y0, width, length) -> the new [x0, y0, width, length], from the rect as it is now
+    const put = (fn, what) => upd(lg => { const [a0, b0, a1, b1] = lg.rect; const [nx, ny, w, hh] = fn(a0, b0, a1 - a0, b1 - b0); return { rect: [nx, ny, nx + w, ny + hh] }; }, `${f.name}: ${what}`);
+    rows.push(h('div', { class: 'row wrap' }, mm('X', x0, v => put((a, b, w, hh) => [v, b, w, hh], 'X')), mm('Y', y0, v => put((a, b, w, hh) => [a, v, w, hh], 'Y')),
+      mm('Width', +(x1 - x0).toFixed(4), v => put((a, b, w, hh) => [a, b, v, hh], `width ${lenText(v, u, 2)}`), { min: 0.1 }),
+      mm('Length', +(y1 - y0).toFixed(4), v => put((a, b, w) => [a, b, w, v], `length ${lenText(v, u, 2)}`), { min: 0.1 })));
   } else if (g.a && g.b) {
-    rows.push(h('div', { class: 'row wrap' }, mm('Start X', g.a[0], v => upd({ a: [v, g.a[1]] }, `${f.name}: start`)), mm('Start Y', g.a[1], v => upd({ a: [g.a[0], v] }, `${f.name}: start`))),
-      h('div', { class: 'row wrap' }, mm('End X', g.b[0], v => upd({ b: [v, g.b[1]] }, `${f.name}: end`)), mm('End Y', g.b[1], v => upd({ b: [g.b[0], v] }, `${f.name}: end`))),
+    rows.push(h('div', { class: 'row wrap' }, mm('Start X', g.a[0], v => upd(lg => ({ a: [v, lg.a[1]] }), `${f.name}: start`)), mm('Start Y', g.a[1], v => upd(lg => ({ a: [lg.a[0], v] }), `${f.name}: start`))),
+      h('div', { class: 'row wrap' }, mm('End X', g.b[0], v => upd(lg => ({ b: [v, lg.b[1]] }), `${f.name}: end`)), mm('End Y', g.b[1], v => upd(lg => ({ b: [lg.b[0], v] }), `${f.name}: end`))),
       h('small', { class: 'muted' }, 'Width: the planned tool'));
   } else if (g.text != null) {
     const t = h('input', { class: 'tin', type: 'text', value: g.text, maxlength: '200', 'aria-label': 'Text' });
@@ -70,21 +124,34 @@ export function featureInspector(app, job, f, { onClose }) {
       mm('Letter height', g.cap_height, v => upd({ height: v }, `${f.name}: height`), { min: 0.5 })));
   } else if (g.polygon) {
     const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]);
-    rows.push(h('small', { class: 'muted' }, `Drawn: ${(Math.max(...xs) - Math.min(...xs)).toFixed(2)} × ${(Math.max(...ys) - Math.min(...ys)).toFixed(2)} mm`));
+    rows.push(h('small', { class: 'muted' }, `Drawn: ${sizeText([Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)], u, 2)}`));
+  }
+  // a feature that sits off the part makes the blank grow to reach it: say so where it is typed
+  const ob = outlineBox(job.doc()), fb = featBox(g);
+  if (ob && fb && ob.id !== f.id && (fb.x1 <= ob.x0 || fb.x0 >= ob.x1 || fb.y1 <= ob.y0 || fb.y0 >= ob.y1)) {
+    rows.push(h('div', { class: 'card warn' }, `Off the part: the outline spans X ${fmtLen(ob.x0, u, 1)} to ${fmtLen(ob.x1, u, 1)}, Y ${fmtLen(ob.y0, u, 1)} to ${fmtLen(ob.y1, u, 1)} ${u}. The blank grows to reach this feature.`));
   }
   if (f.kind === 'profile') {
     rows.push(field('Cut on the', segmented([{ value: 'outside', label: 'Outside', tip: 'The part is inside the line (cut it out)' }, { value: 'inside', label: 'Inside', tip: 'A hole through the part' }], g.side || 'outside', v => upd({ side: v }, `${f.name}: ${v}`), { label: 'Side' })));
   }
   const fr = stockFrame(job.doc().setups[0]);
-  rows.push(field('Depth', stepper({ value: f.depth, step: 0.1, min: 0.01, max: +(fr.z + 0.3).toFixed(3), unit: 'mm', digits: 3, label: 'Depth', width: '120px', onChange: v => upd({ depth: v }, `${f.name}: depth ${v}`) })),
-    h('small', { class: 'muted' }, f.depth >= fr.z - 1e-6 ? `Through (stock ${fr.z.toFixed(2)} mm)` : `Stock ${fr.z.toFixed(2)} mm`));
+  rows.push(field('Depth', lenStepper(app, { value: f.depth, step: 0.1, min: 0.01, max: +(fr.z + 0.3).toFixed(3), label: 'Depth', width: '120px', onChange: v => upd({ depth: v }, `${f.name}: depth ${lenText(v, u, 2)}`) })),
+    h('small', { class: 'muted' }, f.depth >= fr.z - 1e-6 ? `Through (stock ${lenText(fr.z, u, 2)})` : `Stock ${lenText(fr.z, u, 2)}`));
 
   const name = h('input', { class: 'tin fname', type: 'text', value: f.name, maxlength: '80', 'aria-label': 'Feature name' });
   name.addEventListener('change', () => { const v = name.value.trim(); if (v && v !== f.name) upd({ name: v }, `renamed ${f.name}`); });
+  const remove = async () => {
+    const label = `removed ${f.name}`;
+    if (!(await job.feature({ op: 'remove', id: f.id }, label))) return;
+    onClose();
+    // the feature is one Undo away (Edit > Undo, Cmd+Z), and the toast says so with the button
+    const undoB = h('button', { class: 'btn sm', type: 'button', onclick: () => { if (app.undo.undoLabel() === label) { app.undo.undo(); job.paint(); } undoB.closest('.toast') && undoB.closest('.toast').remove(); } }, 'Undo');
+    toast(`Removed ${f.name}.`, 'info', { title: 'Part', actions: [undoB] });
+  };
   return h('div', { class: 'card finsp' },
     h('div', { class: 'row between' }, h('span', { class: 'row', style: { gap: '6px' } }, icon(f.kind === 'engrave' || f.kind === 'vcarve' ? 'text' : f.kind, 16), h('b', {}, KIND_WORD[f.kind] || f.kind)),
       h('span', { class: 'row', style: { gap: '2px' } },
-        iconButton({ icon: 'trash', label: 'Remove this feature', onClick: async () => { if (await job.feature({ op: 'remove', id: f.id }, `removed ${f.name}`)) onClose(); } }),
+        iconButton({ icon: 'trash', label: 'Remove this feature', onClick: remove }),
         iconButton({ icon: 'close', label: 'Close', onClick: onClose }))),
     field('Name', name), ...rows, h('div', { class: 'sep' }), matters(app, job, f));
 }
@@ -95,7 +162,12 @@ function matters(app, job, f) {
   const cur = f.matters || 'dontcare';
   let tolU = localStorage.getItem('studio.tolUnit') || 'mm';
   let raU = localStorage.getItem('studio.raUnit') || 'µm';
-  const mark = (patch, label) => job.feature({ op: 'mark', id: f.id, matters: cur, tolerance_mm: it.tolerance_mm, finish: it.finish || 'machined', ...(it.ra_um ? { ra_um: it.ra_um } : {}), ...patch }, label);
+  const mark = (patch, label) => job.feature(d => {
+    const lf = featureOf(d, f.id);
+    if (!lf) return null;
+    const li = lf.intent || {};
+    return { op: 'mark', id: f.id, matters: lf.matters || 'dontcare', tolerance_mm: li.tolerance_mm, finish: li.finish || 'machined', ...(li.ra_um ? { ra_um: li.ra_um } : {}), ...patch };
+  }, label);
   const seg = segmented(MATTERS.map(([v, l, sub]) => ({ value: v, label: l, tip: sub })), cur,
     v => job.feature({ op: 'mark', id: f.id, matters: v }, `${f.name}: ${v}`), { label: 'What matters' });
   const tolStep = () => stepper({ value: it.tolerance_mm, step: tolU === 'mm' ? 0.005 : 1, min: 0.0005, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Tolerance', width: '96px',
@@ -104,7 +176,7 @@ function matters(app, job, f) {
   const tolPick = picker({ items: TOL_UNITS.map(([u]) => ({ value: u, label: u })), value: tolU, label: 'Tolerance unit', width: '72px',
     onChange: u => { tolU = u; localStorage.setItem('studio.tolUnit', u); tolWrap.replaceChildren(tolStep()); } });
   const finChips = chips(FINISHES.map(x => ({ value: x.value, label: x.label, tip: x.sub })), it.ra_um ? null : (it.finish || 'machined'),
-    v => job.feature({ op: 'mark', id: f.id, matters: cur, tolerance_mm: it.tolerance_mm, finish: v }, `${f.name}: ${v} finish`), { label: 'Finish' });
+    v => mark({ finish: v, ra_um: undefined }, `${f.name}: ${v} finish`), { label: 'Finish' });
   const raNow = it.ra_um || FINISH_RA[it.finish || 'machined'];
   const raStep = () => stepper({ value: raNow, step: raU === 'µm' ? 0.1 : 4, min: 0.05, max: 50, unit: '', unitScale: raScale(raU), digits: digitsOf(RA_UNITS, raU), label: 'Surface roughness Ra', width: '86px',
     onChange: v => mark({ ra_um: +v.toFixed(3) }, `${f.name}: Ra ${+v.toFixed(2)} µm`) });

@@ -44,10 +44,12 @@ def _even_odd(rings: list[list[tuple[float, float]]]):
 
 
 class _Pen:
-    """fontTools pen collecting closed contours as point lists."""
+    """fontTools pen collecting closed contours as point lists. Composite glyphs (accented letters
+    such as é = e + ´, fractions, symbols) draw each component through its transform; a
+    component's filled area is kept apart (`parts`) so overlapping components union, not cancel."""
 
-    def __init__(self):
-        self.rings, self.cur, self.pt = [], [], (0.0, 0.0)
+    def __init__(self, glyphs=None):
+        self.rings, self.cur, self.pt, self.parts, self.glyphs = [], [], (0.0, 0.0), [], glyphs
 
     def moveTo(self, p):
         self.cur, self.pt = [p], p
@@ -77,8 +79,16 @@ class _Pen:
 
     endPath = closePath
 
-    def addComponent(self, *a):  # composite glyphs: rare in the fonts we use
-        raise NotImplementedError("composite glyph")
+    def addComponent(self, name, transform):
+        from fontTools.pens.transformPen import TransformPen
+        sub = _Pen(self.glyphs)
+        self.glyphs[name].draw(TransformPen(sub, transform))
+        self.parts.append(sub.area())
+
+    def area(self):
+        """The glyph's filled area: its own contours (even-odd) and its components."""
+        a = _even_odd(self.rings)
+        return unary_union([a, *self.parts]) if self.parts else a
 
 
 def text(s: str, cap_height_mm: float, font=BOLD_FONT, tracking: float = 0.0):
@@ -92,10 +102,10 @@ def text(s: str, cap_height_mm: float, font=BOLD_FONT, tracking: float = 0.0):
     for ch in s:
         name = cmap.get(ord(ch))
         if name is None:
-            raise ValueError(f"font has no glyph for {ch!r}")
-        pen = _Pen()
+            raise ValueError(f"the font has no letter for {ch!r}, so it cannot be cut: leave it out of the text")
+        pen = _Pen(gs)
         gs[name].draw(pen)
-        g = _even_odd(pen.rings)
+        g = pen.area()
         if not g.is_empty:
             shapes.append(affinity.translate(g, x, 0))
         x += gs[name].width + tracking / k

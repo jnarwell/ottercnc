@@ -80,10 +80,14 @@ export function createShell(app) {
     const hl = haasActive(s) ? (s.haasLink || 'down') : null;
     const ms = !hl ? machineState(s)
       : hl === 'down' ? { cls: '', text: 'Haas not answering' }
+      : hl === 'connecting' ? { cls: '', text: 'Haas · connecting' }
       : { cls: hl === 'Alarm' ? 'warn' : hl === 'Idle' ? 'ok' : 'run', text: `Haas · ${hl} · read only` };
     const chip = $('stateChip');
     chip.className = `state-chip ${ms.cls}`;
     chip.querySelector('b').textContent = ms.text;
+    const stopTip = hl ? 'OtterCNC only reads a Haas: use Feed Hold or E-stop on the control.' : 'STOP: feed hold + reset (Esc while anything can move). Home again afterwards.';
+    const sb = $('stop');
+    if (sb && sb.dataset.tip !== stopTip) sb.dataset.tip = stopTip;
   }
 
   // ---------------------------------------------------------------- refusal banner
@@ -200,7 +204,8 @@ export function createShell(app) {
     const head = a && a.available === false ? [{ head: 'Approvals' }, { label: 'Agent approvals: not available on this server', icon: 'agent', disabled: NOT_HERE('approvals') }] : [];
     menu([...head, { head: 'Notifications' }, ...(list.length ? list.slice(0, 14).map(n => ({ label: `${n.t.toTimeString().slice(0, 5)}  ${n.text.slice(0, 70)}`, icon: n.kind === 'bad' ? 'error' : n.kind === 'warn' ? 'warning' : 'info', run: () => {} })) : [{ label: 'Nothing yet', icon: 'info', disabled: 'empty' }])], e.currentTarget, { align: 'right' });
   });
-  onNotify(() => { $('bell').querySelector('.dot').hidden = false; });
+  // the bell's dot is for something to look at (a warning or an error), not every "Saved"
+  onNotify(n => { if (n && (n.kind === 'bad' || n.kind === 'warn')) $('bell').querySelector('.dot').hidden = false; });
 
   // ---------------------------------------------------------------- status bar
   const sb = $('statusbar');

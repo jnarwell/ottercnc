@@ -28,13 +28,23 @@ def test_every_profile_key_has_a_test():
 def test_lessons_are_setup_checks():
     for t in catalog.TESTS:
         ids = {s.check.id for s in t.setup if s.check}
-        if {"dial_indicator", "force_gauge"} & set(t.equipment) and t.id != "deflection-tool" or "dial_indicator" in t.equipment:
+        if "dial_indicator" in t.equipment:
             assert "plunger_axis" in ids, t.id  # 12-19: a dial destroyed by an off-axis Z load
+        elif "force_gauge" in t.equipment:
+            # the same along-its-own-axis rule, in the gauge's words (hunt M7), just as critical
+            assert "gauge_axis" in ids, t.id
+        if {"dial_indicator", "force_gauge"} & set(t.equipment) and any(
+                s.illustration.startswith(("dial.mount", "gauge.mount")) for s in t.setup):
+            # placing the instrument is a person's word (hunt M8); the keep-out check stays beside it
+            assert ({"dial_placed", "gauge_placed"} & ids) and "keep_out" in ids, t.id
         if "microphone" in t.equipment:
-            assert "mic_not_clipping" in ids, t.id  # 12-19: chatter map clipped at dials 5-6
+            assert {"mic_not_clipping", "mic_gain_set"} <= ids, t.id  # 12-19: chatter map clipped at dials 5-6
         if t.cuts_metal:
             assert {"plate_thickness", "keep_out", "air_cut_first", "homed"} <= ids, t.id
     assert checks.PLUNGER_AXIS.critical and "off-axis" in checks.PLUNGER_AXIS.lesson
+    assert checks.GAUGE_AXIS.critical and checks.GAUGE_AXIS.kind == "confirm" and "off-axis" in checks.GAUGE_AXIS.lesson
+    assert "dial" not in (checks.GAUGE_AXIS.text + checks.GAUGE_AXIS.lesson).lower()
+    assert checks.DIAL_PLACED.critical and checks.GAUGE_PLACED.critical
 
 
 def test_dial_threshold_matches_the_reader():

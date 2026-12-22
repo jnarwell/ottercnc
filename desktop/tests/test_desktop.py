@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -191,10 +192,20 @@ def embedded(data_root):
     emb.shutdown("test teardown")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):
+        return None
+
+
 def _session(emb) -> str:
-    """The page's session cookie: the server treats a request without it as an agent."""
-    with urllib.request.urlopen(emb.url, timeout=10) as r:
-        return (r.headers.get("Set-Cookie") or "").split(";")[0]
+    """The page's session cookie, as the app's window gets it: from the one-time launch link.
+    The server treats a request without it as an agent."""
+    try:
+        urllib.request.build_opener(_NoRedirect).open(emb.launch_url(), timeout=10)
+    except urllib.error.HTTPError as e:
+        assert e.code == 303
+        return (e.headers.get("Set-Cookie") or "").split(";")[0]
+    raise AssertionError("the launch link gave no session")
 
 
 def _post(emb, path, body):
@@ -212,7 +223,11 @@ def _get(emb, path):
 
 def test_embedded_server_uses_the_data_root_and_serves_studio(embedded, data_root):
     assert embedded.simulated and embedded.port != 8765
-    html = urllib.request.urlopen(embedded.url, timeout=10).read()
+    with pytest.raises(urllib.error.HTTPError) as no:  # a plain GET: no page, no session
+        urllib.request.urlopen(embedded.url, timeout=10)
+    assert no.value.code == 403 and no.value.headers.get("Set-Cookie") is None
+    r = urllib.request.Request(embedded.url, headers={"Cookie": _session(embedded)})
+    html = urllib.request.urlopen(r, timeout=10).read()
     assert b"<title>Studio</title>" in html
     g = embedded.gserve
     assert g.ROOT == data_root.resolve() and Path(embedded.app.jobs.root).is_relative_to(data_root.resolve())
@@ -304,3 +319,29 @@ def test_trust_store_points_https_at_certifi(monkeypatch):
     M.trust_store()
     import os
     assert os.environ["SSL_CERT_FILE"] == certifi.where() and os.path.isfile(certifi.where())
+
+
+def test_menus_match_the_app(monkeypatch):
+    """settings.md 12, 14: Help has the AI assistant (refusals point there), Cmd+, is Settings,
+    View lists only tabs that exist."""
+    from studio_desktop import menus
+    bar = dict(menus.menubar())
+    assert "cmd:studio.help.assistant" in [i.action for i in bar["Help"] if i]
+    comma = [i for i in bar[menus.APP] if i and i.key == ","]
+    assert [i.action for i in comma] == ["cmd:studio.view.settings"]
+    views = [i.title for i in bar["View"] if i and i.action.startswith("ws:")]
+    assert views == ["Control", "Machines"]
+    file_ = dict(menus.portable_menubar())["File"]
+    assert {"Settings…", "Machine Settings…"} <= {i.title for i in file_ if i}
+    assert "cmd:studio.help.assistant" in menus.portable_actions()
+
+
+def test_about_shows_version_and_build_and_no_draft_text(monkeypatch):
+    """settings.md 13."""
+    from studio_desktop import about
+    monkeypatch.setattr(about, "version_info", lambda: {"version": "0.1.0", "build": "16", "commit": "637431d", "built": "2026-12-21"})
+    text = about.about_lines("Simulator")
+    assert text.startswith("Version 0.1.0, build 16 (637431d)") and "Machine: Simulator" in text
+    for draft in ("plan", "pending", "decides", "SIMULATION"):
+        assert draft not in text, draft
+    assert about.build_text() == "build 16 (637431d)"

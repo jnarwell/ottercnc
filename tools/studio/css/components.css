@@ -234,7 +234,12 @@ table.grid td.n { text-align: right; font-family: var(--mono); font-variant-nume
 table.grid tr:hover td { background: var(--bg-2); }
 table.grid tr.on td { background: var(--accent-bg); }
 .toast .tx { overflow-wrap: anywhere; }
-/* toasts sit over the scene, never over the inspector's controls */
-#toasts { right: calc(var(--inspector-w) + 12px); }
-#toasts { bottom: calc(var(--dock-now, 28px) + var(--status-h) + 8px); }
-body.no-inspector #toasts { right: 12px; }
+/* the toast lane: over the 3D view, never over the inspector, a step's controls or the setup
+   wizard. Scene (Control) and split (Setup, Cut): the scene's lower right, above its view bar.
+   Centre steps (Part, Plan, Check): the lower left, over the drawing, clear of the feature
+   inspector on the right. Setup wizard: the page's right edge, beside its centred column. */
+#toasts { right: calc(var(--inspector-w) + 12px); bottom: calc(var(--dock-now, 28px) + var(--status-h) + 52px); max-height: 50vh; overflow: hidden; }
+body:has(#body.no-inspector) #toasts { right: 12px; }
+body:has(#viewport.center-mode) #toasts { left: calc(var(--browser-now, 0px) + 12px); right: auto; bottom: calc(var(--dock-now, 28px) + var(--status-h) + 8px); }
+body:has(#layer .setup) #toasts { left: auto; right: 16px; bottom: 16px; }
+.toast .tcount { margin-left: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; }

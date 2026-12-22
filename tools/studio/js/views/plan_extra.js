@@ -29,7 +29,7 @@ function chart(f) {
   root.append(s('polyline', { points: c.edge.map(p => `${p.x},${p.y}`).join(' '), class: 'fl2' }));
   for (const p of c.points) {
     const dot = s('circle', { cx: p.x, cy: p.y, r: 2.6, class: 'pt' });
-    dot.append(s('title', {}, `T${p.p.tool}, ${p.p.strategy}: ${p.p.time_s} s, ${fmtTol(p.p.pred_error_mm)}`));
+    dot.append(s('title', {}, `${/^\d+$/.test(String(p.p.tool)) ? 'T' : ''}${p.p.tool}, ${p.p.strategy}: ${p.p.time_s} s, ${fmtTol(p.p.pred_error_mm)}`));
     root.append(dot);
   }
   if (c.chosen) root.append(s('circle', { cx: c.chosen.x, cy: c.chosen.y, r: 5, class: 'ch' }));
@@ -41,7 +41,7 @@ export function searchView(res, doc) {
   const sum = searchSummary(res, doc);
   if (!sum) return null;
   const d = h('details', { class: 'search' }, h('summary', {}, icon('chart', 14),
-    h('span', {}, h('b', {}, `Tried ${sum.tried.toLocaleString('en')} combinations`), ` of tool, router dial, step-down, step-over and ${sum.strategies} strateg${sum.strategies === 1 ? 'y' : 'ies'}; ${sum.feasible.toLocaleString('en')} held the tolerance. How this one was chosen`)));
+    h('span', {}, h('b', {}, `Tried ${sum.tried.toLocaleString('en')} combinations`), ` of tool, spindle speed, step-down, step-over and ${sum.strategies} strateg${sum.strategies === 1 ? 'y' : 'ies'}; ${sum.feasible.toLocaleString('en')} held the tolerance. How this one was chosen`)));
   const body = h('div', { class: 'sbody' });
   for (const f of sum.features) {
     const a = f.searched || {};
@@ -51,7 +51,7 @@ export function searchView(res, doc) {
         directionLine(f) ? h('div', { class: 'axes', 'data-tip': directionLine(f).tip }, directionLine(f).text) : null,
         assemblyLine(f) ? h('div', { class: 'axes', 'data-tip': ((f.assembly || {})[f.chosen && f.chosen.tool] || {}).compliance_source || '' }, assemblyLine(f)) : null,
         h('div', { class: 'axes' }, 'Dots: plans no other beats on time, error and tool wear together. Line: the time-vs-error edge. Blue: chosen.'),
-        h('div', { class: 'axes' }, `Searched: tools ${(a.tools || []).map(t => `T${t}`).join(', ') || 'none'} · ${a.dials || 0} dial settings · ${a.step_downs || 0} step-downs · ${a.engagements || 0} step-overs · ${(a.strategies || []).join(', ')}`))));
+        h('div', { class: 'axes' }, `Searched: tools ${(a.tools || []).map(t => (/^\d+$/.test(String(t)) ? `T${t}` : t)).join(', ') || 'none'} · ${a.dials || 0} spindle speeds · ${a.step_downs || 0} step-downs · ${a.engagements || 0} step-overs · ${(a.strategies || []).join(', ')}`))));
   }
   d.append(body);
   return d;

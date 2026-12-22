@@ -132,7 +132,8 @@ def _rapid_in_material(op) -> int:
     return n
 
 
-def check(job) -> Report:
+def check(job, progress=None) -> Report:
+    """progress(fraction): the ramp check (the slow part) reports as it goes."""
     r = Report(job.name)
     st = job.stock
     model = _model()
@@ -171,7 +172,7 @@ def check(job) -> Report:
         for n in op.notes:
             (r.warnings if "uncut" in n or "too small" in n else r.info).append(f"{op.name}: {n}")
         _predict(r, op, model)
-    bad, r.heightmap = stocksim.check(job.moves(), job.tool, st)
+    bad, r.heightmap = stocksim.check(job.moves(), job.tool, st, progress=progress)
     if bad:
         w = max(bad, key=lambda e: e.engaged)
         r.err(f"{len(bad)} moves enter material steeper than {stocksim.RAMP_DEG:g} deg "

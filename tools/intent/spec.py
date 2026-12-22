@@ -17,7 +17,8 @@ Per-job `defaults` fill any intent field a feature leaves out.
 
 Geometry kinds (work mm, stock lower-left at 0,0, top face Z 0):
     pocket  {"rect": [x0, y0, x1, y1]} or {"polygon": [[x, y], ...]} or
-            {"text": "ABC", "cap_height": 8, "x": 10, "y": 10}; optional "islands": [[x0,y0,x1,y1], ...]
+            {"text": "ABC", "cap_height": 8, "x": 10, "y": 10}; optional "islands": [[x0,y0,x1,y1] | [[x, y], ...], ...]
+            (each a rectangle or a polygon left standing inside the pocket)
     bore    {"cx", "cy", "dia"}
     slot    {"a": [x, y], "b": [x, y]}   (full-width, the tool's own diameter)
     profile {"rect"|"polygon": ...} the part outline; options: side "outside"|"inside",
@@ -220,12 +221,16 @@ MATERIALS = {
                             "Copper' 700-1000 SFM (C110 is ETP: nearest row); h_min: carried from brass 360 (uncited)",
                             "Copper C110", "Copper alloys", "estimated", 0.6),
     # ------------------------------------------------------------ steel
-    "12l14 steel": Material("12l14 steel", kt_mh(0.42), sfm(300), fz_harvey(_H_STEEL), 0.006,
+    "12l14 steel": Material("12l14 steel", kt_mh(0.42), sfm(735), fz_mh(7), 0.006,
                             f"kt: {MH_KP}, 'Free Machining Steels' 120-140 HB row Kp 0.42 (12L14 is not in that "
                             f"list, 1108-1132: nearest group); vc_max, fz_scale: {MH} Table 11 p. 1045 names 12L14 "
-                            "('Leaded') but gives no end-milling data at any hardness, so the fallback is "
-                            f"{HARVEY}, row 'Low Alloy 10XX, 11XX, 13XX' 100-300 SFM; h_min: carried from 1018 "
-                            "(uncited)", "12L14 free-machining steel", "Steel", "estimated", 0.4),
+                            "('Leaded') but gives no end-milling data at any hardness, so the row of its base "
+                            "composition applies, 'Plain carbon steels 1006-1026' 100-125 HB band (Opt. 7/465, Avg. "
+                            "4/735 fpm), the same as 1018: 12L14 cuts more easily than 1018, not less (machinability "
+                            "index 170 % against 1018's 78 %, AISI 1212 = 100 %: Engineers Edge, "
+                            "engineersedge.com/materials/machinability-steel-aluminum.htm), and no source lets the "
+                            "ceiling go higher; h_min: carried from 1018 (uncited)",
+                            "12L14 free-machining steel", "Steel", "estimated", 0.4),
     "1018 steel": Material("1018 steel", kt_mh(0.69), sfm(735), fz_mh(7), 0.006,
                            f"kt: {MH_KP}, 'Plain Carbon Steels' 120-140 HB row Kp 0.69 (1018 at 126 HB, AZoM "
                            f"azom.com/article.aspx?ArticleID=6115); vc_max, fz_scale: {MH} Table 11 p. 1045, row "
@@ -413,8 +418,15 @@ class Feature:
             a = affinity.translate(t, float(g.get("x", 0.0)), float(g.get("y", 0.0)))
         else:
             raise SpecError(f"{self.id}: pocket needs rect, polygon or text")
-        islands = [box(*r) for r in g.get("islands", [])]
+        islands = [_island(r) for r in g.get("islands", [])]
         return a.difference(unary_union(islands)) if islands else a
+
+
+def _island(r):
+    """An island: a rectangle [x0, y0, x1, y1] or a polygon [[x, y], ...]."""
+    if len(r) == 4 and all(isinstance(v, (int, float)) for v in r):
+        return box(*r)
+    return Polygon([tuple(p) for p in r]).buffer(0)
 
 
 @dataclass(frozen=True)
@@ -481,6 +493,15 @@ def _geometry(fid: str, kind: str, g: Any, stock: dict) -> dict:
                 if not (isinstance(q, (list, tuple)) and len(q) == 2
                         and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in q)):
                     raise SpecError(f"{fid}: path point {q!r} must be [x, y]")
+    if "islands" in g:
+        isl = g["islands"]
+        ok = isinstance(isl, list) and len(isl) <= 2000 and all(
+            isinstance(r, list) and ((len(r) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in r))
+                                     or (3 <= len(r) <= 2000 and all(isinstance(q, (list, tuple)) and len(q) == 2
+                                                                    and all(isinstance(v, (int, float)) for v in q) for q in r)))
+            for r in isl)
+        if not ok:
+            raise SpecError(f"{fid}: islands must be rectangles [x0, y0, x1, y1] or polygons [[x, y], ...]")
     if "text" in g:
         if not isinstance(g["text"], str) or not g["text"].strip() or len(g["text"]) > 200:
             raise SpecError(f"{fid}: text must be 1..200 characters")

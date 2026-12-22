@@ -1,7 +1,8 @@
 // Help > AI assistant: connect the user's own Claude over MCP (OtterCNC runs no model and holds no
-// API key). One click adds OtterCNC to Claude Desktop (/api/assistant/install, which also turns
-// assistant access on); other clients get a copy-paste setup. Off: the server refuses every agent
-// request and the job panel shows a Connect card.
+// API key). The access switch is at the top for every client. One click adds OtterCNC to Claude
+// Desktop (/api/assistant/install, which also turns access on); other clients get a copy-paste
+// setup that already carries the pairing token. Off: the server refuses every agent request and
+// the job panel shows a Connect card.
 import { h, icon } from '../core/dom.js';
 import { button, checkbox } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
@@ -43,20 +44,22 @@ export function openAssistant(app) {
       h('div', { class: 'note' }, where), h('pre', { class: 'snippet mono' }, text), h('div', { class: 'row' }, copy(`Copy for ${name}`, text)),
       h('h3', { class: 'subh' }, 'Pairing'),
       checkbox('Require the pairing token (recommended)', info.require_token, v => app.saveSettings({ assistant: { require_token: v } }).then(load), { tip: 'Without it, any program on this computer that knows the address can act as an assistant' }),
-      info.require_token ? h('div', { class: 'row' }, h('code', { class: 'mono token' }, info.token || '-'), button('New token', { icon: 'redo', onClick: async () => { await app.post('/api/assistant/token', {}); added = null; load(); toast('New token: add OtterCNC to your assistant again (the old token stops working now)', 'warn'); } })) : null);
+      info.require_token ? h('div', { class: 'row' }, h('code', { class: 'mono token' }, info.token), button('New token', { icon: 'redo', onClick: async () => { await app.post('/api/assistant/token', {}); added = null; load(); toast('New token. Copy the setup into your assistant again: the old token no longer works.', 'warn'); } })) : null);
     if (moreOpen) other.open = true;
     other.addEventListener('toggle', () => { moreOpen = other.open; });
     box.replaceChildren(
       h('div', { class: 'mh2' }, icon('agent', 18), 'AI assistant'),
       h('div', { class: 'mb' },
         h('p', { class: 'lead' }, 'Use your own Claude to plan jobs and draft parts with you. It runs on your Claude account; OtterCNC never sees a key, and anything that would move the machine waits for you.'),
+        h('div', { class: 'row between switchrow' },
+          h('div', { class: 'note' }, on ? 'Assistant access is on.' : 'Assistant access is off. No assistant can read or plan anything.'),
+          button(on ? 'Turn off' : 'Turn on', { kind: on ? '' : 'primary', onClick: () => setOn(!on) })),
         connected,
         h('div', { class: 'asst-main' },
           h('div', { class: 'grow' }, h('b', {}, 'Claude Desktop'), h('div', { class: 'note' }, added ? 'Added. Quit and reopen Claude Desktop, then ask it about your OtterCNC job.' : 'Adds OtterCNC to Claude Desktop in one step.')),
           button(busy ? 'Adding…' : added ? 'Add again' : 'Add to Claude Desktop', { kind: added ? '' : 'primary', disabled: busy ? 'Adding' : '', onClick: addClaude })),
         other,
-        h('p', { class: 'note' }, 'ChatGPT only connects to servers on the internet, not to an app on your computer, so it cannot connect to OtterCNC yet.'),
-        on ? h('div', { class: 'row between switchrow' }, h('div', { class: 'note' }, 'Assistant access is on.'), button('Turn off', { onClick: () => setOn(false) })) : null),
+        h('p', { class: 'note' }, 'ChatGPT only connects to servers on the internet, not to an app on your computer, so it cannot connect to OtterCNC yet.')),
       h('div', { class: 'mf' }, button('Close', { kind: 'primary', onClick: close })));
   }
   paint();

@@ -62,6 +62,56 @@ class Heightmap:
         return (ii[m] * len(self.cy) + jj[m]), d[m]
 
 
+    SWEEP_CHUNK = 4.0  # mm of move per vectorised sweep (keeps the cell box small)
+
+    def sweep_flat(self, a, b, rad: float) -> None:
+        """Lower every cell to the lowest Z a flat tool of radius rad reaches over it while its
+        axis moves straight from a to b (Z linear along the move): for each cell, the stretch of
+        the move whose disc covers the cell, solved exactly, and Z at that stretch's low end.
+        The same result as stamping the disc at every point of the move, without the loop."""
+        (xa, ya, za), (xb, yb, zb) = a, b
+        if za >= 0 and zb >= 0:
+            return
+        L = math.hypot(xb - xa, yb - ya)
+        n = max(1, int(math.ceil(L / self.SWEEP_CHUNK)))
+        for c in range(n):
+            t0, t1 = c / n, (c + 1) / n
+            self._sweep_piece((xa + (xb - xa) * t0, ya + (yb - ya) * t0, za + (zb - za) * t0),
+                              (xa + (xb - xa) * t1, ya + (yb - ya) * t1, za + (zb - za) * t1), rad)
+
+    def _sweep_piece(self, a, b, rad: float) -> None:
+        (xa, ya, za), (xb, yb, zb) = a, b
+        if za >= 0 and zb >= 0:
+            return
+        r = self.res
+        i0 = max(int(math.floor((min(xa, xb) - rad - self.x0) / r)), 0)
+        i1 = min(int(math.ceil((max(xa, xb) + rad - self.x0) / r)), len(self.cx) - 1)
+        j0 = max(int(math.floor((min(ya, yb) - rad - self.y0) / r)), 0)
+        j1 = min(int(math.ceil((max(ya, yb) + rad - self.y0) / r)), len(self.cy) - 1)
+        if i1 < i0 or j1 < j0:
+            return
+        wx = (self.cx[i0:i1 + 1] - xa)[:, None]
+        wy = (self.cy[j0:j1 + 1] - ya)[None, :]
+        dx, dy = xb - xa, yb - ya
+        L2 = dx * dx + dy * dy
+        ww = wx * wx + wy * wy - rad * rad
+        if L2 < 1e-18:  # a plunge or a pause: the disc at one point, Z down to the lower end
+            cover = ww <= 0
+            zlow = np.full(cover.shape, min(za, zb))
+        else:
+            wd = wx * dx + wy * dy
+            disc = wd * wd - L2 * ww
+            ok = disc >= 0
+            sq = np.sqrt(np.where(ok, disc, 0.0))
+            ta = np.clip((wd - sq) / L2, 0.0, 1.0)
+            tb = np.clip((wd + sq) / L2, 0.0, 1.0)
+            cover = ok & (ta <= tb) & ((wd - sq) / L2 <= 1.0) & ((wd + sq) / L2 >= 0.0)
+            t = tb if zb < za else ta
+            zlow = za + (zb - za) * t
+        blk = self.h[i0:i1 + 1, j0:j1 + 1]
+        np.minimum(blk, np.where(cover, zlow, np.inf), out=blk)
+
+
 def _surface(tool, z, d):
     """Height of the tool's lower surface at distance d from its axis."""
     if tool.kind == "vee":
@@ -76,15 +126,18 @@ def _radius(tool, z) -> float:
     return tool.r
 
 
-def check(moves, tool, stock, res: float = 0.1) -> tuple[list[Entry], Heightmap]:
+def check(moves, tool, stock, res: float = 0.1, progress=None) -> tuple[list[Entry], Heightmap]:
     """moves: [(x, y, z, f), ...] or gcode.Seg list. Returns the entries that break the
-    rule, and the final heightmap."""
+    rule, and the final heightmap. progress(fraction) every few hundred moves."""
     hm = Heightmap(stock, res=res)
     flat = hm.h.ravel()
     pts = [(m[0], m[1], m[2]) if isinstance(m, tuple) else (m.x, m.y, m.z) for m in moves]
     tan = math.tan(math.radians(RAMP_DEG))
     bad = []
+    every = max(1, len(pts) // 50)
     for n in range(1, len(pts)):
+        if progress and n % every == 0:
+            progress(n / len(pts))
         (xa, ya, za), (xb, yb, zb) = pts[n - 1], pts[n]
         if za >= 0 and zb >= 0:
             continue
@@ -98,6 +151,9 @@ def check(moves, tool, stock, res: float = 0.1) -> tuple[list[Entry], Heightmap]
                 if eng > run * tan + TOL:
                     bad.append(Entry(n, xb, yb, zb, eng, run))
         # sweep the move into the heightmap
+        if tool.kind != "vee":
+            hm.sweep_flat((xa, ya, za), (xb, yb, zb), tool.r)
+            continue
         k = max(1, int(math.ceil(max(run, abs(dz)) / (res / 2))))
         for t in np.arange(1, k + 1) / k:
             x, y, z = xa + (xb - xa) * t, ya + (yb - ya) * t, za + (zb - za) * t

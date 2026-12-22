@@ -26,32 +26,115 @@ export function parseSVG(text) {
   const num = (el, a) => Number(el.getAttribute(a) || 0);
   for (const el of svg.querySelectorAll('rect, circle, ellipse, line, polyline, polygon, path, text')) {
     const tag = el.tagName.toLowerCase();
-    if (el.closest('defs, clipPath, mask')) continue;
-    if (el.getAttribute('transform')) { skipped[`${tag} with transform`] = (skipped[`${tag} with transform`] || 0) + 1; continue; }
+    if (el.closest('defs, clipPath, mask, symbol')) continue;
+    // the element's own transform and every enclosing group's, outermost first
+    const chain = [];
+    for (let a = el; a && a !== svg; a = a.parentElement) if (a.getAttribute && a.getAttribute('transform')) chain.unshift(a.getAttribute('transform'));
+    let M = IDENT;
+    try { for (const t of chain) M = mul(M, parseTransform(t)); } catch (e) { skipped[`${tag} with a transform OtterCNC cannot read`] = (skipped[`${tag} with a transform OtterCNC cannot read`] || 0) + 1; continue; }
+    const T = p => tf(apply(M, p));
+    const sim = similarity(M); // {s} when M keeps circles circles and rects axis-aligned rects
     if (tag === 'rect') {
-      const [x, y] = tf([num(el, 'x'), num(el, 'y') + num(el, 'height')]);
-      out.push({ id: id(), kind: 'rect', x, y, w: round(num(el, 'width') * scale), h: round(num(el, 'height') * scale) });
-    } else if (tag === 'circle') {
-      const [cx, cy] = tf([num(el, 'cx'), num(el, 'cy')]);
-      out.push({ id: id(), kind: 'circle', cx, cy, r: round(num(el, 'r') * scale) });
-    } else if (tag === 'ellipse') {
-      const cx = num(el, 'cx'), cy = num(el, 'cy'), rx = num(el, 'rx'), ry = num(el, 'ry');
-      out.push({ id: id(), kind: 'poly', closed: true, pts: Array.from({ length: 48 }, (_, i) => tf([cx + rx * Math.cos((i / 48) * 2 * Math.PI), cy + ry * Math.sin((i / 48) * 2 * Math.PI)])) });
+      const x = num(el, 'x'), y = num(el, 'y'), w = num(el, 'width'), hh = num(el, 'height');
+      if (sim && sim.axis) {
+        const a = T([x, y]), b = T([x + w, y + hh]);
+        out.push({ id: id(), kind: 'rect', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: round(Math.abs(b[0] - a[0])), h: round(Math.abs(b[1] - a[1])) });
+      } else out.push({ id: id(), kind: 'poly', closed: true, pts: [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]].map(T) });
+    } else if (tag === 'circle' || tag === 'ellipse') {
+      const cx = num(el, 'cx'), cy = num(el, 'cy');
+      const rx = tag === 'circle' ? num(el, 'r') : num(el, 'rx'), ry = tag === 'circle' ? rx : num(el, 'ry');
+      if (tag === 'circle' && sim) {
+        const [x, y] = T([cx, cy]);
+        out.push({ id: id(), kind: 'circle', cx: x, cy: y, r: round(rx * sim.s * scale) });
+      } else out.push({ id: id(), kind: 'poly', closed: true, pts: Array.from({ length: 48 }, (_, i) => T([cx + rx * Math.cos((i / 48) * 2 * Math.PI), cy + ry * Math.sin((i / 48) * 2 * Math.PI)])) });
     } else if (tag === 'line') {
-      out.push({ id: id(), kind: 'poly', closed: false, pts: [tf([num(el, 'x1'), num(el, 'y1')]), tf([num(el, 'x2'), num(el, 'y2')])] });
+      out.push({ id: id(), kind: 'poly', closed: false, pts: [T([num(el, 'x1'), num(el, 'y1')]), T([num(el, 'x2'), num(el, 'y2')])] });
     } else if (tag === 'polyline' || tag === 'polygon') {
       const v = (el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
       const pts = [];
-      for (let i = 0; i + 1 < v.length; i += 2) pts.push(tf([v[i], v[i + 1]]));
+      for (let i = 0; i + 1 < v.length; i += 2) pts.push(T([v[i], v[i + 1]]));
       if (pts.length >= 2) out.push({ id: id(), kind: 'poly', closed: tag === 'polygon', pts });
     } else if (tag === 'path') {
-      for (const sub of pathToPolys(el.getAttribute('d') || '')) if (sub.pts.length >= 2) out.push({ id: id(), kind: 'poly', closed: sub.closed, pts: sub.pts.map(tf) });
+      for (const sub of pathToPolys(el.getAttribute('d') || '')) if (sub.pts.length >= 2) out.push({ id: id(), kind: 'poly', closed: sub.closed, pts: sub.pts.map(T) });
     } else skipped[tag] = (skipped[tag] || 0) + 1;
   }
   return { entities: out, skipped, note };
 }
 
 function round(v) { return Math.round(v * 1000) / 1000; }
+
+// 2D affine transforms as [a, b, c, d, e, f] (SVG's matrix order): x' = a x + c y + e, y' = b x + d y + f
+const IDENT = [1, 0, 0, 1, 0, 0];
+export function mul(m, n) {
+  return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+}
+export function apply(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
+/** an SVG transform attribute (matrix, translate, scale, rotate, skewX, skewY, in a list) -> matrix */
+export function parseTransform(t) {
+  let M = IDENT;
+  const re = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
+  let m, seen = 0;
+  while ((m = re.exec(t))) {
+    seen += m[0].length;
+    const v = (m[2].trim().match(/-?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || []).map(Number);
+    const r = d => (d * Math.PI) / 180;
+    let n;
+    if (m[1] === 'matrix') { if (v.length !== 6) throw new Error('matrix needs 6 numbers'); n = v; }
+    else if (m[1] === 'translate') n = [1, 0, 0, 1, v[0] || 0, v[1] || 0];
+    else if (m[1] === 'scale') n = [v[0] ?? 1, 0, 0, v.length > 1 ? v[1] : (v[0] ?? 1), 0, 0];
+    else if (m[1] === 'rotate') {
+      const a = r(v[0] || 0), c = Math.cos(a), s2 = Math.sin(a);
+      n = [c, s2, -s2, c, 0, 0];
+      if (v.length >= 3) n = mul(mul([1, 0, 0, 1, v[1], v[2]], n), [1, 0, 0, 1, -v[1], -v[2]]);
+    } else if (m[1] === 'skewX') n = [1, 0, Math.tan(r(v[0] || 0)), 1, 0, 0];
+    else n = [1, Math.tan(r(v[0] || 0)), 0, 1, 0, 0];
+    M = mul(M, n);
+  }
+  if (!seen && t.trim()) throw new Error(`transform ${t}`);
+  return M;
+}
+/** {s, axis} when the transform is a uniform scale (with a turn or a mirror): circles stay circles;
+ *  axis: it keeps rectangles axis-aligned too. null otherwise. */
+export function similarity(m) {
+  const [a, b, c, d] = m;
+  const sx = Math.hypot(a, b), sy = Math.hypot(c, d);
+  if (Math.abs(sx - sy) > 1e-9 * Math.max(1, sx) || Math.abs(a * c + b * d) > 1e-9 * Math.max(1, sx * sy)) return null;
+  return { s: sx, axis: Math.abs(b) < 1e-12 && Math.abs(c) < 1e-12 };
+}
+
+/** points along a circular arc from angle a0 to a1 (radians, either direction), chord error <= 0.01 mm
+ *  in drawing units scaled by `k` (mm per unit); both ends included */
+export function arcPts(cx, cy, r, a0, a1, k = 1) {
+  const tol = 0.01 / Math.max(k, 1e-9);
+  const step = r > tol ? 2 * Math.acos(1 - tol / r) : Math.PI / 4;
+  const n = Math.max(2, Math.min(720, Math.ceil(Math.abs(a1 - a0) / Math.min(step, Math.PI / 8))));
+  return Array.from({ length: n + 1 }, (_, q) => { const a = a0 + ((a1 - a0) * q) / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+}
+
+/** vertices [[x, y, bulge]] of a polyline -> points with every bulged edge as an arc (DXF: bulge =
+ *  tan(included angle / 4), positive counter-clockwise) */
+export function bulgePts(verts, closed, k = 1) {
+  const out = [];
+  const n = verts.length;
+  for (let i = 0; i < n; i++) {
+    const [x0, y0, b] = verts[i];
+    out.push([x0, y0]);
+    if (i === n - 1 && !closed) break;
+    const [x1, y1] = verts[(i + 1) % n];
+    if (!b) continue;
+    const th = 4 * Math.atan(b);                       // included angle, signed
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+    if (L < 1e-12) continue;
+    const r = L / (2 * Math.sin(Math.abs(th) / 2));
+    const hgt = r * Math.cos(th / 2) * Math.sign(th); // centre offset from the chord's midpoint, to the left for CCW
+    const cx = (x0 + x1) / 2 - (dy / L) * hgt, cy = (y0 + y1) / 2 + (dx / L) * hgt;
+    const a0 = Math.atan2(y0 - cy, x0 - cx);
+    const pts = arcPts(cx, cy, Math.abs(r), a0, a0 + th, k);
+    out.push(...pts.slice(1, -1));
+  }
+  return out;
+}
 
 /** SVG path data → [{pts, closed}] in user units (curves flattened to SEG segments). */
 export function pathToPolys(d) {
@@ -132,23 +215,29 @@ export function parseDXF(text) {
       const cx = get(10), cy = get(20), r = get(40);
       let a0 = (get(50) * Math.PI) / 180, a1 = (get(51) * Math.PI) / 180;
       if (a1 < a0) a1 += 2 * Math.PI;
-      out.push({ id: id(), kind: 'poly', closed: false, pts: Array.from({ length: SEG + 1 }, (_, q) => { const a = a0 + ((a1 - a0) * q) / SEG; return [s(cx + r * Math.cos(a)), s(cy + r * Math.sin(a))]; }) });
+      out.push({ id: id(), kind: 'poly', closed: false, pts: arcPts(cx, cy, r, a0, a1, scale).map(p => [s(p[0]), s(p[1])]) });
     } else if (v === 'LWPOLYLINE') {
-      const xs = props.filter(p => p[0] === 10).map(p => Number(p[1])), ys = props.filter(p => p[0] === 20).map(p => Number(p[1]));
+      // vertices in order: 10 starts one, 20 its y, 42 its bulge (the arc to the next vertex)
+      const verts = [];
+      for (const [pc, pv] of props) {
+        if (pc === 10) verts.push([Number(pv), 0, 0]);
+        else if (pc === 20 && verts.length) verts[verts.length - 1][1] = Number(pv);
+        else if (pc === 42 && verts.length) verts[verts.length - 1][2] = Number(pv);
+      }
       const closed = (get(70) & 1) === 1;
-      out.push({ id: id(), kind: 'poly', closed, pts: xs.map((x, q) => [s(x), s(ys[q])]) });
+      out.push({ id: id(), kind: 'poly', closed, pts: bulgePts(verts, closed, scale).map(p => [s(p[0]), s(p[1])]) });
     } else if (v === 'POLYLINE') {
-      const closed = (get(70) & 1) === 1, pts = [];
+      const closed = (get(70) & 1) === 1, verts = [];
       let q = j;
       while (q < pairs.length && !(pairs[q][0] === 0 && pairs[q][1] === 'SEQEND')) {
         if (pairs[q][0] === 0 && pairs[q][1] === 'VERTEX') {
-          let x = 0, y = 0;
-          for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) { if (pairs[r][0] === 10) x = Number(pairs[r][1]); if (pairs[r][0] === 20) y = Number(pairs[r][1]); }
-          pts.push([s(x), s(y)]);
+          let x = 0, y = 0, b = 0;
+          for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) { if (pairs[r][0] === 10) x = Number(pairs[r][1]); if (pairs[r][0] === 20) y = Number(pairs[r][1]); if (pairs[r][0] === 42) b = Number(pairs[r][1]); }
+          verts.push([x, y, b]);
         }
         q++;
       }
-      out.push({ id: id(), kind: 'poly', closed, pts });
+      out.push({ id: id(), kind: 'poly', closed, pts: bulgePts(verts, closed, scale).map(p => [s(p[0]), s(p[1])]) });
       j = q;
     } else if (!['SEQEND', 'VERTEX'].includes(v)) skipped[v] = (skipped[v] || 0) + 1;
     k = j - 1;

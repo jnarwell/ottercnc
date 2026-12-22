@@ -45,7 +45,9 @@ class LearnTest:
     minutes: float
     risk: str
     cuts_metal: bool
-    sim_ok: bool  # the whole test runs on the simulator (SimGrbl + SimBench / simaudio)
+    sim_ok: bool  # the whole test runs on the simulator (SimGrbl + SimBench / simaudio), to Review. False
+    # where the simulator has no model of the instrument or the result: the force gauge (no simulated
+    # gauge display) and the cutting tests (no simulated plate to measure)
     prereqs: tuple[str, ...]
     builder: str  # "<module>.<function>" this test is built from (documentation + build())
     analysis: str  # key in learn.analyses.ANALYSES
@@ -57,6 +59,7 @@ class LearnTest:
 
 EQUIPMENT = {e.id: e for e in (
     Equipment("computer", "Computer connected to the controller", "USB cable", 0),
+    Equipment("network", "Computer on the same network as the control", "Ethernet to the Haas", 0),
     Equipment("dial_indicator", "Dial indicator + magnetic base", "0.01 mm or 0.0005 in per division", 2),
     Equipment("pin_quarter", "1/4 in pin gauge", "Held in the collet as the touch pin", 2),
     Equipment("pin_gauges", "Pin gauge set", "0.061 to 0.250 in, in 0.001 in steps", 2),
@@ -101,7 +104,8 @@ def _dial_setup(axis: str) -> tuple[SetupStep, ...]:
     return (*_POWER, *_HOME,
             _s("1/4 in pin gauge in the collet", "collet.pin", C.PIN_IN_COLLET),
             _s(f"Dial base on the table, indicator {side}, out of the machine's path", f"dial.mount.{axis.lower()}",
-               C.KEEP_OUT),
+               C.DIAL_PLACED),
+            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
             _s(f"Plunger along {axis} only: square to the pin face, no side or Z load on the stylus", "dial.plunger_axis",
                C.PLUNGER_AXIS),
             _s("Jog the pin to about 1 mm from the tip, the tip at the middle of the pin", "dial.approach"),
@@ -114,9 +118,10 @@ def _gauge_setup(axis: str) -> tuple[SetupStep, ...]:
     return (*_POWER, *_HOME,
             _s("1/4 in pin gauge in the collet", "collet.pin", C.PIN_IN_COLLET),
             _s(f"Force gauge clamped on the table, its tip facing the pin along {axis} (pin pushes {d}), out of "
-               "the machine's path", f"gauge.mount.{axis.lower()}", C.KEEP_OUT),
+               "the machine's path", f"gauge.mount.{axis.lower()}", C.GAUGE_PLACED),
+            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
             _s(f"Gauge axis along {axis}: the pin must load the gauge tip along its own axis only",
-               "gauge.axis", C.PLUNGER_AXIS),
+               "gauge.axis", C.GAUGE_AXIS),
             _s("Camera on the gauge display, reading the number", "camera.gauge", C.GAUGE_READABLE),
             _s("Jog the pin onto the gauge tip lightly (under 1 N)", "gauge.approach"))
 
@@ -124,7 +129,8 @@ def _gauge_setup(axis: str) -> tuple[SetupStep, ...]:
 def _sound_setup(extra: tuple[SetupStep, ...] = ()) -> tuple[SetupStep, ...]:
     return (_s("Microphone on the machine frame near the spindle, cable clear of the gantry", "mic.mount"),
             _s("Set the microphone gain at the fastest spindle speed you will use, so it does not clip",
-               "mic.gain", C.MIC_NOT_CLIPPING),
+               "mic.gain", C.MIC_GAIN_SET),
+            _s("The microphone does not clip", "mic.level", C.MIC_NOT_CLIPPING),
             *extra)
 
 
@@ -179,7 +185,9 @@ TESTS: tuple[LearnTest, ...] = (
         ALL_AXES,
         "If moves take longer than planned the machine is skipping or stalling; cycle-time predictions need it.",
         ("microphone",),
-        (*_POWER, _s("Spindle off; bit 10 mm up with 25 mm clear all round", "machine.clear_25", C.ROUTER_OFF),
+        (*_POWER, *_HOME,
+         _s("Spindle off. Jog the bit away from the home corner: X and Y at least 25 mm from every end, "
+            "Z at least 15 mm below its top and 10 mm above anything, 25 mm clear all round", "machine.clear_25", C.ROUTER_OFF),
          *_sound_setup()),
         3, "low", False, True, ("controller-settings",), "suites.motion_sound (S3) + serial_stats.analyse",
         "motion_timing", kinds=("router", "mill", "printer")),
@@ -235,14 +243,14 @@ TESTS: tuple[LearnTest, ...] = (
         ("stiffness_y_n_per_mm",),
         "How far the tool moves under cutting force; it sets every finishing feed.",
         ("force_gauge", "pin_quarter", "camera"), _gauge_setup("Y"),
-        12, "medium", False, True, ("controller-settings",), "gaugetest.GaugeTest (G2; G3 with a dial on the nut)",
+        12, "medium", False, False, ("controller-settings",), "gaugetest.GaugeTest (G2; G3 with a dial on the nut)",
         "stiffness_y"),
     LearnTest(
         "stiffness-x", "Stiffness at the tool on X (force gauge)",
         ("stiffness_x_n_per_mm",),
         "How far the tool moves under cutting force; it sets every finishing feed.",
         ("force_gauge", "pin_quarter", "camera"), _gauge_setup("X"),
-        12, "medium", False, True, ("controller-settings",), "gaugetest.GaugeTest on X (G2)", "stiffness_x"),
+        12, "medium", False, False, ("controller-settings",), "gaugetest.GaugeTest on X (G2)", "stiffness_x"),
     LearnTest(
         "deflection-tool", "Deflection at the bit per newton",
         ("deflection_tool_mm_per_n",),
@@ -260,7 +268,7 @@ TESTS: tuple[LearnTest, ...] = (
         "Finds X lost motion from 16 cut slots measured with pin gauges.",
         ("plate_6061", "tool_102", "pin_gauges", "calipers", "clamps", "ear_protection"),
         _cut_setup("1/8 in 2-flute", "6061 plate"),
-        60, "medium", True, True, ("controller-settings",), "cam.jobs.matrix_plan + matrix_job", "blind_matrix",
+        60, "medium", True, False, ("controller-settings",), "cam.jobs.matrix_plan + matrix_job", "blind_matrix",
         stale_days=180),
     LearnTest(
         "chatter-map", "Chatter map: ramped slots at every dial",
@@ -268,7 +276,7 @@ TESTS: tuple[LearnTest, ...] = (
         "Where each spindle speed starts to chatter, and the cutting force in aluminium.",
         ("plate_6061", "tool_201", "microphone", "calipers", "clamps", "ear_protection"),
         (*_cut_setup("1/4 in 3-flute", "6061 plate"), *_sound_setup()),
-        35, "medium", True, True, ("spindle-speed", "tap-test", "stiffness-x"), "cam.ladders.write_chatter_map",
+        35, "medium", True, False, ("spindle-speed", "tap-test", "stiffness-x"), "cam.ladders.write_chatter_map",
         "chatter_map", kinds=("router", "mill")),
     LearnTest(
         "steel-ladder", "Steel cutting test: depth and chip load in 1018",
@@ -276,7 +284,7 @@ TESTS: tuple[LearnTest, ...] = (
         "The cutting force in steel on this machine; stops at the first cut that fails.",
         ("plate_steel", "tool_201", "microphone", "calipers", "clamps", "ear_protection"),
         (*_cut_setup("1/4 in 3-flute (new, AlTiN)", "1018 flat"), *_sound_setup()),
-        40, "high", True, True, ("chatter-map",), "cam.ladders.write_steel_job", "steel_ladder"),
+        40, "high", True, False, ("chatter-map",), "cam.ladders.write_steel_job", "steel_ladder"),
     # ---- from the prior-art passes (docs/prior-art/sender-failures.md "Learn", proposed-patches-linuxcnc.md P-L1)
     LearnTest(
         "xy-squareness", "Is the gantry square? (three marks of an L)",
@@ -389,8 +397,8 @@ TESTS = TESTS + (
         ("computer", "force_gauge"),
         (*_LCNC_ON, _s("Machine holding position; push the spindle nose along one axis with the gauge, "
                        "at three or more forces; Studio reads the following error at each", "linuxcnc.push"),
-         _s("Gauge along that axis only: no side or Z load on the gauge's tip", "dial.plunger_axis",
-            C.PLUNGER_AXIS)),
+         _s("Gauge along that axis only: no side or Z load on the gauge's tip", "gauge.axis",
+            C.GAUGE_AXIS)),
         8, "low", False, False, ("linuxcnc-servo-lag",), "linuxcnc.pushes (f-error per entered force)",
         "loop_stiffness", kinds=_LCNC_KINDS, controllers=("linuxcnc",)),
 )
@@ -398,21 +406,22 @@ TESTS = TESTS + (
 # Haas VMCs (controllers/haas.py, learn/haas_learn.py, learn/haas_passive.py). Studio only reads a
 # Haas, so its tests are reads: what the control reports, and spindle load during the
 # machinist's own programs. Nothing here moves the machine.
-_HAAS_ON = (_s("Haas on the network: Setting 143 set to 5051, or MTConnect on", "haas.network"),)
+_HAAS_ON = (_s("Haas on the network: Setting 143 set to 5051, or MTConnect on", "haas.network", C.HAAS_ANSWERING),)
 TESTS = TESTS + (
     LearnTest(
         "haas-control", "Read the Haas control",
         ("travel_x_mm", "travel_y_mm", "travel_z_mm", "spindle_max_rpm"),
-        "Model, software, travels, max rpm, tool table and work offsets: read when Studio connects.",
-        ("computer",), _HAAS_ON, 1, "none", False, True, (), "controllers.haas.HaasReader", "haas_control",
+        "Model, software, travels, max rpm, tool table and work offsets: read when OtterCNC connects.",
+        ("network",), _HAAS_ON, 1, "none", False, True, (), "controllers.haas.HaasReader", "haas_control",
         kinds=("mill",), stale_days=30, controllers=("haas",),
         estimates=("travel_x_mm", "travel_y_mm", "travel_z_mm")),
     LearnTest(
         "haas-passive-load", "Cutting force from spindle load, during your own programs",
         ("cut_force_k_n_per_mm2",),
-        "Spindle load against the cut Studio knows from the program: no extra machine time.",
-        ("computer",),
-        (*_HAAS_ON, _s("Run a program Studio wrote (Save for the machine) as you normally would", "haas.own_program")),
+        "Spindle load against the cut OtterCNC knows from the program: no extra machine time.",
+        ("network",),
+        (*_HAAS_ON, _s("Run a program OtterCNC wrote (Save for the machine) as you normally would; "
+                       "OtterCNC reads the spindle load while it cuts", "haas.own_program", C.HAAS_CUTTING)),
         1, "none", False, True, ("haas-control",), "learn.haas_passive.PassiveLearner", "haas_passive",
         kinds=("mill",), controllers=("haas",), estimates=("cut_force_k_n_per_mm2",)),
 )
@@ -451,6 +460,201 @@ def step_text(s: SetupStep, zone_names: tuple[str, ...] = ()) -> str:
     return s.text
 
 
+# ---- how each test runs, for the wizard's approval and run screens ------------------------------------
+# read     Studio reads the controller's settings itself ($$): nothing moves, nothing is written
+# suite    the executor runs a program (moves only when `moves`), with operator prompts on screen
+# gauge    the machine pushes the pin into the force gauge (gaugetest.GaugeTest)
+# form     the person does the steps at the machine and types (or captures) the readings
+# job      a test job cut from the job page (air first), then the readings typed
+# observe  LinuxCNC: Studio records while the operator moves the machine at LinuxCNC's own UI
+# probe    needs a probe executor; refused with the reason
+def run_kind(t: LearnTest) -> str:
+    if t.id == "controller-settings":
+        return "read"
+    if t.builder.startswith("linuxcnc."):
+        return "observe"
+    if "haas" in t.controllers:
+        return "read"
+    if t.id in ("stiffness-y", "stiffness-x"):
+        return "gauge"
+    if t.id in ("blind-matrix", "chatter-map", "steel-ladder"):
+        return "job"
+    if t.id in ("surface-map", "probe-repeatability", "tool-length-sensor"):
+        return "probe"
+    if t.id in FORMS:
+        return "form"
+    return "suite"
+
+
+_MOVES: dict[str, bool] = {}
+
+
+def moves(t: LearnTest) -> bool:
+    """Does running this test move the machine's axes? (a sound test that only spins the router: no)"""
+    if t.id not in _MOVES:
+        k = run_kind(t)
+        if k == "suite":
+            from program import MOVING
+            try:
+                b = build(t.id, {})
+                _MOVES[t.id] = any(isinstance(s, MOVING) for x in b.get("tests", []) for s in x.steps)
+            except (KeyError, ValueError):
+                _MOVES[t.id] = True
+        else:
+            _MOVES[t.id] = k in ("gauge", "job")
+    return _MOVES[t.id]
+
+
+# The readings a person enters for a form test, and how they become the analysis's result.
+# field: {key, label, unit, kind: number | mpos (number with "use the current position") | choice | list | rows}
+def _ends(v: dict) -> dict:
+    return {"ends": {a: [v[f"{a}_min"], v[f"{a}_max"]] for a in "xyz" if v.get(f"{a}_min") is not None
+                     and v.get(f"{a}_max") is not None}}
+
+
+def _num_field(key: str, label: str, unit: str = "mm", **kw) -> dict:
+    return {"key": key, "label": label, "unit": unit, "kind": "number", **kw}
+
+
+FORMS: dict[str, dict] = {
+    "travel-check": {
+        "intro": "Jog to each end of each axis, stop just short of the hard stop, and press Use the current "
+                 "position. Studio keeps the machine position at each end.",
+        "fields": [{"key": f"{a}_{e}", "label": f"{a.upper()} at the {'low' if e == 'min' else 'high'} end",
+                    "unit": "mm", "kind": "mpos", "axis": a.upper()} for a in "xyz" for e in ("min", "max")],
+        "result": _ends},
+    "xy-squareness": {
+        "intro": "Measure between the three marks with the 600 mm rule.",
+        "fields": [_num_field("x_leg_mm", "X leg (first to second mark)"), _num_field("y_leg_mm", "Y leg (first to third mark)"),
+                   _num_field("diag_mm", "Diagonal (second to third mark)")],
+        "result": lambda v: dict(v)},
+    "scale-long": {
+        "intro": "Measure between the two marks with the 600 mm rule.",
+        "fields": [{"key": "axis", "label": "Axis", "kind": "choice", "options": ["x", "y"], "default": "x"},
+                   _num_field("commanded_mm", "Commanded distance", default=500.0),
+                   _num_field("measured_mm", "Measured between the marks")],
+        "result": lambda v: dict(v)},
+    "spindle-tram": {
+        "intro": "Turn the tram arm by hand and read the dial at each position (router off).",
+        "fields": [_num_field("radius_mm", "Arm radius"), _num_field("x0", "Dial at 0 deg (-X side)"),
+                   _num_field("x180", "Dial at 180 deg (+X side)"), _num_field("y90", "Dial at 90 deg (-Y side)"),
+                   _num_field("y270", "Dial at 270 deg (+Y side)")],
+        "result": lambda v: dict(v)},
+    "surfacing-pass": {
+        "intro": "After the facing pass, read the board height at several points (dial or calipers).",
+        "fields": [{"key": "heights_mm", "label": "Heights", "unit": "mm", "kind": "list", "min": 3}],
+        "result": lambda v: dict(v)},
+    "axis_error_map_x": {
+        "intro": "At each target, read the graduation under the crosshair to 5 um. One row per reading.",
+        "fields": [{"key": "readings", "label": "Readings", "kind": "rows", "min": 8,
+                    "columns": ["target mm", "direction (+1 or -1)", "actual mm", "run"]}],
+        "result": lambda v: dict(v)},
+    # the cutting tests: Studio writes the job, the person cuts it from the job page, then enters
+    # what the cut shows. job: the written job's own figures (feed, depth, slots), kept on the session
+    "blind-matrix": {
+        "intro": "After every run of the matrix is cut, measure each slot pair blind (pins or calipers) "
+                 "and enter one row per cell: the run's X compensation and both widths.",
+        "fields": [{"key": "cells", "label": "Cells", "kind": "rows", "min": 4,
+                    "columns": ["X compensation µm", "X slot width mm", "Y slot width mm"]}],
+        "result": lambda v, job=None: {"cells": [{"comp_um": r[0], "x_mm": r[1], "y_mm": r[2]} for r in v["cells"]]}},
+    "chatter-map": {
+        "intro": "After the cut, measure how far each slot wandered sideways (mm, + toward +X) and how late "
+                 "it started cutting along the ramp. Add the chatter pitch for any slot that sang, from "
+                 "the job's sound panel.",
+        "fields": [{"key": "wander", "label": "Slot wander", "kind": "rows", "min": 3,
+                    "columns": ["slot", "sideways offset mm", "late start mm"]},
+                   {"key": "onsets", "label": "Slots that chattered", "kind": "rows", "min": 0,
+                    "columns": ["slot", "chatter Hz"]}],
+        "result": lambda v, job=None: _ladder_result(v, job, flutes=3)},
+    "steel-ladder": {
+        "intro": "After the cut (or the row it stopped at), add the chatter pitch for any slot that sang, "
+                 "from the job's sound panel. Slots are numbered front row first, left to right.",
+        "fields": [{"key": "onsets", "label": "Slots that chattered", "kind": "rows", "min": 1,
+                    "columns": ["slot", "chatter Hz"]}],
+        "result": lambda v, job=None: _ladder_result(v, job, flutes=3)},
+}
+
+
+def _ladder_result(v: dict, job: dict | None, flutes: int) -> dict:
+    """analyses.cutting_ladder's result from the person's readings and the written job's figures."""
+    job = job or {}
+    on = {int(r[0]): float(r[1]) for r in v.get("onsets") or []}
+    slots = job.get("slots") or [{"order": i + 1, "dial": job.get("dial", 1)} for i, _ in enumerate(job.get("cells") or [])]
+    rpm = job.get("rpm_by_dial") or {}
+    sound = [{"slot": int(x.get("order", i + 1)), "dial": x.get("dial"),
+              "rpm_air": rpm.get(str(x.get("dial"))) or rpm.get(x.get("dial")),
+              "onset_hz": on.get(int(x.get("order", i + 1)))} for i, x in enumerate(slots)]
+    out = {"sound": sound, "feed": job.get("feed"), "flutes": flutes, "depth": job.get("depth"),
+           "ramp_len": job.get("length")}
+    if v.get("wander"):
+        out["wander"] = [{"slot": int(r[0]), "offset_mm": r[1], "late_start_mm": r[2]} for r in v["wander"]]
+        known = {x["slot"] for x in sound}
+        bad = [w["slot"] for w in out["wander"] if w["slot"] not in known]
+        if bad:
+            raise ValueError(f"Slot wander: the job has no slot {bad[0]}")
+    if not any(x["onset_hz"] for x in sound) and not out.get("wander"):
+        raise ValueError("enter at least one slot")
+    return out
+
+
+def form(test_id: str) -> dict | None:
+    f = FORMS.get(test_id)
+    return None if f is None else {"intro": f["intro"], "fields": f["fields"]}
+
+
+def form_result(test_id: str, values: dict, job: dict | None = None) -> dict:
+    """The analysis's result from a form's values; refuses a missing or non-numeric reading.
+    job: the written job's figures, for the cutting tests."""
+    f = FORMS.get(test_id)
+    if f is None:
+        raise ValueError(f"{test_id} has no readings to enter")
+    out: dict = {}
+    for fld in f["fields"]:
+        k, v = fld["key"], values.get(fld["key"], fld.get("default"))
+        kind = fld["kind"]
+        if kind == "choice":
+            if v not in fld["options"]:
+                raise ValueError(f"{fld['label']}: one of {', '.join(fld['options'])}")
+            out[k] = v
+        elif kind in ("number", "mpos"):
+            if v is None or v == "":
+                if test_id == "travel-check":
+                    continue  # an axis left out is not measured
+                raise ValueError(f"{fld['label']}: enter a number")
+            try:
+                out[k] = float(v)
+            except (TypeError, ValueError):
+                raise ValueError(f"{fld['label']}: {v!r} is not a number") from None
+        elif kind == "list":
+            try:
+                xs = [float(x) for x in (v if isinstance(v, list) else str(v or "").replace(",", " ").split())]
+            except ValueError:
+                raise ValueError(f"{fld['label']}: numbers only") from None
+            if len(xs) < fld.get("min", 1):
+                raise ValueError(f"{fld['label']}: at least {fld.get('min', 1)} numbers")
+            out[k] = xs
+        elif kind == "rows":
+            rows = v if isinstance(v, list) else [r.replace(",", " ").split() for r in str(v or "").splitlines() if r.strip()]
+            try:
+                rows = [[float(x) for x in r] for r in rows]
+            except (TypeError, ValueError):
+                raise ValueError(f"{fld['label']}: numbers only") from None
+            if any(len(r) != len(fld["columns"]) for r in rows):
+                raise ValueError(f"{fld['label']}: {len(fld['columns'])} numbers on each row ({', '.join(fld['columns'])})")
+            if len(rows) < fld.get("min", 1):
+                raise ValueError(f"{fld['label']}: at least {fld.get('min', 1)} rows")
+            out[k] = rows
+    res = f["result"](out, job=job) if test_id in ("blind-matrix", "chatter-map", "steel-ladder") else f["result"](out)
+    if test_id == "travel-check":
+        if not res["ends"]:
+            raise ValueError("record both ends of at least one axis")
+        for ax, (lo, hi) in res["ends"].items():
+            if hi - lo < 10.0:
+                raise ValueError(f"{ax.upper()}: the low end must be at least 10 mm below the high end "
+                                 f"({lo:g} to {hi:g} mm)")
+    return res
+
+
 def to_dict(t: LearnTest, zone_names: tuple[str, ...] = ()) -> dict:
     return {"id": t.id, "title": t.title, "measures": list(t.measures), "why": t.why,
             "equipment": [{"id": e, "label": EQUIPMENT[e].label, "detail": EQUIPMENT[e].detail} for e in t.equipment],
@@ -461,7 +665,8 @@ def to_dict(t: LearnTest, zone_names: tuple[str, ...] = ()) -> dict:
                            "unit": s.check.unit, "lesson": s.check.lesson}} for s in t.setup],
             "minutes": t.minutes, "risk": t.risk, "cuts_metal": t.cuts_metal, "sim_ok": t.sim_ok,
             "prereqs": list(t.prereqs), "builder": t.builder, "analysis": t.analysis, "kinds": list(t.kinds),
-            "stale_days": t.stale_days, "estimates": list(t.estimates), "controllers": list(t.controllers)}
+            "stale_days": t.stale_days, "estimates": list(t.estimates), "controllers": list(t.controllers),
+            "run": run_kind(t), "moves": moves(t), "form": form(t.id)}
 
 
 # ---- builders: the existing suites/jobs for each test ------------------------------------------------
@@ -482,6 +687,9 @@ def build(test_id: str, ctx: dict | None = None) -> dict:
         return {"kind": "query", "lines": ["$$", "$I"]}
     if t.builder.startswith("linuxcnc."):
         return {"kind": "observe", "via": "studio-bridge", "what": t.builder,
+                "steps": [s.text for s in t.setup]}
+    if "haas" in t.controllers:  # read only: nothing to write or move, so nothing for a plan check to walk
+        return {"kind": "read", "via": "haas", "what": t.builder, "moves": 0,
                 "steps": [s.text for s in t.setup]}
     if test_id == "travel-check":
         return {"kind": "operator", "steps": ["home", "jog each axis end to end", "read MPos at each end"]}
@@ -563,7 +771,20 @@ def build(test_id: str, ctx: dict | None = None) -> dict:
 def plan_check(test_id: str, ctx: dict | None = None) -> dict:
     """The simulator's first gate: build the test and walk every move through the existing
     preflight (program.preflight) or G-code bounds (the ladder writers refuse bad geometry).
-    No hardware, no server."""
+    No hardware, no server. A cutting test's job is written to a scratch folder to check it (the
+    real run writes it to the jobs folder)."""
+    ctx = dict(ctx or {})
+    if test_id in ("chatter-map", "steel-ladder", "blind-matrix") and not ctx.get("out"):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ctx["out"] = d
+            try:
+                b = build(test_id, ctx)
+            except ValueError as exc:
+                return {"ok": False, "kind": "job", "error": str(exc).split(": ", 1)[-1]}
+            if b["kind"] == "jobs":
+                return {"ok": True, "kind": "jobs", "runs": len(b["runs"])}
+            return {"ok": True, "kind": "job", "lines": b["meta"].get("lines")}
     b = build(test_id, ctx)
     if b["kind"] == "suite":
         from program import preflight

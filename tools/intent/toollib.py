@@ -66,9 +66,92 @@ class ToolLibError(ValueError):
     pass
 
 
-def path_for(app) -> Path:
+def path_for(app, machine: str | None = None) -> Path:
+    """The shop's library, or a Haas's own (machines/<id>/toollib.json): a VMC's tools are the ones
+    in its control's tool table, not the router shelf."""
+    if machine and control_tools(app, machine) is not None:
+        from learn import profile as P
+        return P.machine_dir(machine, getattr(app, "machines_root", None)) / "toollib.json"
     from studioapi import settings as S
     return S.path_for(app).parent / "toollib.json"
+
+
+# ---- a Haas: the tools its control reports ---------------------------------------------------------
+CONTROL_SRC = "read from the control's tool table"
+ASSUMED = "kind, flutes, stick-out and flute length are assumed until you set them"
+
+
+def control_tools(app, machine: str) -> dict | None:
+    """{tool number: {diameter_mm, length_mm, ...}} read from a Haas (control.json), or None when
+    the machine is not a Haas in this Studio."""
+    from learn import haas_learn as HL
+    from learn import profile as P
+    root = getattr(app, "machines_root", None)
+    try:
+        if not (P.machine_dir(machine, root) / "haas.json").is_file():
+            return None
+    except P.ProfileError:
+        return None
+    ctl = HL.load_control(machine, root) or {}
+    return {str(k): v for k, v in (ctl.get("tool_table") or {}).items()}
+
+
+def from_control(table: dict, flutes: int = 3, read_at: str = "") -> list[dict]:
+    """One entry per tool the control reports with a diameter: T number as the key, the diameter
+    (geometry + wear) and length offset from the control; the rest assumed and said so."""
+    out = []
+    for n in sorted(table, key=lambda k: int(k)):
+        t = table[n] or {}
+        d = (t.get("diameter_mm") or 0.0) + (t.get("diameter_wear_mm") or 0.0)
+        if not d or d <= 0 or d > 50:
+            continue
+        ln = t.get("length_mm")
+        stick = round(min(max(3.0 * d, 10.0), 150.0), 1)
+        notes = (f"length offset H{n} {ln:.3f} mm. " if ln else "") + ASSUMED
+        # the key is the T number; the name is the size only (the post writes "T2 1/4 in", not "T2 T2 ...")
+        out.append(validate({"key": f"T{n}", "name": _frac_name(d), "kind": "flat", "dia_mm": round(d, 4),
+                             "flutes": flutes, "stickout_mm": stick, "flute_len_mm": round(min(stick, 3.0 * d), 1),
+                             "coating": "other", "tool_material": "carbide", "count": 1, "materials": None,
+                             "notes": notes, "source": f"{CONTROL_SRC}{f' ({read_at})' if read_at else ''}",
+                             "holder": "other", "measured": None, "control": {"number": int(n), "length_mm": ln}}))
+    return out
+
+
+def _frac_name(mm: float) -> str:
+    for den in (2, 4, 8, 16, 32, 64):
+        k = mm / 25.4 * den
+        if abs(k - round(k)) < 1e-3:
+            k = round(k)
+            return f'{k}/{den} in' if k % den else f'{k // den} in'
+    return f"{mm:g} mm"
+
+
+def load_machine(app, machine: str) -> list[dict]:
+    """A Haas's library: the control's table, with what the person set on each tool kept (kind,
+    flutes, stick-out, coating, notes, measurements). Diameter and length always come from the
+    control; a tool the control no longer reports is gone."""
+    from learn import haas_learn as HL
+    from learn import profile as P
+    table = control_tools(app, machine)
+    if table is None:
+        raise ToolLibError(f"{machine} is not a Haas in this Studio")
+    root = getattr(app, "machines_root", None)
+    read_at = str((HL.load_control(machine, root) or {}).get("read_at") or "")[:16]
+    try:
+        flutes = int(P.load_profile(machine, root)["params"]["spindle_flutes_default"]["value"] or 3)
+    except (P.ProfileError, KeyError, TypeError, ValueError):
+        flutes = 3
+    seeded = from_control(table, flutes, read_at)
+    p = path_for(app, machine)
+    saved = {t["key"]: t for t in load(p)} if p.is_file() else {}
+    out = []
+    for e in seeded:
+        s = saved.get(e["key"])
+        if s is not None:
+            e = validate({**s, "dia_mm": e["dia_mm"], "source": e["source"], "control": e["control"],
+                          "notes": s.get("notes") or e["notes"]})
+        out.append(e)
+    return out
 
 
 def _from_catalog(key: str) -> dict:
@@ -142,6 +225,10 @@ def validate(e: dict) -> dict:
     out.update({"coating": coat, "tool_material": tm, "count": cnt, "materials": mats,
                 "notes": str(e.get("notes") or "")[:300], "source": str(e.get("source") or "added in Studio")[:200],
                 "measured": copy.deepcopy(meas)})
+    ctl = e.get("control")
+    if isinstance(ctl, dict) and isinstance(ctl.get("number"), int):  # a Haas tool: its T number and H length
+        ln = ctl.get("length_mm")
+        out["control"] = {"number": ctl["number"], "length_mm": float(ln) if isinstance(ln, (int, float)) else None}
     return out
 
 
@@ -282,7 +369,7 @@ def to_cam(e: dict) -> Tool:
            "compliance_source": lc["source"] if lc else ""}
     base = CATALOG.get(e["key"])
     if base is not None:
-        return replace(base, dia=d, flutes=e["flutes"], **asm)
+        return replace(base, dia=d, flutes=e["flutes"], flute_len=float(e["flute_len_mm"]), **asm)
     feed = min(1200.0, 0.03 * e["flutes"] * 10000.0)
     return Tool(e["key"], e["name"], CAM_KIND[e["kind"]], d, e["flutes"], e["flute_len_mm"],
                 angle=float(e.get("angle_deg") or 0.0), feed=feed, plunge=round(feed / 5.0),

@@ -7,8 +7,8 @@ grbl wraps cam.gcode.write (the router path, unchanged); haas writes Haas mill p
 """
 from __future__ import annotations
 
-from cam.posts.base import (CYCLES, UNITS, WORK_OFFSETS, Drill, Move, Post, PostError, Program,
-                            ToolBlock, validate)
+from cam.posts.base import (CYCLES, UNITS, WORK_OFFSETS, Arc, Drill, Move, Post, PostError, Program,
+                            Speed, ToolBlock, validate)
 from cam.posts.grbl import GrblPost
 from cam.posts.haas import HaasPost
 
@@ -22,5 +22,5 @@ def get(name: str) -> Post:
         raise PostError(f"no post {name!r}; one of {', '.join(POSTS)}") from None
 
 
-__all__ = ["CYCLES", "POSTS", "UNITS", "WORK_OFFSETS", "Drill", "Move", "Post", "PostError", "Program",
-           "ToolBlock", "get", "validate"]
+__all__ = ["CYCLES", "POSTS", "UNITS", "WORK_OFFSETS", "Arc", "Drill", "Move", "Post", "PostError", "Program",
+           "Speed", "ToolBlock", "get", "validate"]

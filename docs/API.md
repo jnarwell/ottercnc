@@ -26,7 +26,13 @@ Long arrays and absolute paths are shortened with `…`.
   - everything else (reading, planning, simulating, loading a job, work zero, hold, STOP)
     works as for the UI.
 
-  Requests without the header are the UI's and behave exactly as they always have.
+  The person is the app's own window, and only that window: it holds a per-launch session
+  cookie (HttpOnly, SameSite=Strict) that it gets by opening a one-time link
+  (`/studio/?launch=<token>`, exchanged once for the cookie and then invalid). A plain GET of
+  a page gets no cookie and a "not signed in" page. A request with neither the header nor
+  the cookie is treated as an agent (`unidentified local process`): the switch, the token and
+  the rules above apply to it. Plain reads of machine state (status, twin state) stay open.
+  From source, `gserve.py` prints the link as `Open Studio: ...`.
 - **The AI assistant switch.** Agent requests are only served while the person has turned
   the AI assistant on (Studio settings, default off): otherwise every request with
   `X-Studio-Agent` gets `403 {"assistant": "off"}`. With pairing on (the default once enabled)
@@ -633,9 +639,12 @@ writers all read `cam/tools.py` (#101 is the ball end mill; #301/#302 are the V-
 
 ## 18. Studio: settings, machines, assistant and the guide pane
 
-Served by `tools/studioapi/` (mounted by gserve before the agent routes). Settings live in one
-JSON file: `$STUDIO_SETTINGS`, else `<data root>/studio/settings.json`, else
-`sim-runs/studio/settings.json` (`--sim`) or `studio-data/settings.json`.
+Served by `tools/studioapi/` (mounted by gserve before the agent routes). One set of settings
+per install: `$STUDIO_SETTINGS`, else `studio-data/settings.json` under the data root (setup
+answers, equipment, tools, the assistant; `studio-data/tester/` holds consent and the install
+id). On the simulator, its machine list and jobs (`machines`, `active_machine`, `open_jobs`,
+`recent_jobs`) are kept apart in `sim-runs/studio/settings.json`, since they name profiles
+and job documents that exist only there.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|

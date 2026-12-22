@@ -140,6 +140,10 @@
 .wizfoot { display: flex; gap: 8px; align-items: center; max-width: 820px; margin-top: 10px; }
 .stepline { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .stepline:last-child { border-bottom: 0; }
+.wizard .promptcard { border: 2px solid var(--warn); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-1, var(--bg-2)); }
+.wizard .promptcard > b { text-transform: uppercase; font-size: 11px; letter-spacing: .04em; color: var(--warn); }
+/* the toasts sit over the bottom right of the centre: while any is up, the wizard's buttons stay left of them */
+body:has(#toasts .toast) .center-pane .wizard { padding-right: 332px; }
 .stepline .sm { font-size: 11px; color: var(--text-2); }
 .strip { display: block; width: 100%; height: 120px; }
 .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-2); }
@@ -252,6 +256,7 @@
 .lcnc-add .pg .v .tin { flex: 1; }
 .lcnc { padding: 8px 12px 12px; }
 .lcnc .pg { grid-template-columns: 72px 1fr; }
+.lcnc .pg.pg3 { grid-template-columns: 32px 1fr 1fr; }
 /* Control's right panel: the machine line, then Jog first (one surface, 8 px grid) */
 .secbare { padding: 8px; border-bottom: 1px solid var(--line); }
 .mline { display: flex; align-items: center; gap: 8px; min-height: 32px; }

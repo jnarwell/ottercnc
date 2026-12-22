@@ -87,10 +87,27 @@ def audio(app) -> dict:
     return {"mic_peak": float(a["peak"]), "mic_clipping": bool(a.get("clipping"))}
 
 
-def observations(app, session: dict | None = None) -> dict:
+def haas(app, mid: str | None) -> dict:
+    """A Haas (read only): does it answer, and how many cut samples of programs OtterCNC wrote has
+    the watch seen (learn.haas_passive). A machine that is not a Haas here: no Haas answers."""
+    none = {"haas_answering": False, "haas_cut_samples": 0}
+    if not mid or app is None:
+        return none
+    from controllers import haas_api
+    from controllers.haas import HaasError
+    try:
+        haas_api.load_link(mid, haas_api._root(app))
+    except HaasError:  # not a Haas in this Studio
+        return none
+    w = haas_api.watch(app, mid)
+    fit = w.learner.fit() if w.learner is not None else {}
+    return {"haas_answering": w.last is not None, "haas_cut_samples": sum(int(f.get("n") or 0) for f in fit.values())}
+
+
+def observations(app, session: dict | None = None, mid: str | None = None) -> dict:
     """Live values for every auto check, plus the measured values already entered in the session
     (e.g. plate_thickness_mm), each under the key its Check observes."""
-    parts = (machine(_svc_status(app)), dial(app), gauge(app), audio(app))
+    parts = (machine(_svc_status(app)), dial(app), gauge(app), audio(app), haas(app, mid))
     obs = {k: v for p in parts for k, v in p.items() if k != C.MISSING}
     missing = {k: v for p in parts for k, v in (p.get(C.MISSING) or {}).items()}
     if missing:
@@ -100,3 +117,9 @@ def observations(app, session: dict | None = None) -> dict:
         if chk.kind == "measure" and ctx.get(chk.observe) is not None:
             obs[chk.observe] = ctx[chk.observe]
     return obs
+
+
+def sim_hint(app) -> dict | None:
+    """--sim: where the simulated dials are, so the setup steps can say where to jog the pin."""
+    b = getattr(app, "sim_bench", None)
+    return b.hint() if b is not None and hasattr(b, "hint") else None

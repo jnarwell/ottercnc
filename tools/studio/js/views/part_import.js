@@ -24,39 +24,138 @@ export function asCircle(pts) {
   return r > 0 && rs.every(x => Math.abs(x - r) / r < 0.02) ? { cx: r4(cx), cy: r4(cy), dia: r4(2 * r) } : null;
 }
 
-function closedShapes(entities) {
+export const JOIN_TOL = 0.02; // mm: line and arc ends this close are one corner
+
+function closedShapes(entities, extra = []) {
   const out = [];
   for (const e of entities) {
     if (e.kind === 'rect') out.push({ pts: [[e.x, e.y], [e.x + e.w, e.y], [e.x + e.w, e.y + e.h], [e.x, e.y + e.h]], rect: true });
     else if (e.kind === 'circle') out.push({ circle: { cx: e.cx, cy: e.cy, dia: 2 * e.r }, pts: Array.from({ length: 24 }, (_, k) => [e.cx + e.r * Math.cos((k * Math.PI) / 12), e.cy + e.r * Math.sin((k * Math.PI) / 12)]) });
-    else if (e.kind === 'poly' && e.closed && e.pts.length >= 3) out.push({ pts: e.pts });
+    else if (e.kind === 'poly' && e.closed && e.pts.length >= 3) out.push({ pts: dropRepeat(e.pts) });
   }
+  for (const pts of extra) out.push({ pts });
   return out;
 }
+const near = (p, q, tol) => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
+const dropRepeat = pts => (pts.length > 3 && near(pts[0], pts[pts.length - 1], 1e-9) ? pts.slice(0, -1) : pts);
 
-/** DXF / SVG entities -> draft: the largest closed shape is the outline, circles inside are holes,
- *  other closed shapes inside are through cut-outs (pockets cut to full depth). Coordinates move so the
- *  outline's front-left corner is 0, 0. Open lines are counted and left out. */
+/** open lines and arcs whose ends meet (within tol) chained into closed loops, as CAD exports draw
+ *  outlines. -> {loops: [pts], open: number of pieces left unjoined} */
+export function joinOpen(entities, tol = JOIN_TOL) {
+  let chains = entities.filter(e => e.kind === 'poly' && !e.closed && e.pts.length >= 2).map(e => e.pts.slice());
+  const loops = [];
+  const key = p => `${Math.round(p[0] / tol)},${Math.round(p[1] / tol)}`;
+  const isLoop = c => c.length >= 4 && near(c[0], c[c.length - 1], tol);
+  chains = chains.filter(c => { if (isLoop(c)) { loops.push(c.slice(0, -1)); return false; } return true; });
+  let merged = true;
+  while (merged && chains.length > 1) {
+    merged = false;
+    const idx = new Map(); // grid cell -> [chain index, which end]
+    chains.forEach((c, i) => { for (const [end, p] of [[0, c[0]], [1, c[c.length - 1]]]) { const k = key(p); if (!idx.has(k)) idx.set(k, []); idx.get(k).push([i, end]); } });
+    const dead = new Set();
+    const find = (p, self) => {
+      const [gx, gy] = [Math.round(p[0] / tol), Math.round(p[1] / tol)];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const [i, end] of idx.get(`${gx + dx},${gy + dy}`) || []) {
+        if (i === self || dead.has(i)) continue;
+        const c = chains[i];
+        if (near(end ? c[c.length - 1] : c[0], p, tol)) return [i, end];
+      }
+      return null;
+    };
+    for (let i = 0; i < chains.length; i++) {
+      if (dead.has(i)) continue;
+      let c = chains[i];
+      for (let hit = find(c[c.length - 1], i); hit && !isLoop(c); hit = find(c[c.length - 1], i)) {
+        const [j, end] = hit;
+        const o = end ? chains[j].slice().reverse() : chains[j];
+        c = c.concat(o.slice(1));
+        dead.add(j); merged = true;
+      }
+      for (let hit = isLoop(c) ? null : find(c[0], i); hit && !isLoop(c); hit = find(c[0], i)) {
+        const [j, end] = hit;
+        const o = end ? chains[j] : chains[j].slice().reverse();
+        c = o.slice(0, -1).concat(c);
+        dead.add(j); merged = true;
+      }
+      chains[i] = c;
+    }
+    chains = chains.filter((c, i) => !dead.has(i));
+    chains = chains.filter(c => { if (isLoop(c)) { loops.push(c.slice(0, -1)); return false; } return true; });
+  }
+  return { loops, open: chains.length };
+}
+
+function inside(pt, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+/** shape a lies inside shape b (a smaller, and its points inside b) */
+function within(a, b) {
+  if (a.area >= b.area) return false;
+  const A = a.box, B = b.box;
+  if (A[0] < B[0] || A[1] < B[1] || A[2] > B[2] || A[3] > B[3]) return false;
+  const probe = a.pts.length > 6 ? [a.pts[0], a.pts[Math.floor(a.pts.length / 3)], a.pts[Math.floor((2 * a.pts.length) / 3)]] : a.pts;
+  return probe.every(p => inside(p, b.pts));
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** DXF / SVG entities -> draft. Lines and arcs that meet are joined into closed loops first. The
+ *  outline is the closed shape that holds the others (the largest of those that no other shape
+ *  holds); shapes outside it are left out and said so. Inside it, nesting decides: a shape directly
+ *  inside the outline is cut (a circle is a hole, anything else a pocket cut through), a shape
+ *  inside that is an island left standing (its pocket is then cut half the thickness so the island
+ *  stays joined to the part), a shape inside an island is cut again. Coordinates move so the
+ *  outline's front-left corner is 0, 0. */
 export function draftFromPolys(parsed, thickness) {
   const ents = parsed.entities || [];
-  const shapes = closedShapes(ents);
+  const joined = joinOpen(ents);
+  const shapes = closedShapes(ents, joined.loops);
   const notes = [];
-  const open = ents.filter(e => e.kind === 'poly' && !e.closed).length;
-  if (open) notes.push(`${open} open lines left out`);
-  if (!shapes.length) throw new Error('no closed shapes in the drawing: Studio needs an outline');
-  const outer = shapes.reduce((a, b) => (area(b.pts) > area(a.pts) ? b : a));
+  if (joined.loops.length) notes.push(`${plural(joined.loops.length, 'outline', 'outlines')} joined from lines and arcs`);
+  if (joined.open) notes.push(`${plural(joined.open, 'open line', 'open lines')} left out (the ends do not meet)`);
+  const skipped = Object.entries(parsed.skipped || {});
+  if (skipped.length) notes.push(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`);
+  if (!shapes.length) throw new Error('no closed shapes in the drawing: OtterCNC needs an outline');
+  for (const sh of shapes) {
+    sh.area = area(sh.pts);
+    const xs = sh.pts.map(p => p[0]), ys = sh.pts.map(p => p[1]);
+    sh.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  // nesting: each shape's parent is the smallest shape that holds it
+  const order = [...shapes].sort((p, q) => q.area - p.area);
+  for (let i = 0; i < order.length; i++) { // the smallest holder is the last bigger shape that holds it
+    const sh = order[i];
+    sh.parent = null;
+    for (let j = i - 1; j >= 0; j--) if (within(sh, order[j])) { sh.parent = order[j]; break; }
+  }
+  const roots = shapes.filter(sh => !sh.parent);
+  const outer = roots.reduce((p, q) => (q.area > p.area ? q : p));
+  const depthIn = sh => { let d = 0; for (let x = sh; x && x !== outer; x = x.parent) d++; return sh === outer || inTree(sh) ? d : -1; };
+  const inTree = sh => { for (let x = sh.parent; x; x = x.parent) if (x === outer) return true; return false; };
+  const outside = shapes.filter(sh => sh !== outer && !inTree(sh)).length;
+  if (outside) notes.push(`${plural(outside, 'shape', 'shapes')} outside the outline left out`);
   const x0 = Math.min(...outer.pts.map(p => p[0])), y0 = Math.min(...outer.pts.map(p => p[1]));
   const mv = p => [r4(p[0] - x0), r4(p[1] - y0)];
   const draft = { thickness, holes: [], pockets: [], slots: [], text: [] };
-  const oc = outer.circle;
-  draft.outline = outer.rect ? { rect: [r4(Math.max(...outer.pts.map(p => p[0])) - x0), r4(Math.max(...outer.pts.map(p => p[1])) - y0)] } : { polygon: (oc ? outer.pts : outer.pts).map(mv) };
-  for (const s of shapes) {
-    if (s === outer) continue;
-    const c = s.circle || asCircle(s.pts);
-    if (c) draft.holes.push({ x: r4(c.cx - x0), y: r4(c.cy - y0), dia: r4(c.dia) });
-    else draft.pockets.push({ polygon: s.pts.map(mv), depth: thickness });
+  draft.outline = outer.rect ? { rect: [r4(Math.max(...outer.pts.map(p => p[0])) - x0), r4(Math.max(...outer.pts.map(p => p[1])) - y0)] } : { polygon: outer.pts.map(mv) };
+  let through = 0, withIslands = 0;
+  const half = r4(Math.round((thickness / 2) * 10) / 10 || thickness / 2);
+  for (const sh of shapes) {
+    const d = depthIn(sh);
+    if (d <= 0 || d % 2 === 0) continue; // the outline, shapes outside it, islands
+    const islands = shapes.filter(x => x.parent === sh);
+    const c = sh.circle || asCircle(sh.pts);
+    if (c && !islands.length) { draft.holes.push({ x: r4(c.cx - x0), y: r4(c.cy - y0), dia: r4(c.dia) }); continue; }
+    const pk = { polygon: sh.pts.map(mv), depth: islands.length ? half : thickness };
+    if (islands.length) { pk.islands = islands.map(x => x.pts.map(mv)); withIslands++; } else through++;
+    draft.pockets.push(pk);
   }
-  if (draft.pockets.length) notes.push(`${draft.pockets.length} inner shapes cut through: change their depth by asking your assistant or editing the drawing`);
+  if (through) notes.push(`${plural(through, 'inner shape', 'inner shapes')} cut through: change the depth on the Part step`);
+  if (withIslands) notes.push(`${plural(withIslands, 'pocket keeps its island', 'pockets keep their islands')} standing, cut ${half} mm deep: change the depth on the Part step`);
   if (parsed.note) notes.push(parsed.note);
   return { draft, notes };
 }

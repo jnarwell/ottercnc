@@ -247,6 +247,8 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .setup-sub { font-size: 13px; font-weight: 600; margin: 4px 0 0; }
 .setup-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .setup-row .setup-in:not(.short) { flex: 1 1 240px; width: auto; }
+.setup-row > .btn { align-self: stretch; height: auto; min-height: 30px; padding-left: 14px; padding-right: 14px; }   /* as tall as the field beside it */
+.setup-more > a.btn.ghost { padding-left: 0; }   /* the Data notice link lines up with the text above */
 .setup-list { display: flex; flex-direction: column; gap: 8px; }
 .setup-found { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
 .setup-found.dim { opacity: .6; }

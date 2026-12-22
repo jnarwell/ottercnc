@@ -83,7 +83,8 @@ def _search(report: dict) -> dict:
                     "frontier": [pick(r) for r in fx["frontier"]], "chosen": pick(fx["chosen"]),
                     "chosen_on_frontier": fx["chosen_on_frontier"], "rejected": fx["rejected"],
                     "priority": fx["priority"], "tolerance_mm": fx["tolerance_mm"],
-                    "stickout_hint": fx.get("stickout_hint"), "assembly": fx.get("assembly"),
+                    "stickout_hint": fx.get("stickout_hint"),
+                    "tolerance_hint": fx.get("tolerance_hint"), "assembly": fx.get("assembly"),
                     "cut_direction": fx.get("cut_direction"), "open_theses": fx.get("open_theses")}
     return out
 
@@ -220,12 +221,14 @@ def _post(app, b: dict, root: Path | None, progress=None) -> dict:
             "job_ids": _simjobs.job_ids(app, out), "sim": _simjobs.is_sim(app)}
 
 
-def _library(app) -> list[dict] | None:
-    """The shop's tool library, synced into the planner's tools (None without a server app)."""
+def _library(app, machine: str | None = None) -> list[dict] | None:
+    """The tool library plans for this machine use (the shop's, or a Haas's control table),
+    synced into the planner's tools (None without a server app)."""
     if app is None:
         return None
     from intent import toollib as TL
-    lib = TL.load(TL.path_for(app))
+    from intent import toolsapi
+    lib = toolsapi.library_for(app, machine)
     TL.sync(lib)
     return lib
 
@@ -265,11 +268,12 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             spec = b.get("job_spec", b)
             if isinstance(spec, dict) and not spec.get("machine"):
                 spec = {**spec, "machine": _default_machine(app)}
+        mach = spec.get("machine") if route in ("optimize", "solve") and isinstance(spec, dict) else None
         if route == "optimize":
-            _library(app)
+            _library(app, mach)
             work = lambda rep: optimize(spec, root, rep)  # noqa: E731
         elif route == "solve":
-            lib = _library(app)
+            lib = _library(app, mach)
 
             def work(rep, spec=spec, lib=lib):
                 d = solve(spec, root, rep, lib)

@@ -1,5 +1,4 @@
-"""Version and the About box text, including the licence plan (draft LICENSE files are separate
-work; this is what the About box says until they exist)."""
+"""Version, build and the About box text."""
 from __future__ import annotations
 
 import json
@@ -7,20 +6,13 @@ from pathlib import Path
 
 from . import paths
 
-VERSION_FILE = "version.json"  # written by build.sh: {"version", "commit", "built"}
+VERSION_FILE = "version.json"  # written by build.sh: {"version", "build", "commit", "built"}
 
-LICENCE_PLAN = """Licences (plan, pending the LICENSE files)
-
-OtterCNC, the application (server, UI, desktop shell): GPL-3.0-or-later.
-The standard layer (machine-profile schema, intent/job spec, agent API schemas and the
-MCP tool definitions): Apache-2.0, so other tools can read and write the same files.
-
-Bundled third-party software keeps its own licence:
-Python (PSF-2.0), PyObjC (MIT), NumPy (BSD-3-Clause), OpenCV (Apache-2.0),
-Shapely and GEOS (BSD-3-Clause / LGPL-2.1), pyserial (BSD-3-Clause),
-sounddevice and PortAudio (MIT), fontTools (MIT), svgelements (MIT), MCP SDK (MIT),
-pydantic (MIT), three.js (MIT), PyInstaller bootloader (GPL-2.0 with the bootloader exception).
-"""
+THIRD_PARTY = ("Includes Python (PSF-2.0), PyObjC (MIT), NumPy (BSD-3-Clause), OpenCV (Apache-2.0), "
+               "Shapely and GEOS (BSD-3-Clause, LGPL-2.1), pyserial (BSD-3-Clause), sounddevice and "
+               "PortAudio (MIT), fontTools (MIT), svgelements (MIT), MCP SDK (MIT), pydantic (MIT), "
+               "three.js (MIT) and the PyInstaller bootloader (GPL-2.0 with its exception).")
+COPYRIGHT = "Jamie Marwell and contributors. GPL-3.0-or-later (app), Apache-2.0 (formats, adapters, agent API)."
 
 
 def version_info() -> dict:
@@ -34,9 +26,19 @@ def version_info() -> dict:
     return {"version": "0.1.0-dev", "commit": "source", "built": ""}
 
 
+def build_text(v: dict | None = None) -> str:
+    """'build 16 (637431d)': the running build, as the release feed numbers it."""
+    v = version_info() if v is None else v
+    b = str(v.get("build") or "").strip()
+    return f"build {b} ({v.get('commit')})" if b else str(v.get("commit"))
+
+
+def version_text(v: dict | None = None) -> str:
+    v = version_info() if v is None else v
+    return f"Version {v.get('version')}, {build_text(v)}"
+
+
 def about_lines(machine_label: str) -> str:
     v = version_info()
-    head = (f"Version {v.get('version')} ({v.get('commit')}{', built ' + v['built'] if v.get('built') else ''})\n"
-            f"Machine: {machine_label}\n\n"
-            "You say what must be achieved; the software decides what the machine does.\n\n")
-    return head + LICENCE_PLAN
+    built = f"Built {v['built']}. " if v.get("built") else ""
+    return f"{version_text(v)}\n{built}Machine: {machine_label}\n\n{COPYRIGHT}\n\n{THIRD_PARTY}\n"

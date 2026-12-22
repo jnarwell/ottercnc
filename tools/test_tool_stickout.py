@@ -81,3 +81,45 @@ def test_a_plan_that_misses_on_deflection_names_the_stickout_that_would_hold():
     # and the suggestion holds: at that stick-out the sweep finds a plan
     TL.sync([_entry("102", stickout_mm=hint["needed_mm"])])
     assert optimize.sweep(_tight_spec(), seed_shapeoko_4xl())["features"]["p"]["feasible"] > 0
+
+
+# ---- reach (hunt cam B1): a cut deeper than the flutes, or than the stick-out less the collet
+# clearance, is refused with the reason, and a longer tool is chosen when the job has one
+
+def _deep_spec(depth, tools=("201",), kind="pocket"):
+    geo = {"rect": [10, 10, 50, 40]}
+    return SP.from_dict({"name": "deep", "stock": {"x": 100, "y": 80, "z": 40.0, "material": "6061"},
+                         "tools": list(tools),
+                         "features": [{"id": "p", "kind": kind, "geometry": geo, "depth": depth,
+                                       "intent": {"tolerance_mm": 0.2, "priority": "balanced"}}]})
+
+
+def test_a_pocket_deeper_than_the_tool_reaches_gets_no_plan_and_says_why():
+    TL.sync([_entry("201")])  # the shop's T201: 19 mm flute, 19 mm out of the collet
+    assert M.reach_mm(optimize.TOOLS["201"]) == pytest.approx(19.0 - M.COLLET_CLEAR_MM)
+    fx = optimize.sweep(_deep_spec(35.0), seed_shapeoko_4xl())["features"]["p"]
+    assert fx["feasible"] == 0 and fx["chosen"] is None
+    top = next(iter(fx["rejected"]))
+    assert top.startswith("reach: 35 mm deep is past T201's reach of 17 mm"), fx["rejected"]
+    # the solver refuses the feature (no toolpath is built for it)
+    from intent import solve
+    plan = solve.solve(_deep_spec(35.0), seed_shapeoko_4xl())
+    assert not plan.ok and not plan.jobs and plan.no_plan[0]["feature"] == "p"
+    # flute length alone binds too: a long stick-out does not let short flutes cut deeper
+    TL.sync([_entry("201", stickout_mm=60.0)])
+    fx = optimize.sweep(_deep_spec(35.0), seed_shapeoko_4xl())["features"]["p"]
+    assert fx["feasible"] == 0 and "19 mm of flute" in next(iter(fx["rejected"]))
+
+
+def test_a_longer_tool_in_the_job_is_picked_for_a_deep_pocket():
+    TL.sync([_entry("201"), _entry("long", dia_mm=6.35, flutes=2, stickout_mm=50.0, flute_len_mm=40.0)])
+    fx = optimize.sweep(_deep_spec(35.0, tools=("201", "long")), seed_shapeoko_4xl())["features"]["p"]
+    assert fx["chosen"] and fx["chosen"]["tool"] == "long"
+    # and at 6 mm both reach
+    fx = optimize.sweep(_deep_spec(6.0, tools=("201",)), seed_shapeoko_4xl())["features"]["p"]
+    assert fx["chosen"] and fx["chosen"]["tool"] == "201"
+
+
+def test_library_flute_length_reaches_the_planner():
+    TL.sync([_entry("201", flute_len_mm=10.0)])
+    assert optimize.TOOLS["201"].flute_len == 10.0

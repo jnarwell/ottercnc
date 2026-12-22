@@ -16,6 +16,7 @@ from dataclasses import dataclass
 DEFAULT_URL = os.environ.get("STUDIO_URL", "http://localhost:8765")
 AGENT_HEADER = "X-Studio-Agent"
 TIMEOUT_S = 30.0
+HEARTBEAT_S = 15.0  # the MCP server checks in this often while its client runs (studioapi.guide)
 
 
 LIVE_PORT = 8765  # the port the real machine's Studio serves on
@@ -36,13 +37,43 @@ def write_discovery(data_root: Path, port: int, sim: bool) -> Path:
     return p
 
 
+def _alive(pid) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return True  # an older file without a pid: let the connection decide
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError):
+        return True
+    return True
+
+
 def discovered_url(data_root: Path) -> str | None:
+    """The running Studio's URL, or None when none is running (no file, or the file a Studio
+    that quit or crashed left behind)."""
     try:
         d = json.loads((Path(data_root) / DISCOVERY).read_text())
         port = int(d["port"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    if not _alive(d.get("pid")):
+        return None
     return f"http://localhost:{port}" if 0 < port < 65536 else None
+
+
+def clear_discovery(data_root: Path) -> None:
+    """At quit: take the file away if this process wrote it."""
+    p = Path(data_root) / DISCOVERY
+    try:
+        if json.loads(p.read_text()).get("pid") == os.getpid():
+            p.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+NOT_RUNNING = "OtterCNC is not running: open OtterCNC, then try again"
+NO_STUDIO_URL = "http://localhost:9"  # before a Studio is found: refused at once, then looked up again
 
 
 def target_note(url: str) -> str:
@@ -76,7 +107,11 @@ class Reply:
 
 
 class Client:
-    def __init__(self, url: str = DEFAULT_URL, agent: str | None = None, timeout: float = TIMEOUT_S) -> None:
+    def __init__(self, url: str = DEFAULT_URL, agent: str | None = None, timeout: float = TIMEOUT_S,
+                 data_root: Path | None = None) -> None:
+        # data_root: the packaged app's MCP server finds Studio there at each request that fails
+        # to connect, so a Studio started (or restarted on a new port) later is still found
+        self.data_root = data_root
         u = urllib.parse.urlsplit(url)
         if u.scheme not in ("http", "https") or not u.netloc:
             raise StudioError(f"bad server URL {url!r} (e.g. http://localhost:8765)")
@@ -88,7 +123,17 @@ class Client:
     def _tok(self) -> dict:
         return {"X-Studio-Token": self.token} if self.token else {}
 
-    def _req(self, method: str, path: str, body=None, query: dict | None = None, timeout: float | None = None) -> Reply:
+    def _rediscover(self) -> bool:
+        if self.data_root is None:
+            return False
+        url = discovered_url(self.data_root)
+        if url and url != self.url:
+            self.url = url
+            return True
+        return False
+
+    def _req(self, method: str, path: str, body=None, query: dict | None = None, timeout: float | None = None,
+             _retry: bool = True) -> Reply:
         q = {k: v for k, v in (query or {}).items() if v is not None}
         url = self.url + path + (("?" + urllib.parse.urlencode(q)) if q else "")
         data = None
@@ -103,6 +148,10 @@ class Client:
         except urllib.error.HTTPError as e:
             return Reply(e.code, self._decode(e.read(), e.headers.get("Content-Type", "") if e.headers else ""))
         except (urllib.error.URLError, OSError) as e:
+            if _retry and self._rediscover():
+                return self._req(method, path, body, query, timeout, _retry=False)
+            if self.data_root is not None and discovered_url(self.data_root) is None:
+                raise StudioError(NOT_RUNNING) from e
             raise StudioError(f"cannot reach Studio at {self.url}: {getattr(e, 'reason', e)}") from e
 
     @staticmethod

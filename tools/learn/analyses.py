@@ -75,7 +75,10 @@ def _summaries(result: dict) -> dict[str, dict]:
 
 
 def _find(summ: dict[str, dict], prefix: str, axis_tag: str = "") -> tuple[str, dict]:
-    hits = [(k, v) for k, v in summ.items() if k.startswith(prefix) and (not axis_tag or k.endswith(axis_tag))]
+    # the X suites name their tests by the dial's side (M2-reversal-X+, suites.suites("X+")): the tag
+    # matches with or without it
+    hits = [(k, v) for k, v in summ.items() if k.startswith(prefix)
+            and (not axis_tag or k.endswith(axis_tag) or k[:-1].endswith(axis_tag) and k[-1] in "+-")]
     if not hits:
         raise NoData(f"no {prefix}{'*' + axis_tag if axis_tag else ''} summary in the recording")
     return hits[-1]
@@ -137,7 +140,7 @@ def motion_timing(result: dict, ctx: dict) -> list[dict]:
     declared accel and max rate; moves that take longer say the machine cannot follow them."""
     if "serial_log" in result:
         import serial_stats
-        result = serial_stats.analyse(str(result["serial_log"]))
+        result = serial_stats.analyse(str(result["serial_log"]), result.get("t0"), result.get("t1"))
     moves = result.get("moves") or []
     out = []
     for a in "xyz":

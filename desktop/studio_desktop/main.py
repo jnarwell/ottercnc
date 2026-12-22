@@ -69,11 +69,16 @@ def _mcp(args: list[str]) -> None:
         sys.path.insert(0, code)
     from agentapi import client as CL
     from agentapi import mcp_server
-    url = os.environ.get("STUDIO_URL") or CL.discovered_url(root)
-    if not url:
-        raise SystemExit("Studio is not running (no run/studio-url.json under "
-                         f"{root}): open Studio, then start the assistant again")
-    mcp_server.main(["--url", url])
+    url = os.environ.get("STUDIO_URL")
+    if url:
+        return mcp_server.main(["--url", url])
+    # the running Studio's address is looked up again whenever it cannot be reached, so an
+    # assistant started before OtterCNC (or kept across a relaunch) still finds it; until then
+    # every tool answers "OtterCNC is not running"
+    url = CL.discovered_url(root) or CL.NO_STUDIO_URL
+    if url == CL.NO_STUDIO_URL:
+        print(f"{CL.NOT_RUNNING} (no Studio found under {root})", file=sys.stderr, flush=True)
+    mcp_server.main(["--url", url, "--data-root", str(root)])
 
 
 VALUE_OPTS = ("--machine", "--data-root")

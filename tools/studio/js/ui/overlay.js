@@ -42,17 +42,20 @@ function place(el, anchor, at, align) {
 // data-tip on any element; data-why = the reason it is disabled; data-cmd = a command id (its
 // label, key and id shown). 500 ms delay.
 export function installTooltips() {
-  let t = 0, tipEl = null, over = null;
+  let t = 0, tipEl = null, over = null, pressedAt = null;
   const hide = () => { clearTimeout(t); if (tipEl) tipEl.remove(); tipEl = null; };
   document.addEventListener('pointerover', e => {
     const el = e.target.closest && e.target.closest('[data-tip],[data-why],[data-cmd]');
     if (el === over) return;
     over = el;
     hide();
-    if (!el) return;
+    // a click that repaints puts a new element under a pointer that has not moved: no tip for it
+    // until the pointer moves (else it sits over what the click just changed)
+    if (!el || (pressedAt && e.clientX === pressedAt[0] && e.clientY === pressedAt[1])) return;
     t = setTimeout(() => show(el), 500);
   });
-  document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('pointermove', e => { if (pressedAt && (e.clientX !== pressedAt[0] || e.clientY !== pressedAt[1])) pressedAt = null; }, true);
+  document.addEventListener('pointerdown', e => { pressedAt = [e.clientX, e.clientY]; hide(); }, true);
   document.addEventListener('keydown', hide, true);
   function show(el) {
     if (!el.isConnected) return;
@@ -112,20 +115,45 @@ export function menu(items, anchor, { at = null, align } = {}) {
 // ---------------------------------------------------------------- toasts + notification centre
 const history = [];
 const histListeners = new Set();
-export function toast(text, kind = 'info', { title = '', sticky = null, actions = [] } = {}) {
+// every toast leaves on its own: errors stay longest, a pointer over one holds it; the same message
+// again counts up on the one already shown instead of stacking a copy. Only an explicit
+// sticky: true (a STOP that Studio cannot carry out itself) waits for the person.
+export const TOAST_MS = { ok: 5000, info: 6000, warn: 10000, bad: 15000 };
+export const TOAST_MAX = 4;
+export function toast(text, kind = 'info', { title = '', sticky = false, actions = [] } = {}) {
   const host = document.getElementById('toasts');
-  const keep = sticky ?? (kind === 'bad' || kind === 'warn');
+  const key = `${kind}\u0000${title}\u0000${text}`;
+  const same = [...host.children].find(x => x.dataset.key === key);
+  if (same && !actions.length) {
+    const n = (+same.dataset.count || 1) + 1;
+    same.dataset.count = String(n);
+    const c = same.querySelector('.tcount');
+    if (c) { c.textContent = `×${n}`; c.hidden = false; }
+    host.append(same);   // the newest is at the bottom of the stack
+    same._arm && same._arm();
+    note(text, kind, title);
+    return same;
+  }
   const close = iconBtn('close', 'Dismiss', () => el.remove());
-  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status' },
-    h('div', { class: 'tx' }, title ? h('b', {}, title) : null, h('span', {}, text),
+  const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status', 'data-key': key },
+    h('div', { class: 'tx' }, title ? h('b', {}, title) : null, h('span', {}, text), h('span', { class: 'tcount', hidden: true }),
       actions.length ? h('div', { class: 'acts' }, actions) : null), close);
   host.append(el);
-  while (host.children.length > 5) host.firstChild.remove();
-  if (!keep) setTimeout(() => el.remove(), 6000);
+  while (host.children.length > TOAST_MAX) host.firstChild.remove();
+  if (!sticky) {
+    let t = 0;
+    el._arm = () => { clearTimeout(t); t = setTimeout(() => el.remove(), TOAST_MS[kind] || TOAST_MS.info); };
+    el.addEventListener('pointerenter', () => clearTimeout(t));
+    el.addEventListener('pointerleave', () => el._arm());
+    el._arm();
+  }
+  note(text, kind, title);
+  return el;
+}
+function note(text, kind, title) {
   history.unshift({ t: new Date(), text, kind, title });
   history.length = Math.min(history.length, 100);
-  histListeners.forEach(fn => fn());
-  return el;
+  histListeners.forEach(fn => fn(history[0]));
 }
 export const notifications = () => history.slice();
 export function onNotify(fn) { histListeners.add(fn); }

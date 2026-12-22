@@ -4,35 +4,85 @@
 // override, abort) beside the live twin; Check measures only the features marked fit / tolerance
 // and sends the result against the prediction to the machine's profile history.
 import { h, icon, fmt } from '../core/dom.js';
-import { button, stepper, field } from '../ui/components.js';
+import { button, field } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import * as C from '../core/commands.js';
 import { runTask, taskBar } from '../ws/tasks.js';
 import { stockFrame } from '../ws/doc.js';
-import { fmtTol } from '../ws/units.js';
-import { SETUP_ITEMS as ITEMS, setupProgress, checkRows, ownProgram } from './flow_logic.js';
+import { fmtTol, sizeText, lenText } from '../ws/units.js';
+import { SETUP_ITEMS, HAAS_SETUP_ITEMS, setupProgress, checkRows, ownProgram, reachProblems, checkBlocked, toolsInOrder, toolWords } from './flow_logic.js';
+import { lenStepper } from './part_edit.js';
 import { playerView } from '../ui/player.js';
 import { emptyState } from '../ws/mfg_sim.js';
 import { isHaas } from '../ws/control_haas.js';
 import { haasCut } from './job_haas.js';
+import { plainError } from '../core/humane.js';
+
+const fmtLenU = (mm, u) => (u === 'in' ? (mm / 25.4).toFixed(4) : fmt(mm, 2));
 
 export function setupStep(app, job) {
-  let emitting = null;
+  let emitting = null, zeroSig = null, haasCtl = null;
+  const onHaas = () => isHaas(app, job.doc().machine);   // jog, tools and offsets happen at the control
+  const ITEMS_ = () => (onHaas() ? HAAS_SETUP_ITEMS : SETUP_ITEMS);
   const items = () => (job.doc().job.setup && job.doc().job.setup.items) || {};
   const tick = (k, v = true) => {
-    job.setJob(`setup: ${k}`, j => { const it = { ...((j.setup || {}).items || {}), [k]: v }; return { ...j, setup: { ...(j.setup || {}), items: it, done: ITEMS.every(([x]) => it[x]) } }; });
-    if (v) job.log('setup', `${(ITEMS.find(x => x[0] === k) || [k, k])[1]} done`);
+    // every item ticked again after a change: the setup is redone, so it is no longer stale
+    job.setJob(`setup: ${k}`, j => { const it = { ...((j.setup || {}).items || {}), [k]: v }; const done = ITEMS_().every(([x]) => it[x]);
+      return { ...j, setup: { ...(j.setup || {}), items: it, done }, stale: done ? (j.stale || []).filter(x => x !== 'setup') : j.stale }; });
+    if (v) job.log('setup', `${(ITEMS_().find(x => x[0] === k) || [k, k])[1]} done`);
     job.paint();
   };
   const tw = () => app.getState().twin || {};
+  /** the Haas's own work offset, as read from the control (machines/<id>/control.json) */
+  function haasOffset() {
+    const mid = job.doc().machine;
+    if (!haasCtl || haasCtl.id !== mid) {
+      haasCtl = { id: mid, data: null };
+      app.get(`/api/haas/${mid}/control`).then(r => { if (haasCtl.id === mid) { haasCtl.data = r.ok ? r.data : {}; job.paint(); } });
+    }
+    return haasCtl.data;
+  }
+
+  function haasBody(k) {
+    const p = job.doc().job.plan;
+    const res = p && app.views.job.planResults()[p.alt];
+    if (k === 'tool') {
+      const tools = res ? [...new Set(Object.values(res.choices || {}).filter(Boolean).map(c => c.tool))] : [];
+      return h('div', { class: 'row wrap' }, h('span', {}, tools.length ? `Tools: ${tools.join(', ')}. Cut shows the T number each one gets.` : 'Plan the job to see which tools it uses.'),
+        button('Tools are loaded', { icon: 'check', onClick: () => tick('tool') }));
+    }
+    if (k === 'zero') {
+      const c = haasOffset();
+      const g54 = c && c.work_offsets && c.work_offsets.G54;
+      const at = c && c.read_at ? ` (read ${String(c.read_at).slice(0, 16).replace('T', ' ')})` : '';
+      return h('div', { class: 'row wrap' },
+        h('span', { class: 'note' }, g54 ? `G54 on the control: X${fmt(g54[0], 3)} Y${fmt(g54[1], 3)} Z${fmt(g54[2], 3)} mm${at}.` : 'Set it at the control. OtterCNC reads offsets when it reads the control.'),
+        button('Work offset is set', { icon: 'check', onClick: () => tick('zero') }));
+    }
+    if (k === 'post') return postBody(res, false);
+    const label = { material: 'My blank is at least this', space: 'It fits', clamps: 'Clear of every cut' }[k];
+    return label ? h('div', { class: 'row wrap' }, button(label, { icon: 'check', onClick: () => tick(k) })) : null;
+  }
+  function postBody(res, load) {
+    if (emitting) return taskBar(emitting.t, { label: 'Writing the job', onCancel: () => emitting.ctl && emitting.ctl.cancel() });
+    const posted = job.doc().job.setup && job.doc().job.setup.job_id;
+    const planned = !!job.doc().job.plan;
+    // the plan's moves live only while the app is open: say so and offer the way back, never a grey button alone
+    if (!res) return h('div', { class: 'row wrap' }, h('span', { class: 'note' }, posted ? 'The job is written. To write it again, plan it again first: OtterCNC keeps the plan\'s moves only while it is open.'
+      : planned ? 'OtterCNC was restarted since this plan was made, so its moves are gone. Plan again (the same choices come back), then write the job.' : 'Plan the job first, then write it here.'),
+      button(planned ? 'Plan again' : 'Go to Plan', { icon: 'solve', kind: posted ? '' : 'primary', onClick: () => job.go('plan') }));
+    return h('div', { class: 'row wrap' }, posted ? h('span', { class: 'note ok' }, load ? 'Written and loaded in Control.' : 'Written. Cut saves it as a program for the control.') : null,
+      button(posted ? 'Write it again' : load ? 'Write and load the job' : 'Write the job', { icon: 'nc', kind: posted ? '' : 'primary', onClick: () => post(res, load) }));
+  }
 
   function body(k) {
+    if (onHaas()) return haasBody(k);
     const doc = job.doc();
     const st = doc.setups[0].stock;
     if (k === 'material') {
       const fr = stockFrame(doc.setups[0]);
-      return h('div', { class: 'row wrap' }, h('span', {}, `Needs a blank of at least ${fmt(fr.x, 1)} × ${fmt(fr.y, 1)} × ${fmt(fr.z, 2)} mm.`),
-        st.mode === 'model' ? field('Margin each side', stepper({ value: st.sides || 0, step: 1, min: 0, max: 100, unit: 'mm', digits: 1, label: 'Margin each side', width: '110px',
+      return h('div', { class: 'row wrap' }, h('span', {}, `Needs a blank of at least ${sizeText([fr.x, fr.y, fr.z], app.units(), 1)}.`),
+        st.mode === 'model' ? field('Margin each side', lenStepper(app, { value: st.sides || 0, step: 1, min: 0, max: 100, digits: 1, label: 'Margin each side', width: '110px',
           onChange: v => { job.edit('stock margin', d => Object.freeze({ ...d, setups: d.setups.map((s, i) => (i ? s : { ...s, stock: { ...s.stock, sides: v } })) })); job.stale('part'); } })) : null,
         button('My blank is at least this', { icon: 'check', onClick: () => tick('material') }));
     }
@@ -50,33 +100,32 @@ export function setupStep(app, job) {
     if (k === 'tool') {
       const p = job.doc().job.plan;
       const res = p && app.views.job.planResults()[p.alt];
-      const tools = res ? [...new Set(Object.values(res.choices || {}).filter(Boolean).map(c => c.tool))] : [];
-      return h('div', { class: 'row wrap' }, h('span', {}, tools.length ? `Tools: ${tools.map(t => `T${t}`).join(', ')} (first: T${tools[0]})` : 'Plan again to see which tool goes in first.'),
+      const tools = res ? toolsInOrder(res) : [];
+      return h('div', { class: 'row wrap' }, h('span', {}, tools.length ? `First: ${toolWords(tools[0])}${tools.length > 1 ? `. Then ${tools.slice(1).map(toolWords).join(', ')}` : ''}.` : 'Plan again to see which tool goes in first.'),
         button('Tool is in', { icon: 'check', onClick: () => tick('tool') }));
     }
     if (k === 'zero') {
       const wz = tw().work_zero;
       const set = wz && wz.every(v => v != null);
-      return h('div', { class: 'row wrap' }, h('span', { class: `note ${set ? 'ok' : ''}` }, set ? `Work zero set (machine ${wz.map(v => fmt(v, 2)).join(', ')}).` : 'Work zero not set.'),
-        button('Jog in Control', { icon: 'control', onClick: () => app.setTab('control') }),
-        button('Zero X Y here', { icon: 'zero', onClick: () => app.act('/api/workzero/set', { axes: 'xy' }, { what: 'zero XY', okMsg: 'Work zero X Y set here' }) }),
-        button('Zero Z here', { icon: 'zeroz', onClick: () => app.act('/api/workzero/set', { axes: 'z' }, { what: 'zero Z', okMsg: 'Work zero Z set here' }) }),
-        button('Zero is right', { icon: 'check', disabled: set ? '' : 'Set work zero first', onClick: () => tick('zero') }));
+      const reach = set ? reach0() : [];
+      const u = app.units();
+      return h('div', { class: 'col', style: { gap: '6px' } },
+        h('div', { class: 'row wrap' }, h('span', { class: `note ${set ? (reach.length ? 'bad' : 'ok') : ''}` }, set ? `Work zero set (machine ${wz.map(v => fmtLenU(v, u)).join(', ')} ${u}).` : 'Work zero not set.'),
+          button('Jog in Control', { icon: 'control', onClick: () => app.setTab('control') }),
+          button('Zero X Y here', { icon: 'zero', onClick: () => app.act('/api/workzero/set', { axes: 'xy' }, { what: 'Zero X Y', okMsg: 'Work zero X Y set here' }) }),
+          button('Zero Z here', { icon: 'zeroz', onClick: () => app.act('/api/workzero/set', { axes: 'z' }, { what: 'Zero Z', okMsg: 'Work zero Z set here' }) }),
+          button('Zero is right', { icon: 'check', disabled: !set ? 'Set work zero first' : reach.length ? 'The cut does not fit the machine at this zero' : '', onClick: () => tick('zero') })),
+        reach.length ? h('div', { class: 'card warn' }, h('b', {}, 'The cut does not fit the machine at this zero.'), ...reach.map(x => h('div', {}, x)),
+          h('div', { class: 'note' }, 'Jog to the stock\'s front-left top corner and set zero there.')) : null,
+        set && !tw().box ? h('div', { class: 'note' }, 'Home the machine so OtterCNC can check the cut fits its travel.') : null);
     }
     if (k === 'post') {
       const p = job.doc().job.plan;
-      const res = p && app.views.job.planResults()[p.alt];
-      if (emitting) return taskBar(emitting.t, { label: 'Writing the job', onCancel: () => emitting.ctl && emitting.ctl.cancel() });
-      const posted = job.doc().job.setup && job.doc().job.setup.job_id;
-      // the plan's moves live only while Studio is open: say so and offer the way back, never a grey button alone
-      if (!res) return h('div', { class: 'row wrap' }, h('span', { class: 'note' }, posted ? 'The job is written. To write it again, plan it again first: Studio keeps the plan\'s moves only while it is open.' : 'Studio was restarted since this plan was made, so its moves are gone. Plan again (the same choices come back), then write the job.'),
-        button('Plan again', { icon: 'solve', kind: posted ? '' : 'primary', onClick: () => job.go('plan') }));
-      return h('div', { class: 'row wrap' }, posted ? h('span', { class: 'note ok' }, 'Written and loaded in Control.') : null,
-        button(posted ? 'Write it again' : 'Write and load the job', { icon: 'nc', kind: posted ? '' : 'primary', onClick: () => post(res) }));
+      return postBody(p && app.views.job.planResults()[p.alt], true);
     }
     return null;
   }
-  async function post(res) {
+  async function post(res, load = true) {
     // onUpdate runs once inside runTask before it returns, so ctl is filled in afterwards
     const box = { ctl: null, t: null };
     emitting = box;
@@ -87,9 +136,15 @@ export function setupStep(app, job) {
     if (!r.ok) { toast(r.error, 'bad', { title: 'Write the job' }); job.paint(); return; }
     const id = ((r.data && r.data.job_ids) || [])[0];
     if (!id) { toast('The server wrote the job but did not say its id', 'warn'); job.paint(); return; }
-    const l = await app.act('/api/job/load', { id }, { what: 'load job', okMsg: `Loaded ${id}` });
+    if (!load) {   // a Haas: nothing loads into Control; Cut writes the program for the control
+      job.setJob('setup: job written', j => ({ ...j, setup: { ...(j.setup || {}), job_id: id } }));
+      tick('post');
+      return;
+    }
+    const l = await app.act('/api/job/load', { id }, { what: 'Load the job', okMsg: 'The job is written and loaded in Control.' });
     if (l.ok) {
-      job.setJob('setup: job loaded', j => ({ ...j, setup: { ...(j.setup || {}), job_id: id } }));
+      // a new program starts a new cut record: an earlier program's air or real cut is not this one's
+      job.setJob('setup: job loaded', j => ({ ...j, setup: { ...(j.setup || {}), job_id: id }, cut: null }));
       tick('post');
     }
   }
@@ -98,19 +153,33 @@ export function setupStep(app, job) {
     view: 'split',
     render() {
       const it = items();
-      const pr = setupProgress(job.doc().job.setup);
-      placeStock();
+      const pr = setupProgress(job.doc().job.setup, ITEMS_());
+      if (!onHaas()) placeStock();
       return h('div', { class: 'setupview' }, h('h3', {}, `Set up the machine · ${pr.done} of ${pr.total}`),
-        h('ol', { class: 'setuplist' }, ITEMS.map(([k, label, hint]) => h('li', { class: it[k] ? 'done' : '', 'data-item': k },
+        h('ol', { class: 'setuplist' }, ITEMS_().map(([k, label, hint]) => h('li', { class: it[k] ? 'done' : '', 'data-item': k },
           h('div', { class: 'row between' }, h('b', {}, it[k] ? '✓ ' : '', label), it[k] ? h('button', { class: 'linkbtn', type: 'button', onclick: () => tick(k, false) }, 'undo') : null),
           h('div', { class: 'note' }, hint), it[k] ? null : body(k)))),
         pr.complete ? button('Go to Cut', { icon: 'cut', kind: 'primary', onClick: () => job.go('cut') }) : null);
     },
     enter() {},
     leave() { app.scene.setStock(null, null); },
-    update(s, ch) { if (ch.includes('fixtures') || ch.includes('twin')) placeStock(); },
+    update(s, ch) {
+      if (onHaas() || !(ch.includes('fixtures') || ch.includes('twin'))) return;
+      placeStock();
+      // zero set or moved, homed or not: the Zero item says so at once
+      const t = s.twin || {};
+      const zs = JSON.stringify([t.work_zero, t.box]);
+      if (zs !== zeroSig) { const first = zeroSig === null; zeroSig = zs; if (!first) job.paint(); }
+    },
     drawing() { return {}; },
   };
+  /** what keeps the cut from fitting the machine at the current work zero ([] = it fits) */
+  function reach0() {
+    const doc = job.doc();
+    const fr = stockFrame(doc.setups[0]);
+    const depth = Math.max(0, ...doc.setups[0].features.map(f => +f.depth || 0));
+    return reachProblems(tw().work_zero, fr, tw().box, depth || fr.z, app.units());
+  }
   function placeStock() {
     if (!job.doc()) return;
     const st = stockFrame(job.doc().setups[0]);
@@ -158,9 +227,14 @@ export function cutStep(app, job) {
       if (!o.mine) return h('div', { class: 'cutview' }, ...head,
         button('Load this job\'s program', { icon: 'job', kind: 'primary', disabled: j.running ? 'Control is running another program' : '', onClick: () => app.act('/api/job/load', { id: o.id }, { what: 'load job', okMsg: 'Loaded this job\'s program' }) }));
       const cut = job.doc().job.cut || {};
+      // no path while zero is set: say why (a zero outside the machine's reach, say), not "set zero"
+      const t = app.getState().twin || {};
+      const zeroSet = Array.isArray(t.work_zero) && t.work_zero.every(v => v != null);
+      const why = !app.player.track && zeroSet && run().pathError ? run().pathError() : '';
       return h('div', { class: 'cutview' }, ...head, h('div', { class: 'cutplayer' }, player()),
+        why ? h('div', { class: 'card warn' }, `No path to show at this work zero: ${plainError(why)}. Go back to Setup and set zero on the stock.`) : null,
         run().jobBody(), app.views.control.resumeCard(), run().liveControls(),
-        h('div', { class: 'row' }, button('Finished: the part is off the machine', { icon: 'check', disabled: j.running ? 'still running' : cut.real_done || cut.done ? '' : 'Run the real cut first', onClick: () => {
+        h('div', { class: 'row' }, button('Finished: the part is off the machine', { icon: 'check', disabled: j.running ? 'still running' : (cut.real_done || cut.done) && cut.job_id === o.id ? '' : 'Run the real cut first', onClick: () => {
           job.setJob('cut done', jj => ({ ...jj, cut: { ...(jj.cut || {}), done: true, at: new Date().toISOString(), job_id: (jj.setup || {}).job_id }, stale: (jj.stale || []).filter(x => x !== 'cut') }));
           job.log('cut', 'cut finished');
           job.go('check');
@@ -184,12 +258,21 @@ export function cutStep(app, job) {
 }
 
 export function checkStep(app, job) {
-  const meas = new Map();
+  // what was typed is kept in the job (doc.job.check.measured), so a reload or a closed tab keeps it
+  const typed = () => new Map(Object.entries(((job.doc().job.check || {}).measured) || {}));
+  const setMeasured = (id, v) => job.setJob('check: measured', j => {
+    const ch = j.check || {};
+    const m = { ...(ch.measured || {}) };
+    if (v == null) delete m[id]; else m[id] = v;
+    return { ...j, check: { ...ch, measured: m } };
+  });
   async function submit(rows) {
     const doc = job.doc();
+    const why = checkBlocked(doc);
+    if (why) { toast(why, 'warn', { title: 'Check' }); job.paint(); return; }
     const r = await app.post(`/api/studio/machines/${doc.machine}/check`, { job: job.name(), title: doc.name, features: rows });
     if (!r.ok) { toast(r.error, 'bad', { title: 'Check' }); return; }
-    job.setJob('check submitted', j => ({ ...j, check: { submitted: true, at: new Date().toISOString(), rows } }));
+    job.setJob('check submitted', j => ({ ...j, check: { ...(j.check || {}), submitted: true, at: new Date().toISOString(), rows, job_id: (j.cut || {}).job_id || null } }));
     job.log('check', `${rows.filter(x => x.ok).length} of ${rows.length} in tolerance`);
     toast('Sent to the machine\'s history: the next plans learn from it.', 'ok', { title: 'Check' });
     job.paint();
@@ -202,19 +285,22 @@ export function checkStep(app, job) {
       const done = doc.job.check && doc.job.check.submitted;
       const all = doc.setups[0].features;
       if (!fs.length) return h('div', { class: 'checkview' }, emptyState('measure', 'Nothing to measure',
-        h('div', { class: 'note' }, all.length ? `Check measures only the features marked Fit or Tolerance. This part's ${all.length === 1 ? 'feature is' : `${all.length} features are`} all cosmetic (${all.slice(0, 4).map(f => f.name).join(', ')}${all.length > 4 ? ' …' : ''}).` : 'The part has no features yet.'),
+        h('div', { class: 'note' }, all.length ? `Check measures only the features marked Fit or Tolerance. ${all.length === 1 ? `This part has one feature (${all[0].name}) and it is marked cosmetic.` : `All ${all.length} features of this part are marked cosmetic (${all.slice(0, 4).map(f => f.name).join(', ')}${all.length > 4 ? ' …' : ''}).`}` : 'The part has no features yet.'),
         button('Mark what matters', { icon: 'measure', kind: 'primary', onClick: () => job.go('part') })));
       const p = doc.job.plan;
       const res = p && app.views.job.planResults()[p.alt];
-      const rows = checkRows(fs, res && res.choices, meas);
+      const rows = checkRows(fs, res && res.choices, typed());
+      const blocked = done ? '' : checkBlocked(doc);
+      const u = app.units();
       return h('div', { class: 'checkview' }, h('h3', {}, 'Check what matters'),
         h('p', { class: 'lead' }, 'Measure only these. The result goes to the machine\'s history next to what the plan predicted.'),
+        blocked ? h('div', { class: 'card warn' }, `${blocked}.`) : null,
         h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Size', 'Nominal', 'Tolerance', 'Predicted', 'Measured', 'Result'].map(x => h('th', {}, x))),
-          rows.map(r => h('tr', {}, h('td', {}, r.feature), h('td', {}, r.what), h('td', { class: 'n mono' }, fmt(r.nominal_mm, 3)), h('td', { class: 'n mono' }, `±${fmtTol(r.tolerance_mm)}`),
+          rows.map(r => h('tr', {}, h('td', {}, r.feature), h('td', {}, r.what), h('td', { class: 'n mono' }, lenText(r.nominal_mm, u, 3)), h('td', { class: 'n mono' }, `±${fmtTol(r.tolerance_mm)}`),
             h('td', { class: 'n mono' }, r.predicted_error_mm == null ? '-' : `±${fmtTol(r.predicted_error_mm)}`),
-            h('td', {}, done ? fmt(r.measured_mm, 3) : stepper({ value: r.measured_mm, step: 0.01, min: 0, max: 5000, unit: 'mm', digits: 3, label: `${r.feature} measured`, onChange: v => { meas.set(r.id, v); job.paint(); } })),
+            h('td', {}, done ? lenText(r.measured_mm, u, 3) : lenStepper(app, { value: r.measured_mm, step: 0.01, min: 0, max: 5000, digits: 3, label: `${r.feature} measured`, onChange: v => { setMeasured(r.id, v); job.paint(); } })),
             h('td', { class: r.ok == null ? '' : r.ok ? 'ok' : 'bad' }, r.ok == null ? '' : `${r.ok ? 'in' : 'OUT'} (${fmtTol(r.error_mm, undefined, { sign: true })})`)))),
-        done ? h('div', { class: 'note ok' }, 'Sent to the machine\'s history.') : button('Send to the machine\'s profile', { icon: 'send', kind: 'primary', disabled: rows.every(r => r.measured_mm != null) ? '' : 'Measure every feature first', onClick: () => submit(rows) }));
+        done ? h('div', { class: 'note ok' }, 'Sent to the machine\'s history.') : button('Send to the machine\'s profile', { icon: 'send', kind: 'primary', disabled: blocked || (rows.every(r => r.measured_mm != null) ? '' : 'Measure every feature first'), onClick: () => submit(rows) }));
     },
   };
 }

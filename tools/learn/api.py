@@ -131,6 +131,55 @@ def _tasks():
     return SHARED
 
 
+def machine_epoch(app) -> int | None:
+    """The machine connection's epoch: it moves on every connect, home, STOP / re-arm and work zero
+    (service.bump_epoch). An approval holds for the epoch it was given in, nothing later."""
+    svc = getattr(app, "svc", None)
+    try:
+        return int(svc.epoch) if svc is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _stamp_approval(app, mid: str, s: dict, root) -> dict:
+    ep = machine_epoch(app)
+    if ep is None or not s.get("approval"):
+        return s
+    state = PG.load_state(mid, root)
+    sess = {**state["session"], "approval": {**state["session"]["approval"], "epoch": ep,
+                                             "boot": getattr(app, "boot_id", None)}}
+    return PG.save_state({**state, "session": sess}, root)["session"]
+
+
+def _box_gate(app, mid: str, s: dict, root) -> dict:
+    """The plan check, against where the tool is now and the homed box (hunt M3): a test whose moves
+    would leave the box fails its plan check with how far to jog, before anyone approves it."""
+    from learn import run as RUN
+    try:
+        b = CAT.build(s["test_id"], s.get("context"))
+    except (KeyError, ValueError):
+        return s
+    if b.get("kind") != "suite":
+        return s
+    try:
+        why = RUN.box_problem(app.svc.status(), list(b["tests"]))
+    except Exception:  # noqa: BLE001 - no position to check against: the run's own guards still apply
+        return s
+    if not why:
+        return s
+    state = PG.load_state(mid, root)
+    sess = {**state["session"], "phase": "sim", "sim": {**(s.get("sim") or {}), "ok": False, "error": why}}
+    return PG.save_state({**state, "session": sess}, root)["session"]
+
+
+def live_run(mid: str) -> dict | None:
+    """The learn run the server is doing for this machine now, so a reloaded page picks it up."""
+    for t in _tasks().list("learn-run"):
+        if (t.get("meta") or {}).get("machine") == mid and t["state"] == "running":
+            return t
+    return None
+
+
 def _zone_names(app, mid: str | None) -> tuple[str, ...]:
     if not mid:
         return ()
@@ -160,21 +209,26 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 if what == "history":
                     return 200, {"history": get_history(mid, q.get("key"), root=R)}
                 if what == "state":
-                    return 200, programme_state(mid, root=R)
+                    return 200, {**programme_state(mid, root=R), "run_task": live_run(mid)}
                 if what == "session":
                     return 200, {"session": session_get(mid, root=R)}
                 if what == "observations":
                     from learn import observe
-                    return 200, {"observations": observe.observations(app, session_get(mid, root=R))}
+                    return 200, {"observations": observe.observations(app, session_get(mid, root=R), mid),
+                                 "sim": observe.sim_hint(app)}
                 if what == "proposal":
                     return 200, {"changes": propose_update(mid, root=R)}
             if len(parts) == 2 and parts[0] == "tasks":
                 return 200, _tasks().get(parts[1]).to_dict()
+            if len(parts) == 3 and parts[1] == "tasks":  # the wizard asks under the machine: /<id>/tasks/<task>
+                return 200, _tasks().get(parts[2]).to_dict()
             return None
         if method != "POST":
             return None
         if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "cancel":
             return 200, _tasks().cancel(parts[1]).to_dict()
+        if len(parts) == 4 and parts[1] == "tasks" and parts[3] == "cancel":
+            return 200, _tasks().cancel(parts[2]).to_dict()
         if parts == ["machines"]:
             return 200, create_machine(b["id"], b.get("name", b["id"]), b.get("kind", "router"),
                                        b.get("controller", ""), root=R)
@@ -196,8 +250,12 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 obs = b.get("observations")
                 if obs is None and app is not None:  # the wizard's default: what the machine shows now
                     from learn import observe
-                    obs = observe.observations(app, session_get(mid, root=R))
-                return 200, session_step(mid, obs, root=R)
+                    obs = observe.observations(app, session_get(mid, root=R), mid)
+                cur = session_get(mid, root=R) or {}
+                out = session_step(mid, obs, root=R)
+                if cur.get("phase") == "sim" and out.get("phase") == "approval" and app is not None:
+                    out = _box_gate(app, mid, out, R)
+                return 200, out
             if rest == ["session", "run"]:
                 from learn import run as RUN
                 try:
@@ -208,8 +266,19 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if rest == ["session", "confirm"]:
                 return 200, session_confirm(mid, b.get("item"), b.get("value"), b.get("by"), root=R)
             if rest == ["session", "approve"]:
-                return 200, session_approve(mid, b.get("by") or "user", human=True, root=R)
+                s = session_approve(mid, b.get("by") or "user", human=True, root=R)
+                return 200, _stamp_approval(app, mid, s, R)
             if rest == ["session", "submit"]:
+                if "form" in b:  # readings a person typed on the wizard's form (catalog.FORMS)
+                    s = session_get(mid, root=R) or {}
+                    if not s.get("test_id"):
+                        raise ApiError("no session in progress")
+                    result = CAT.form_result(s["test_id"], b["form"] if isinstance(b["form"], dict) else {},
+                                             job=s.get("job_meta"))
+                    by = str(b.get("by") or "").strip()
+                    if not by:
+                        raise ApiError("type your name first: the readings are recorded with it")
+                    return 200, session_submit(mid, result, f"readings entered by {by}", root=R)
                 return 200, session_submit(mid, b["result"], b.get("source"), root=R)
             if rest == ["session", "abort"]:
                 return 200, session_abort(mid, b.get("reason", ""), root=R)

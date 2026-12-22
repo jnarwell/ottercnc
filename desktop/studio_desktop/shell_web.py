@@ -118,7 +118,7 @@ class WebShell:
         threading.Thread(target=fn, args=args, name="studio-ui", daemon=True).start()
 
     def show_page(self, url: str) -> None:
-        self.studio_url = url
+        self.studio_url = url.partition("?")[0]  # the page after the one-time link's redirect
         base = url.split("/studio/")[0]
         if core.load_storage(self.root):  # seed localStorage of this origin before Studio's scripts run
             try:
@@ -247,9 +247,8 @@ class WebShell:
 
     # ------------------------------------------------------------------ app actions
     def do_about(self) -> None:
-        emb = self.ctl.embedded
         self.window.create_confirmation_dialog(
-            f"About {paths.APP_NAME}", about.about_lines(emb.label if emb else MACHINE_LABELS[self.ctl.settings.machine]))
+            f"About {paths.APP_NAME}", about.about_lines(MACHINE_LABELS[self.ctl.settings.machine]))
 
     def do_toggle_update_check(self) -> None:
         on = not self.ctl.settings.update_check

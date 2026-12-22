@@ -430,6 +430,46 @@ def _keepout_errors(spec: JobSpec, jobs: list) -> list[str]:
     return errs
 
 
+def _travel_errors(spec: JobSpec, profile: Profile, jobs: list | None = None) -> list[str]:
+    """The blank (and, once planned, the toolpath's span with the tool) against the machine's
+    travel: a plain refusal per axis that does not fit. Axes the profile does not give: no check."""
+    errs = []
+    names = {"x": "long (X)", "y": "deep (Y)", "z": "thick (Z)"}
+    for ax in ("x", "y", "z"):
+        lim = profile.value(f"travel_{ax}_mm")
+        if not isinstance(lim, (int, float)) or lim <= 0:
+            continue
+        need = float(spec.stock[ax])
+        what = "The blank is"
+        if jobs and ax in "xy":
+            k = "xy".index(ax)
+            vals = [(m[k] - tj.tool.r, m[k] + tj.tool.r) for tj in jobs for m in tj.moves()]
+            if vals:
+                span = max(v[1] for v in vals) - min(v[0] for v in vals)
+                if span > need:
+                    need, what = span, "The toolpath spans"
+        if need > lim + 1e-6:
+            errs.append(f"{what} {need:.1f} mm {names[ax]}, more than this machine's {lim:.0f} mm of travel: "
+                        f"make the part smaller or move every feature onto the part")
+    return errs
+
+
+# A mill cuts a part free on parallels or in a vise: a profile cut to exactly the stock's thickness
+# leaves a skin and a burr on the bottom edge, so it goes this far below. 0.25 mm (.010 in) is the
+# conventional amount, not a cited figure; the spec allows up to stock z + 0.3. A router keeps the
+# depth it was given (it would cut the spoilboard).
+BREAKTHROUGH_MM = 0.25
+
+
+def breakthrough(spec: JobSpec, profile: Profile) -> JobSpec:
+    if profile.kind != "mill":
+        return spec
+    z = float(spec.stock["z"])
+    feats = tuple(replace(f, depth=z + BREAKTHROUGH_MM) if f.kind == "profile" and f.depth >= z - 1e-6
+                  and f.depth < z + BREAKTHROUGH_MM else f for f in spec.features)
+    return replace(spec, features=feats)
+
+
 class Cancelled(Exception):
     """The caller's progress callback asked to stop (a cancelled background task)."""
 
@@ -440,6 +480,14 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     def sweep_prog(k, n, stage):
         if progress:
             progress(0.1 * k / max(n, 1), stage)
+    too_big = _travel_errors(spec, profile)
+    if too_big:  # nothing to plan on this machine: say so before any sweep
+        rows = [{"feature": f.id, "reason": "travel", "message": too_big[0], "rejected": {too_big[0]: 1},
+                 "next_test": None} for f in spec.features]
+        rep = {"tried": 0, "wall_s": 0.0, "features": {}, "next_test": {}, "feasible": False, "predicted_time_s": 0.0}
+        return Plan(spec, profile, rep, [], False, too_big, [], {f.id: {"feasible": False, "rejected": {too_big[0]: 1}}
+                                                                 for f in spec.features}, rows)
+    spec = breakthrough(spec, profile)
     rep = optimize.sweep(spec, profile, progress=sweep_prog)
     chosen = rep.pop("_chosen")
     m = M.Machine.of(profile)
@@ -459,7 +507,7 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         rpm = m.dial_rpm[str(dial)]
         base = TOOLS[c["tool"]]
         tool = replace(base, feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
-                       router_dial=f"{dial} (~{rpm:.0f} rpm)")
+                       router_dial=f"S{rpm:.0f}" if m.continuous else f"{dial} (~{rpm:.0f} rpm)")
         try:
             built = _ops_for(f, c, tool, spec)
         except ValueError as exc:  # cam.ops refusals (too small for its tabs, too short to ramp ...)
@@ -495,7 +543,8 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         tj.dials = [cur]
         for q in plans:
             if q.dial != cur:
-                tj.pauses[idx] = f"set the router to DIAL {q.dial} (~{q.rpm:.0f} rpm) for {q.op.name}, let it settle"
+                if not m.continuous:  # a mill's post writes the new S word; a router stops for the dial
+                    tj.pauses[idx] = f"set the router to DIAL {q.dial} (~{q.rpm:.0f} rpm) for {q.op.name}, let it settle"
                 cur = q.dial
                 tj.dials.append(cur)
             idx += len(q.op.moves)
@@ -503,8 +552,9 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     if multi:
         warnings.append(f"{len(by_tool)} tools: one job per tool ({', '.join(by_tool)}); re-zero Z after each change")
     errors += _keepout_errors(spec, jobs)
+    errors += _travel_errors(spec, profile, jobs)
     if jobs:
-        warnings += _default_warnings(profile)
+        warnings += _default_warnings(profile, m.continuous)
     return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan)
 
 
@@ -513,9 +563,11 @@ PLAN_BASIS = ("stiffness_x_n_per_mm", "stiffness_y_n_per_mm", "lost_motion_x_um"
               "cut_force_k_n_per_mm2", "deflection_tool_mm_per_n", "chatter_onset_ap_mm", "spindle_dial_rpm")
 
 
-def _default_warnings(p: Profile) -> list[str]:
-    """Say plainly when the plan rests on typical values rather than this machine's measurements."""
-    unmeasured = [k for k in PLAN_BASIS if p.confidence(k) == "default" or p.value(k) in (None, {}, [])]
+def _default_warnings(p: Profile, continuous: bool = False) -> list[str]:
+    """Say plainly when the plan rests on typical values rather than this machine's measurements.
+    A programmable spindle has no dial table to measure (its speed is the S word)."""
+    basis = [k for k in PLAN_BASIS if not (continuous and k == "spindle_dial_rpm")]
+    unmeasured = [k for k in basis if p.confidence(k) == "default" or p.value(k) in (None, {}, [])]
     if not unmeasured:
         return []
     tests = sorted({learn_test(k) for k in unmeasured})

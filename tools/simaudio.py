@@ -9,6 +9,10 @@ is read every block. The model (made up, tuned so the governor can be exercised 
   chatter   load = depth * speed (mm * mm/min) over CHATTER_LOAD: a tone at CHATTER_HZ (between
             spindle harmonics) growing with the excess load. Lowering the feed override lowers
             the speed, the load and the chatter: the loop the governor closes.
+  person    context "spindle_rpm" (the simulated person switched the router on at a dial for a
+            sound test: sim.SimBench.operator) runs the spindle at that speed with no job; context
+            "tapping" ("bit" / "body") rings the bit or the router body every TAP_EVERY_S, a decaying
+            mode set (TAP_MODES) as a screwdriver handle does.
 Speed comes from successive MPos (the simulator's status reports carry no FS feed).
 """
 from __future__ import annotations
@@ -33,6 +37,9 @@ CHATTER_HZ = 3070.0  # between spindle harmonics 18 and 19 (also with the sag un
 CHATTER_LOAD = 450.0  # depth mm * mm/min: 0.5 mm at 900 mm/min
 CHATTER_AMP = 0.05
 SAG_PER_MM = 0.03
+TAP_EVERY_S = 2.0
+TAP_TAU_S = 0.06
+TAP_MODES = {"bit": ((3070.0, 0.35), (5480.0, 0.15)), "body": ((1240.0, 0.30), (3070.0, 0.10))}
 
 
 class SimAudio(AudioFeed):
@@ -47,6 +54,8 @@ class SimAudio(AudioFeed):
         self._last: tuple[float, tuple] | None = None
         self.speed = 0.0  # mm/min, smoothed
         self.state = {"depth": 0.0, "speed": 0.0, "load": 0.0, "chatter": 0.0}
+        self._tap_t: float | None = None  # stream time of the last tap
+        self._tap_n = 0  # samples made so far (the tap clock)
 
     @property
     def running(self) -> bool:
@@ -102,8 +111,9 @@ class SimAudio(AudioFeed):
         x = ROOM * self.rng.standard_normal(n)
         if moving:
             x += MOTION * min(2.0, self.speed / REF_SPEED) * self.rng.standard_normal(n)
-        if ctx.get("spindle"):
-            f_sp = self.rpm / 60.0 * (1.0 - SAG_PER_MM * min(depth, 3.0))
+        x += self._taps(now, ctx.get("tapping"), n)
+        if ctx.get("spindle") or ctx.get("spindle_rpm"):
+            f_sp = float(ctx.get("spindle_rpm") or self.rpm) / 60.0 * (1.0 - SAG_PER_MM * min(depth, 3.0))
             t = np.arange(1, n + 1) / FS
             freqs = [f_sp] + [k * self.sim_flutes * f_sp for k in range(1, N_TOOTH_HARM + 1)]
             amps = [RUNOUT] + [TOOTH / k for k in range(1, N_TOOTH_HARM + 1)]
@@ -124,6 +134,29 @@ class SimAudio(AudioFeed):
         self.state = {"depth": round(depth, 3), "speed": round(self.speed, 1), "load": round(load, 1),
                       "chatter": round(chat, 4)}
         return (np.clip(x, -1, 1) * 32767).astype(np.int16)
+
+    def _taps(self, now: float, what: str | None, n: int) -> np.ndarray:
+        """A tap every TAP_EVERY_S while the simulated person taps: each mode rings and decays."""
+        out = np.zeros(n)
+        t_start = self._tap_n / FS  # the stream's own sample clock: wall-clock jitter would break the ringing's phase
+        self._tap_n += n
+        t_end = self._tap_n / FS
+        if not what:
+            self._tap_t = None
+            return out
+        if self._tap_t is None:
+            self._tap_t = t_start + 0.5 - TAP_EVERY_S  # the first tap half a second in
+        k = self._tap_t
+        while k + TAP_EVERY_S <= t_end:
+            k += TAP_EVERY_S
+            self._tap_t = k
+        ts = t_start + np.arange(n) / FS
+        for t0 in (self._tap_t - TAP_EVERY_S, self._tap_t):  # this tap and the one still ringing
+            dt = ts - t0
+            on = dt >= 0
+            for f, a in TAP_MODES[what]:
+                out[on] += a * np.exp(-dt[on] / TAP_TAU_S) * np.sin(2 * np.pi * f * dt[on])
+        return out
 
     def health(self) -> dict:
         return {**super().health(), "sim": dict(self.state)}

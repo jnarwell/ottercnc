@@ -15,7 +15,7 @@ const opts = {
   material: [['wood', 'Wood'], ['plastic', 'Plastics'], ['aluminium', 'Aluminium'], ['brass', 'Brass, copper'], ['steel', 'Steel'],
     ['stainless', 'Stainless'], ['titanium', 'Titanium'], ['composite', 'Composites']],
   goal: [['aluminium', 'Aluminium parts'], ['steel', 'Steel parts'], ['signs', 'Signs and engraving'], ['wood', 'Woodwork'], ['pcb', 'PCBs'], ['learning', 'Learning the machine']],
-  tolerance: [[0.1, '0.1 mm (.004 in)'], [0.05, '0.05 mm (.002 in)'], [0.02, '0.02 mm (.001 in)'], [0.01, '0.01 mm (.0004 in)'], [0.005, '0.005 mm (.0002 in)']],
+  tolerance: [[0.1, '0.1 mm (.004 in)'], [0.05, '0.05 mm (.002 in)'], [0.02, '0.02 mm (.0008 in)'], [0.01, '0.01 mm (.0004 in)'], [0.005, '0.005 mm (.0002 in)']],
 };
 /** the setup wizard's dropdown choices, [value, label] */
 export const OPTIONS = opts;
@@ -32,7 +32,7 @@ export const INSTRUMENTS = {
   ],
   learn: ['calipers', 'micrometer', 'dial_indicator', 'pin_gauges', 'block_123', 'steel_rule_300', 'touch_plate', 'tool_sensor', 'camera', 'usb_microscope', 'microphone', 'force_gauge'],
 };
-export const SENT = ['App usage: screens and steps', 'Machine profiles and calibration points', 'Learn results', 'Planned vs measured on parts you check', 'Status replies from a networked control', 'Your answers in this setup'];
+export const SENT = ['App usage: screens and steps', 'Machine profiles and calibration points', 'Learn results, and where a test stopped', 'Planned vs measured on parts you check', 'Status replies from a networked control', 'Your answers in this setup'];
 export const KEPT = ['Part files and geometry', 'G-code', 'Camera frames', 'Audio'];
 
 
@@ -57,7 +57,7 @@ export function testerState(app) {
 export function dataLists() {
   return h('div', { class: 'datacols' },
     h('div', {}, h('h3', { class: 'subh' }, 'Sent to OtterCNC'), h('ul', { class: 'datalist' }, SENT.map(s => h('li', {}, s)))),
-    h('div', {}, h('h3', { class: 'subh' }, 'Stays on this computer unless you share it'), h('ul', { class: 'datalist' }, KEPT.map(s => h('li', {}, s)))));
+    h('div', {}, h('h3', { class: 'subh' }, 'Never sent, stays on this computer'), h('ul', { class: 'datalist' }, KEPT.map(s => h('li', {}, s)))));
 }
 
 export function noticeLink(label = 'Data notice') {

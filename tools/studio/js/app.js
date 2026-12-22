@@ -48,17 +48,21 @@ export async function start({ mock }) {
   const sr = await get('/api/studio/settings');
   const settings = sr.ok && sr.data ? sr.data : { ...DEFAULT_SETTINGS };
   const cr = await get('/api/studio/capabilities');
-  // a tab whose job no longer exists on the server is dropped, not reopened to a 404
+  // a tab whose job no longer exists on the server is dropped, not reopened to a 404; the others
+  // are titled from the saved job itself, so the tab and the job say the same name
+  const savedTitle = {};
   if (sr.ok && (settings.open_jobs || []).length) {
-    const alive = await Promise.all(settings.open_jobs.map(async n => (await get(`/api/cam/docs/${n}`)).status !== 404));
-    settings.open_jobs = settings.open_jobs.filter((n, i) => alive[i]);
+    const got = await Promise.all(settings.open_jobs.map(n => get(`/api/cam/docs/${n}`)));
+    got.forEach((r, i) => { const t = r.ok && r.data && r.data.doc && r.data.doc.name; if (t) savedTitle[settings.open_jobs[i]] = t; });
+    settings.open_jobs = settings.open_jobs.filter((n, i) => got[i].status !== 404);
   }
   set({ model, settings, settingsAvailable: sr.ok, caps: cr.ok ? cr.data : { sim: false, step_import: false }, doc: null,
-    tabs: T.createModel({ jobs: (settings.open_jobs || []).map(name => ({ name, title: ((settings.recent_jobs || []).find(r => r.name === name) || {}).title || name })), active: localStorage.getItem('studio.tab') || 'control', recent: settings.recent_jobs || [] }) });
+    tabs: T.createModel({ jobs: (settings.open_jobs || []).map(name => ({ name, title: savedTitle[name] || ((settings.recent_jobs || []).find(r => r.name === name) || {}).title || name })), active: localStorage.getItem('studio.tab') || 'control', recent: settings.recent_jobs || [] }) });
 
   const scene = createScene({ host: $('scene'), overlay: $('overlay'), labels: $('labels') }, travel);
   const player = createPlayer();
-  let units = localStorage.getItem('studio.units') || 'mm';
+  // units live in the settings (the page's own storage is new at every launch in a browser)
+  let units = ['mm', 'in'].includes(settings.units) ? settings.units : localStorage.getItem('studio.units') || 'mm';
 
   const app = {
     mock, get, post, put, del, getState, set, scene, player, travel,
@@ -80,7 +84,13 @@ export async function start({ mock }) {
     ws: () => getState().ws,
     units: () => units,
     unitScale: () => (units === 'in' ? 25.4 : 1),
-    toggleUnits() { units = units === 'mm' ? 'in' : 'mm'; localStorage.setItem('studio.units', units); set({ unitsTick: Date.now() }); refreshAll(); },
+    toggleUnits() {
+      units = units === 'mm' ? 'in' : 'mm';
+      localStorage.setItem('studio.units', units);
+      set({ unitsTick: Date.now() });
+      refreshAll();
+      app.saveSettings({ units });
+    },
     available, NOT_HERE,
     kick: () => kick(),
     refreshPositions, pollApprovals,
@@ -182,7 +192,7 @@ export async function start({ mock }) {
     // every new job has its own name: Job 1, Job 2 ... (B12), never a row of "New job" tabs
     if (!title) title = T.nextTitle([...T.jobs(getState().tabs).map(t => t.title), ...(getState().settings.recent_jobs || []).map(r => r.title)]);
     if (T.full(getState().tabs, '')) { tooMany(); return; }
-    const name = T.freeName(getState().tabs, `job-${new Date().toISOString().slice(5, 10)}`, (getState().settings.recent_jobs || []).map(r => r.name));
+    const name = T.freeName(getState().tabs, `job-${T.localMonthDay()}`, (getState().settings.recent_jobs || []).map(r => r.name));
     const ok = await views.job.create(name, title);
     if (!ok) return;
     set({ tabs: T.openJob(getState().tabs, { name, title }) });
@@ -225,8 +235,8 @@ export async function start({ mock }) {
   // ---------------------------------------------------------------- global commands
   const activeJob = () => (T.isJob(getState().ws) ? T.tab(getState().tabs, getState().ws) : null);
   C.register(
-    { id: 'studio.edit.undo', label: 'Undo', icon: 'undo', key: 'Ctrl+Z', enabled: () => (!activeJob() ? 'Undo works on a job (machine motion is never undoable)' : app.undo.canUndo() ? '' : 'Nothing to undo'), run: () => { const l = app.undo.undo(); if (l) toast(`Undid: ${l}`, 'info'); } },
-    { id: 'studio.edit.redo', label: 'Redo', icon: 'redo', key: document.documentElement.dataset.platform === 'mac' ? 'Ctrl+Shift+Z' : 'Ctrl+Y', enabled: () => (!activeJob() ? 'Redo works on a job' : app.undo.canRedo() ? '' : 'Nothing to redo'), run: () => { const l = app.undo.redo(); if (l) toast(`Redid: ${l}`, 'info'); } },
+    { id: 'studio.edit.undo', label: 'Undo', icon: 'undo', key: 'Ctrl+Z', enabled: () => (!activeJob() ? 'Undo works on a job (machine motion is never undoable)' : app.undo.canUndo() ? '' : 'Nothing to undo'), run: () => { const l = app.undo.undo(); if (l) { toast(`Undid: ${l}`, 'info'); refreshAll(); } } },
+    { id: 'studio.edit.redo', label: 'Redo', icon: 'redo', key: document.documentElement.dataset.platform === 'mac' ? 'Ctrl+Shift+Z' : 'Ctrl+Y', enabled: () => (!activeJob() ? 'Redo works on a job' : app.undo.canRedo() ? '' : 'Nothing to redo'), run: () => { const l = app.undo.redo(); if (l) { toast(`Redid: ${l}`, 'info'); refreshAll(); } } },
     { id: 'studio.file.new', label: 'New job', icon: 'new', key: 'Ctrl+N', tip: 'A new job tab (also the + at the end of the tabs)', run: () => newJob() },
     { id: 'studio.file.close', label: 'Close tab', icon: 'close', key: 'Ctrl+W', enabled: () => (activeJob() ? '' : 'Control and Machines are always open'), run: () => closeTab(getState().ws) },
     { id: 'studio.file.save', label: 'Save job', icon: 'save', key: 'Ctrl+S', enabled: () => (activeJob() ? '' : 'Open a job to save it'), run: async () => { if (await views.job.save(activeJob().name)) toast('Saved', 'ok'); } },
@@ -243,7 +253,7 @@ export async function start({ mock }) {
     { id: 'studio.view.units', label: 'Switch units mm / in', icon: 'ruler', run: () => app.toggleUnits() },
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
-    { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', tip: 'Data sharing and what was sent', run: () => openSettings(app) },
+    { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -260,7 +270,16 @@ export async function start({ mock }) {
       else post(`/api/linuxcnc/${lc.id}/stop`, {}).then(x => toast(x.ok ? `${lc.name}: abort sent to LinuxCNC` : `${lc.name}: ${x.error}`, 'bad', { title: 'STOP' }));
     }
     const hm = haasActive(getState());
-    if (hm) toast(`${hm.name}: Studio only reads a Haas. Use Feed Hold or E-stop on the control.`, 'bad', { title: 'STOP', sticky: true });
+    if (hm) {   // OtterCNC only reads a Haas: nothing goes to it, and STOP never claims it stopped the Haas
+      toast(`OtterCNC cannot stop ${hm.name}: it only reads the control. Press Feed Hold or E-stop on the Haas.`, 'bad', { title: 'STOP', sticky: true });
+      // the machine this server drives still gets STOP if it could be moving (never weaken that path)
+      if (!motionPossible(getState())) { kick(); return; }
+      const r2 = await post('/api/stop', { source });
+      if (!r2.ok) app.refuse('STOP', r2.error);
+      else toast('STOP sent to the machine this app drives (not the Haas): feed hold + reset.', 'bad', { title: 'STOP' });
+      kick();
+      return;
+    }
     const r = await post('/api/stop', { source });
     if (!r.ok) app.refuse('STOP', r.error);
     else toast('STOP sent: feed hold + reset. Re-arm, then home again.', 'bad', { title: 'STOP' });
@@ -321,12 +340,22 @@ export async function start({ mock }) {
     for (;;) {
       const hm = haasActive(getState());
       if (hm) {
+        if (getState().haasLinkId !== hm.id) set({ haasLinkId: hm.id, haasLink: 'connecting', haasControl: null, haasTool: null });
         const r = await get(`/api/haas/${hm.id}/status`);
         const snap = r.ok && r.data && !r.data.error ? r.data.snapshot : null;
-        const haasLink = snap ? (snap.state || 'Idle') : 'down';  // the header chip shows the Haas, not the twin's Grbl link
+        // the header chip shows the Haas, not the twin's Grbl link; before the first reading it is
+        // connecting, not "not answering" (the server's watch takes a moment to start)
+        const waiting = r.ok && r.data && !r.data.error && !snap && getState().haasLink === 'connecting';
+        const haasLink = snap ? (snap.state || 'Idle') : waiting ? 'connecting' : 'down';
         if (getState().haasLink !== haasLink) set({ haasLink });
         const p = r.ok && r.data && r.data.snapshot && r.data.snapshot.machine_mm;
         if (p && p.every(v => Number.isFinite(v))) { pushSample(p); set({ haasPos: p }); }
+        if (snap && getState().haasTool !== (snap.tool || null)) set({ haasTool: snap.tool || null });
+        const c = getState().haasControl;   // what the control reported (offsets, tool table), re-read after "Read the control again"
+        if (!c || c.id !== hm.id || (r.ok && r.data.learned_at && r.data.learned_at !== c.learned_at)) {
+          const cr = await get(`/api/haas/${hm.id}/control`);
+          if (cr.ok) set({ haasControl: { id: hm.id, learned_at: r.ok ? r.data.learned_at : null, ...cr.data } });
+        }
       }
       await new Promise(res => setTimeout(res, hm ? 500 : 2000));
     }

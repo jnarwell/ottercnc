@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readProgress } from '../js/ws/progress.js';
-import { droView } from '../js/ws/dro.js';
+import { droView, droSource, haasWorkZero } from '../js/ws/dro.js';
 import { plainError, keyWords, plainNote } from '../js/core/humane.js';
-import { stepStates, planWords, plannedChoices, worstError, planErrors, cutFromRun, ownProgram, checkRows } from '../js/views/flow_logic.js';
+import { stepStates, planWords, plannedChoices, worstError, planErrors, cutFromRun, ownProgram, checkRows, setupProgress, HAAS_SETUP_ITEMS } from '../js/views/flow_logic.js';
 import { newDoc, newFeature } from '../js/ws/doc.js';
 import { nextTitle } from '../js/tabmodel.js';
 
@@ -131,4 +131,33 @@ test('C7 an air cut on the program written after a re-plan clears the stale setu
   assert.equal(s.cut, 'needs');
   const old = stepStates({ ...d, job: { ...job, cut: { job_id: 'p/1', air_done: 't' } } });
   assert.equal(old.setup, 'stale', 'a run on an older program does not count');
+});
+
+test('a new job is named by the local day, not the UTC day (settings.md 33)', async () => {
+  const { localMonthDay } = await import('../js/tabmodel.js');
+  assert.equal(localMonthDay(new Date(2026, 11, 21, 23, 30)), '12-21');
+  assert.equal(localMonthDay(new Date(2026, 0, 5, 0, 10)), '01-05');
+});
+
+test('Haas: Work G54 is machine minus the control\'s G54 and the tool\'s length (M3)', () => {
+  const control = { id: 'haas-vf-2', work_offsets: { G54: [-381, -203, -406.4] }, tool_table: { 2: { length_mm: 110, length_wear_mm: 0.05 } } };
+  assert.deepEqual(haasWorkZero(control, 2), [-381, -203, -406.4 + 110.05]);
+  assert.deepEqual(haasWorkZero(control, null), [-381, -203, null]);  // no tool: Z unknown, not guessed
+  assert.equal(haasWorkZero({}, 2), null);
+  const s = { settings: { active_machine: 'haas-vf-2', machines: [{ id: 'haas-vf-2', connection: { kind: 'haas' } }] },
+    haasLink: 'Idle', haasPos: [-331, -183, -286.35], haasControl: control, haasTool: 2, frame: 'work' };
+  const { tw, pref } = droSource(s);
+  const v = droView(tw, pref);
+  assert.equal(v.frame, 'work');  // the toggle is honoured on a Haas
+  assert.deepEqual(v.values.map(x => +x.toFixed(3)), [50, 20, 10]);
+  assert.equal(droView(...Object.values(droSource({ ...s, frame: 'machine' }))).frame, 'machine');
+  assert.equal(droSource({ ...s, haasLink: 'down' }).tw, null);
+});
+
+test('Haas setup asks for nothing that jogs or zeroes from OtterCNC (M4)', () => {
+  const words = HAAS_SETUP_ITEMS.map(x => x.join(' ')).join(' ');
+  assert.ok(!/jog|bed|camera|zero x|router|Studio/i.test(words), words);
+  assert.match(words, /at the control/);
+  const p = setupProgress({ items: Object.fromEntries(HAAS_SETUP_ITEMS.map(([k]) => [k, true])) }, HAAS_SETUP_ITEMS);
+  assert.ok(p.complete && p.total === HAAS_SETUP_ITEMS.length);
 });

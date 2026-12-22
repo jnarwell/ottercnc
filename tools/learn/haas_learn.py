@@ -63,6 +63,58 @@ def vf_template(model: str | None, date: str | None = None) -> dict[str, dict]:
     return out
 
 
+# Typical values for a servo VMC where the spec sheet is silent, each with where it comes from.
+# Confidence "default": the planner keeps wide margins on them until Learn measures this machine.
+_STIFF_SRC = ("Rosjordet and Hovland 2019, Methods for Experimentally Determining Stiffness of a Multi-Axis "
+              "Machining Centre, Modeling Identification and Control 40(1) 11-25, doi:10.4173/mic.2019.1.2, "
+              "Table 7: a mid-range 3-axis machining centre, tool to table, lowest of the {a} readings "
+              "{v:g} N/um; typical for a VMC, not this machine")
+_REV_SRC = ("Bojanic, Jovicic and Zeljkovic 2015, Determination of accuracy of positioning CNC machine tools, "
+            "Annals of the Faculty of Engineering Hunedoara 13(3), Tables 5-6: ISO 230-2 reversal "
+            "value B on the {a} axis of a milling machining centre (FM 38, Sinumerik 840D), {v:g} um; typical for a servo VMC, "
+            "not this machine")
+_RES_SRC = ("Haas Setting 9 (Dimensioning): programmed units to 0.0001 in or 0.001 mm "
+            "(haascnc.com/service/codes-settings.type=setting.machine=mill.value=S9.html); the program's "
+            "resolution, the finest step a Haas program can ask for")
+_FEED_SRC = "https://www.haas.co.uk/machines/vf-2/ FEEDRATES Max Cutting 650 in/min / 16.5 m/min"
+VMC_TYPICAL = {
+    "stiffness_x_n_per_mm": (14800.0, _STIFF_SRC.format(a="x", v=14.8)),
+    "stiffness_y_n_per_mm": (18400.0, _STIFF_SRC.format(a="y", v=18.4)),
+    "lost_motion_x_um": (2.2, _REV_SRC.format(a="X", v=2.2)),
+    "lost_motion_y_um": (7.26, _REV_SRC.format(a="Y", v=7.26)),
+    "steps_per_mm_x": (1000.0, _RES_SRC),
+    "steps_per_mm_y": (1000.0, _RES_SRC),
+    "steps_per_mm_z": (1000.0, _RES_SRC),
+}
+
+
+def vmc_typical(model: str | None, date: str | None = None) -> dict[str, dict]:
+    """The servo-VMC values above, plus the model's max cutting feed as the feed cap plans respect
+    (a router's runner cap; on a Haas the control's own limit)."""
+    d = date or P.today()
+    out = {k: P.make_param(k, v, confidence="default", source=src, date=d) for k, (v, src) in VMC_TYPICAL.items()}
+    key = model_key(model or "") or "VF-2"
+    cut = VF_SPECS[key]["cut_mm_min"]
+    src = _FEED_SRC if key == "VF-2" else f"{_HAAS_SHEET}: {key} max cutting feed"
+    for k in ("runner_feed_cap_xy_mm_min", "runner_feed_cap_z_mm_min"):
+        out[k] = P.make_param(k, cut, confidence="estimated", source=src, date=d)
+    return out
+
+
+PRESETS = Path(__file__).resolve().parents[1] / "studioapi" / "library"
+
+
+def preset_params(model: str | None) -> dict[str, dict] | None:
+    """The shipped preset's params when the control identifies as a model with one (haas-vf-2.json
+    for a VF-2), else None. Its template-only rows are left out: the mill template has them."""
+    key = model_key(model or "")
+    f = PRESETS / f"haas-{(key or '').lower()}.json"
+    if not key or not f.is_file():
+        return None
+    params = json.loads(f.read_text())["profile"]["params"]
+    return {k: v for k, v in params.items() if v.get("source") != "template" and k in P.KEYS}
+
+
 def control_path(machine_id: str, root: Path | None = None) -> Path:
     return P.machine_dir(machine_id, root) / "control.json"
 
@@ -159,8 +211,11 @@ def create_haas_machine(machine_id: str, name: str, model: str, software: str, r
     software and generation are what the control reported (never asked of the person)."""
     label = controller_label({"identity": {"software": software}, "generation": {"generation": generation}})
     P.create_machine(machine_id, name, "mill", label, root, actor=actor)
-    return P.apply_update(machine_id, vf_template(model), {"event": "Haas VF template", "model": model,
-                                                           "source": _HAAS_SHEET}, actor, root)
+    preset = preset_params(model)
+    base = preset if preset is not None else vf_template(model)
+    src = f"studioapi/library/haas-{model_key(model).lower()}.json" if preset is not None else _HAAS_SHEET
+    return P.apply_update(machine_id, {**base, **vmc_typical(model)},
+                          {"event": "Haas VF template", "model": model, "source": src}, actor, root)
 
 
 # ---- analyses (learn.analyses contract: (result, ctx) -> [proposal])

@@ -40,6 +40,25 @@ class Move:
 
 
 @dataclass(frozen=True)
+class Arc:
+    """A circular move in the XY plane to (x, y, z), mm, about the centre (cx, cy): G02 when cw,
+    else G03. A change in Z makes it a helix (Z goes linearly with the angle). Less than a full turn."""
+    x: float
+    y: float
+    z: float
+    cx: float
+    cy: float
+    cw: bool
+    feed: float
+
+
+@dataclass(frozen=True)
+class Speed:
+    """A new spindle speed from here on, the spindle still running (an S word)."""
+    rpm: float
+
+
+@dataclass(frozen=True)
 class Drill:
     """A canned drilling cycle over points (x, y), mm.
 
@@ -60,7 +79,7 @@ class ToolBlock:
     number: int  # the control's tool (pocket) number, T and H
     diameter_mm: float
     rpm: float
-    ops: tuple = ()  # Move | Drill, in order
+    ops: tuple = ()  # Move | Arc | Speed | Drill, in order
     coolant: str = "flood"
     name: str = ""  # shown in the header comment
     plan_tool: str = ""  # the plan's tool key it came from
@@ -114,6 +133,16 @@ def _check_tool(tb: ToolBlock, max_rpm: float | None) -> None:
                 raise PostError(f"T{tb.number}: a move with an unknown position")
             if not op.rapid and not (op.feed > 0):
                 raise PostError(f"T{tb.number}: a feed move with no feed")
+        elif isinstance(op, Arc):
+            if not all(math.isfinite(v) for v in (op.x, op.y, op.z, op.cx, op.cy)):
+                raise PostError(f"T{tb.number}: an arc with an unknown position")
+            if not op.feed > 0:
+                raise PostError(f"T{tb.number}: an arc with no feed")
+        elif isinstance(op, Speed):
+            if not (op.rpm and op.rpm > 0):
+                raise PostError(f"T{tb.number}: spindle speed unknown")
+            if max_rpm and op.rpm > max_rpm:
+                raise PostError(f"T{tb.number}: {op.rpm:.0f} rpm is over this machine's {max_rpm:.0f} rpm")
         elif isinstance(op, Drill):
             _check_drill(tb.number, op)
         else:

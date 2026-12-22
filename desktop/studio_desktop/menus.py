@@ -27,15 +27,15 @@ class Item(NamedTuple):
     submenu: tuple | None = None  # ("recent",) | ("machines",) filled at runtime
 
 
-WORKSPACES = (("design", "Design"), ("manufacture", "Manufacture"), ("learn", "Learn"),
-              ("optimize", "Optimize"), ("control", "Control"))
+WORKSPACES = (("control", "Control"), ("machines", "Machines"))  # the app's fixed tabs (jobs are tabs too)
 
 
 def menubar() -> list[tuple[str, list]]:
     app = [
         Item(f"About {APP}", "app:about", mods=0),
         SEP,
-        Item("Machine Settings…", "app:machine_settings", ","),
+        Item("Settings…", "cmd:studio.view.settings", ","),
+        Item("Machine Settings…", "app:machine_settings", mods=0),
         Item("Check for Updates…", "app:check_updates", mods=0),
         Item("Check for Updates at Launch", "app:toggle_update_check", mods=0),
         Item(f"Restart {APP}", "app:restart", mods=0),
@@ -111,6 +111,7 @@ def menubar() -> list[tuple[str, list]]:
         Item("Bring All to Front", "sel:arrangeInFront:", mods=0),
     ]
     help_ = [
+        Item("AI Assistant…", "cmd:studio.help.assistant", mods=0),
         Item("First-Time Setup…", "cmd:studio.help.firstrun", mods=0),
         Item("Keyboard Shortcuts", "cmd:studio.help.shortcuts", "/", CMD | SHIFT),
         Item("OtterCNC Website", "app:help_website", mods=0),
@@ -160,8 +161,7 @@ def portable_menubar() -> list[tuple[str, list]]:
                     continue
             keep.append(it._replace(title=PORTABLE_TITLE.get(it.title, it.title), action=action))
         if title == "File":
-            keep += [SEP, Item("Settings…", "app:machine_settings")] if "Settings…" not in [
-                i.title for i in keep if i is not SEP] else []
+            keep += [SEP, Item("Settings…", "cmd:studio.view.settings"), Item("Machine Settings…", "app:machine_settings")]
             keep += [Item("Check for Updates…", "app:check_updates"),
                      Item("Check for Updates at Launch", "app:toggle_update_check"),
                      Item(f"Restart {APP}", "app:restart")]

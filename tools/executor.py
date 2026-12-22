@@ -150,7 +150,8 @@ class Executor:
         d.mkdir(parents=True, exist_ok=True)
         (d / "frames").mkdir(exist_ok=True)
         td = TestData(test, d, reseeds0=self.meter.reseeds)
-        td.extra.update(homed=self.svc.box is not None, box=self.svc.box, root=str(self.root))
+        td.extra.update(homed=self.svc.box is not None, box=self.svc.box, root=str(self.root),
+                        audio_dir=str(self.audio_dir) if getattr(self, "audio_dir", None) else None)
         self.state.update(test=test.key, step=0, steps=len(test.steps), hold=None)
         self._say(f"{test.key}: {test.title}")
         ok, err = True, None

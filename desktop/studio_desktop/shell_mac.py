@@ -316,16 +316,14 @@ class Shell(NSObject):
     # ------------------------------------------------------------------ app: actions
     @objc.python_method
     def do_about(self):
-        emb = self.ctl.embedded
-        label = emb.label if emb else MACHINE_LABELS[self.settings.machine]
         v = about.version_info()
+        built = f"Built {v['built']}. " if v.get("built") else ""
         credits = NSAttributedString.alloc().initWithString_attributes_(
-            about.about_lines(label), {NSFontAttributeName: NSFont.systemFontOfSize_(10)})
+            f"{built}Machine: {MACHINE_LABELS[self.settings.machine]}\n\n{about.THIRD_PARTY}",
+            {NSFontAttributeName: NSFont.systemFontOfSize_(10)})
         NSApp.orderFrontStandardAboutPanelWithOptions_({
             "ApplicationName": paths.APP_NAME, "ApplicationVersion": str(v.get("version")),
-            "Version": str(v.get("commit")), "Credits": credits,
-            "Copyright": "Jamie Marwell and contributors. GPL-3.0-or-later (app), "
-                         "Apache-2.0 (formats, adapters, agent API)."})
+            "Version": about.build_text(v), "Credits": credits, "Copyright": about.COPYRIGHT})
 
     @objc.python_method
     def do_toggle_update_check(self):

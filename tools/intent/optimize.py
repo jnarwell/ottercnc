@@ -24,6 +24,11 @@ from intent.spec import BALANCED_MARGIN, BALANCED_TIME_CAP, Feature, JobSpec
 AP_GRID = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0)
 X_GRID = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)
 ALLOWANCES = (0.0, 0.1, 0.2)  # 0 = single strategy
+# Where a wall's feed is set by the deflection budget the predicted size error lands on the
+# tolerance by construction, so a priority that wants margin also sweeps the wall feed against a
+# share of the tolerance: "balanced" its BALANCED_MARGIN, "accuracy" wider steps.
+BUDGET_SHARES = {"balanced": (1.0, 1.0 - BALANCED_MARGIN), "accuracy": (1.0, 0.75, 0.5, 0.25)}
+SAFEST_BAND = 0.05  # "accuracy": plans within this share of the tolerance of the least error count as equal
 LOST_AREA_MAX = 0.02          # a tool that leaves more than this share of a pocket uncut is out
 
 
@@ -116,7 +121,8 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
         onset, onset_conf, _ = M.onset_table(m, mat, tool)
         comp_c = m.worst_compliance(tk, tool)
         ap_extra = _default_onset_ap(onset, onset_conf, sf)
-        for A in ALLOWANCES:
+        shares = BUDGET_SHARES.get(it.priority, (1.0,)) if has_walls else (1.0,)
+        for A, share in ((a, s) for a in ALLOWANCES for s in shares):
             g = geometry(f, tool, A)
             xs = np.array([g.x_fixed]) if g.x_fixed is not None else np.array(_grid_values(X_GRID, pin.get("ae")))
             aps = np.array(_grid_values(AP_GRID + ap_extra, pin.get("ap"), min(f.depth, tool.flute_len)) or [f.depth])
@@ -129,8 +135,10 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
             rpm = m.rpm(D)
             on = np.array([onset[str(d)] for d in D])
             e_run = M.runout_mm(tool)
-            budget = M.deflection_budget_mm(m, it.tolerance_mm, spec.lost_motion_comp, K.rel_sigma,
+            budget = M.deflection_budget_mm(m, it.tolerance_mm * share, spec.lost_motion_comp, K.rel_sigma,
                                             spec.deflection_comp, e_run)
+            if share < 1.0 and budget <= 0.0:
+                continue  # the margin variant does not exist under the floor; the full-budget rows say why
             # roughing / clearing (non-wall) feed
             lim_c = M.feed_limits(m, mat, tool, K.value, rpm, AP, X, None, A if A else None, comp_c)
             f_clear, b_clear, _ = M.resolve(lim_c)
@@ -196,11 +204,12 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
             err = M.size_error_mm(m, res, spec.lost_motion_comp, e_run if has_walls else 0.0)
             wear = (t_cut + t_fin) / 60.0 / M.tool_life_min(tool, mat, rpm)
             why = np.full(n, "", dtype=object)
-            floor_mm = math.hypot(m.grid_um(), m.lm_residual_um(spec.lost_motion_comp)) / 1000.0
-            floor = math.hypot(m.grid_um(), m.lm_residual_um(spec.lost_motion_comp)) / 1000.0
+            floor_mm = floor = M.floor_mm(m, spec.lost_motion_comp)
             ra_target = it.finish.get("ra_um") if isinstance(it.finish, dict) else None
             ra_run = M.runout_ra_um(tool)
+            reach = M.reach_why(tool, f.depth)
             fails = [
+                (np.full(n, reach is not None), reach or ""),
                 (over_pin, "pin: feed over the ceiling the model allows here"),
                 (np.full(n, e_run >= M.fz_max(tool, mat) - mat.h_min),
                  f"runout: {e_run * 1000:g} µm TIR leaves no chip between the edge's minimum and the ceiling"),
@@ -266,8 +275,8 @@ def choose(g: dict, priority: str, mask: np.ndarray | None = None, tol: float | 
     """The candidate the priority picks among the feasible ones (and the mask).
     time: fastest; balanced: among plans at most BALANCED_TIME_CAP x the fastest, the fastest
     that leaves >= BALANCED_MARGIN of the tolerance unused, else the one with the most margin
-    (when the machine floor eats the tolerance, 25 % may cost 4-10x the time); accuracy: least predicted error (most margin), then
-    fastest; tool_life: least wear, then fastest."""
+    (when the machine floor eats the tolerance, 25 % may cost 4-10x the time); accuracy: the
+    fastest within SAFEST_BAND of the tolerance of the least predicted error; tool_life: least wear, then fastest."""
     ok = g["ok"] & (mask if mask is not None else True)
     idx = np.flatnonzero(ok)
     if not len(idx):
@@ -281,6 +290,11 @@ def choose(g: dict, priority: str, mask: np.ndarray | None = None, tol: float | 
         if len(roomy):
             return int(idx[roomy[np.lexsort((e[roomy], np.round(t[roomy], 1)))[0]]])
         return int(idx[near[np.lexsort((t[near], np.round(e[near] * 1e6)))[0]]])
+    if priority == "accuracy" and tol is not None:
+        # the most margin, but errors a few microns apart are the same to the person (and inside the
+        # model's own uncertainty): the fastest plan within SAFEST_BAND of the tolerance of the best
+        band = np.flatnonzero(e <= e.min() + max(SAFEST_BAND * tol, 1e-3) + 1e-12)
+        return int(idx[band[np.lexsort((e[band], np.round(t[band], 1)))[0]]])
     if priority == "accuracy" or priority == "balanced":
         key = np.lexsort((t, np.round(e * 1e6)))  # best error to the micron, then fastest
     elif priority == "tool_life":
@@ -333,6 +347,17 @@ def row(g: dict, i: int) -> dict:
     return out
 
 
+def _offered_tests(p: Profile) -> dict[str, str]:
+    """{parameter: Learn test id} for the tests Learn offers this machine (a Haas: only reads, such
+    as spindle load during its own programs), so a plan never suggests a test the machine cannot run."""
+    from learn import catalog as CAT
+    out: dict[str, str] = {}
+    for t in CAT.for_kind(p.kind, p.controller):
+        for k in (*t.measures, *t.estimates):
+            out.setdefault(k, t.id)
+    return out
+
+
 def best_test(spec: JobSpec, m: M.Machine, chosen: list[dict]) -> dict:
     """Which one measurement would shrink the chosen plan's predicted-error uncertainty most."""
     p = m.profile
@@ -350,8 +375,9 @@ def best_test(spec: JobSpec, m: M.Machine, chosen: list[dict]) -> dict:
         terms["deflection_tool_mm_per_n"] = terms.get("deflection_tool_mm_per_n", 0) + d2 * (
             p.rel_sigma("deflection_tool_mm_per_n", c["tool"]) * m.compliance(c["tool"], 0, 0)
             / m.worst_compliance(c["tool"])) ** 2
-        terms["spindle_dial_rpm"] = terms.get("spindle_dial_rpm", 0) + d2 * p.rel_sigma(
-            "spindle_dial_rpm", str(int(c["dial"]))) ** 2
+        if not m.continuous:  # a programmed S word is the speed; only a router's dial is uncertain
+            terms["spindle_dial_rpm"] = terms.get("spindle_dial_rpm", 0) + d2 * p.rel_sigma(
+                "spindle_dial_rpm", str(int(c["dial"]))) ** 2
         terms["lost_motion_x_um"] = terms.get("lost_motion_x_um", 0) + M.abs_sigma(p, "lost_motion_x_um") ** 2
         _, oconf, _ = M.onset_table(m, mat, tool)
         clipped = int(c["dial"]) in (p.value("mic_clipped_dials") or [])
@@ -360,11 +386,20 @@ def best_test(spec: JobSpec, m: M.Machine, chosen: list[dict]) -> dict:
                 c["risk"] * c.get("tol_um", 50.0)) ** 2
     if not terms:
         return {}
-    key = max(terms, key=terms.get)
     tot = sum(terms.values())
     tool = chosen[0]["tool"] if chosen and chosen[0] else None
+    offered = _offered_tests(p) if m.continuous else None
+    pick = [k for k in terms if offered is None or k in offered]
+    if not pick:  # nothing this machine's Learn offers would measure it: no test to suggest
+        key = max(terms, key=terms.get)
+        return {"param": key, "test": None, "confidence": p.confidence(key),
+                "share_of_variance": round(terms[key] / tot, 3),
+                "ranking": sorted(({"param": k, "variance_um2": round(v, 1)} for k, v in terms.items()),
+                                  key=lambda r: -r["variance_um2"])}
+    key = max(pick, key=terms.get)
     sub = tool if key in ("chatter_onset_ap_mm", "deflection_tool_mm_per_n", "cut_force_k_n_per_mm2") else None
-    return {"param": key, "test": learn_test(key, sub), "confidence": p.confidence(key),
+    test = learn_test(key, sub) if offered is None else f"learn:{offered[key]}" + (f":{sub}" if sub else "")
+    return {"param": key, "test": test, "confidence": p.confidence(key),
             "share_of_variance": round(terms[key] / tot, 3),
             "ranking": sorted(({"param": k, "variance_um2": round(v, 1)} for k, v in terms.items()),
                               key=lambda r: -r["variance_um2"])}
@@ -438,6 +473,9 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
             hint = stickout_hint(f, spec, m, g)
             if hint:
                 fx["stickout_hint"] = hint
+            th = tolerance_hint(f, spec, m, g)
+            if th:
+                fx["tolerance_hint"] = th
         if f.pin:
             fx["pins"] = dict(f.pin)
             fx["pin"] = _pin_report(f, g, masks[f.id], refusals[f.id], ch)
@@ -486,7 +524,7 @@ def stickout_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | No
         if tool is None or tool.kind != "flat" or not tool.stickout_mm:
             continue
         L0 = float(tool.stickout_mm)
-        lo = max(tool.flute_len, STICKOUT_STEP_MM)
+        lo = max(tool.flute_len, f.depth + M.COLLET_CLEAR_MM, STICKOUT_STEP_MM)
         held = lambda L: bool(_feature_grid(f, spec, m, {tk: replace(tool, stickout_mm=L)})["ok"].any())  # noqa: E731
         if lo >= L0 or not held(lo):
             continue
@@ -500,6 +538,39 @@ def stickout_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | No
                 "text": f"Shorten T{tk}'s stick-out from {L0:g} to {need:g} mm to hold "
                         f"+/-{f.intent.tolerance_mm:g} mm (estimated: cantilever bend scales with stick-out cubed)"}
     return None
+
+
+TOL_STEP_MM = 0.01
+TOL_HINT_MAX_MM = 1.0
+TOLERANCE_WHY = ("tolerance:", "min chip / deflection budget", "runout:")
+
+
+def tolerance_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | None:
+    """A feature no plan holds because its tolerance is too tight for this machine: the
+    tightest tolerance (0.01 mm steps, at most 1 mm) at which some plan holds, so "loosen"
+    can go straight there. Feasibility only grows as the tolerance opens, so bisect."""
+    from dataclasses import replace
+    whys = [str(w) for w in g["why"][~g["ok"]]]
+    if not any(w.startswith(TOLERANCE_WHY) for w in whys):
+        return None
+    tol0 = float(f.intent.tolerance_mm)
+
+    def held(t: float) -> bool:
+        ff = replace(f, intent=replace(f.intent, tolerance_mm=t))
+        return bool(_feature_grid(ff, spec, m)["ok"].any())
+    hi = TOL_HINT_MAX_MM
+    if tol0 >= hi or not held(hi):
+        return None
+    lo = tol0  # not held(lo), held(hi)
+    while hi - lo > TOL_STEP_MM / 2:
+        mid = (lo + hi) / 2
+        lo, hi = (lo, mid) if held(mid) else (mid, hi)
+    need = math.ceil(hi / TOL_STEP_MM - 1e-9) * TOL_STEP_MM
+    if not held(need):
+        need += TOL_STEP_MM
+    need = round(need, 3)
+    return {"tolerance_mm": need, "from_mm": tol0,
+            "text": f"holds at +/-{need:g} mm on this machine (asked +/-{tol0:g} mm)"}
 
 
 def _searched(g: dict) -> dict:

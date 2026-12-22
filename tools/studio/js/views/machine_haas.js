@@ -1,5 +1,5 @@
 // What a Haas said about itself, read from the control (never typed in): model, serial, software,
-// control generation, options, and the raw replies Studio keeps so a real control's formats can
+// control generation, options, and the raw replies OtterCNC keeps so a real control's formats can
 // be checked. Used by the Machines summary and the Control panel. /api/haas/<id>/control.
 import { h } from '../core/dom.js';
 import { button } from '../ui/components.js';
@@ -24,14 +24,19 @@ export function identityRows(c) {
   ];
 }
 
-/** options as chips: name (value), the control's own words */
+// Haas's MTConnect option names, in a machinist's words (the control's name stays in the tooltip)
+const OPTION_WORD = { MaxPurchSpindleSpeed: 'Max spindle speed', RigidTapping: 'Rigid tapping', ThroughSpindleCoolant: 'Through-spindle coolant',
+  HighSpeedMachining: 'High speed machining', Macros: 'Macros', ToolChangerPockets: 'Tool changer pockets' };
+const optWord = k => OPTION_WORD[k] || k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ ([A-Z])(?=[a-z])/g, (m, c) => ` ${c.toLowerCase()}`);
+
+/** options as chips: name (value), named as a machinist would; the control's own words on hover */
 export function optionChips(opts) {
   const ks = Object.keys(opts || {});
   if (!ks.length) return h('div', { class: 'note muted' }, 'The control lists no options');
   return h('div', { class: 'row wrap haas-opts' }, ks.map(k => {
     const v = String(opts[k] ?? '');
     const off = /^(off|no|0|disabled|false)$/i.test(v);
-    return h('span', { class: `badge${off ? '' : ' info'}`, 'data-tip': `${k}: ${v || 'listed'} (read from the control)` }, `${k.replace(/([a-z])([A-Z])/g, '$1 $2')}${v && !/^(on|yes|enabled|true)$/i.test(v) ? ` · ${v}` : ''}`);
+    return h('span', { class: `badge${off ? '' : ' info'}`, 'data-tip': `${k}: ${v || 'listed'} (read from the control)` }, `${optWord(k)}${v && !/^(on|yes|enabled|true)$/i.test(v) ? ` · ${v}` : ''}`);
   }));
 }
 
@@ -53,7 +58,7 @@ export function haasCard(app, mid, paint, cache, { onRead } = {}) {
     paint();
   };
   return h('div', { class: 'card haas-id' },
-    head(h('span', { class: 'badge ok', 'data-tip': `Studio read these from the Haas at ${c.host || ''}: nothing here was typed in` }, `read ${readAt(c.read_at)}`)),
+    head(h('span', { class: 'badge ok', 'data-tip': `OtterCNC read these from the Haas at ${c.host || ''}: nothing here was typed in` }, `read ${readAt(c.read_at)}`)),
     h('div', { class: 'pg' }, ...identityRows(c)),
     h('div', { class: 'l', style: { marginTop: '6px' } }, 'Options'), optionChips(c.options),
     h('div', { class: 'row between', style: { marginTop: '6px' } },

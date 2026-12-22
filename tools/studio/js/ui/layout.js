@@ -19,6 +19,7 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
   function save() { localStorage.setItem(key(), JSON.stringify({ sizes, flags })); }
   function apply() {
     root.style.setProperty('--browser-w', `${sizes.browser}px`);
+    root.style.setProperty('--browser-now', `${flags.browser ? sizes.browser : 0}px`); // the toast lane starts past it
     root.style.setProperty('--inspector-w', `${sizes.inspector}px`);
     root.style.setProperty('--dock-h', `${sizes.dock}px`);
     $('body').classList.toggle('no-browser', !flags.browser);

@@ -25,6 +25,11 @@ export const tab = (m, id) => m.tabs.find(t => t.id === id) || null;
 export const jobs = m => m.tabs.filter(t => t.kind === 'job');
 
 /** a slug not already open: "job-2", "job-3"... from a base */
+/** 'MM-DD' of the person's own calendar day (toISOString is UTC: an evening job got tomorrow's date) */
+export function localMonthDay(d = new Date()) {
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function freeName(m, base = 'job', taken = []) {
   const used = new Set([...jobs(m).map(t => t.name), ...taken]);
   const b = String(base || 'job').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'job';

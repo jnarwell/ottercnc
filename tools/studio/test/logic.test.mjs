@@ -236,7 +236,7 @@ test('plan in words: tool, passes, time, and a miss is called a miss', () => {
   } };
   const w = planWords(res, d);
   assert.equal(w.length, 2);
-  assert.match(w[0].text, /^Pocket1: .*roughed, then finished, 0\.25 mm per pass, about 1 min 18 s\. holds ±0\.020 mm \(predicted 0\.015 mm\)/);
+  assert.match(w[0].text, /^Pocket1: .*roughed in [0-9]+ passes? of 0\.25 mm( leaving [0-9.]+ mm)?, then finished in .*, about 1 min 18 s\. Holds ±0\.020 mm \(predicted 0\.015 mm\)/);
   assert.ok(w[0].ok);
   assert.match(w[1].text, /MISSES ±0\.05/);
   assert.equal(w[1].ok, false);
@@ -265,13 +265,15 @@ test('assistant snippets: the app\'s own launch command, token only when pairing
   const app = { command: '/Applications/OtterCNC.app/Contents/MacOS/OtterCNC', args: ['--mcp'], env: { STUDIO_TOKEN: 'abc' } };
   const on = snippets({ launch: app, platform: 'mac' });
   assert.deepEqual(on.map(s => s[0]), ['Claude Code', 'Cursor', 'VS Code', 'Other']);
-  assert.equal(on[0][2], "claude mcp add --scope user ottercnc -e STUDIO_TOKEN='abc' -- /Applications/OtterCNC.app/Contents/MacOS/OtterCNC --mcp");
+  assert.equal(on[0][2], "claude mcp add --scope user ottercnc -e STUDIO_TOKEN='abc' -e STUDIO_AGENT='Claude Code' -- /Applications/OtterCNC.app/Contents/MacOS/OtterCNC --mcp");
   assert.equal(JSON.parse(on[1][2]).ottercnc.env.STUDIO_TOKEN, 'abc');
+  assert.equal(JSON.parse(on[1][2]).ottercnc.env.STUDIO_AGENT, 'Cursor', 'each client is named, so Studio shows who is connected');
   assert.equal(JSON.parse(on[2][2]).ottercnc.type, 'stdio');
   const off = snippets({ launch: { command: 'C:\\Program Files\\OtterCNC\\OtterCNC.exe', args: ['--mcp'], env: {} }, platform: 'win' });
   assert.ok(!off.some(s => s[2].includes('STUDIO_TOKEN')));
   assert.match(off[0][2], /-- "C:\\Program Files\\OtterCNC\\OtterCNC.exe" --mcp$/);
-  assert.equal(JSON.parse(off[1][2]).ottercnc.env, undefined);
+  assert.deepEqual(JSON.parse(off[1][2]).ottercnc.env, { STUDIO_AGENT: 'Cursor' });
+  assert.ok(!off[3][2].includes('STUDIO_AGENT'));
 });
 
 test('imports: what matters maps to tolerance; drawings and meshes become drafts', () => {
@@ -291,7 +293,7 @@ test('imports: what matters maps to tolerance; drawings and meshes become drafts
   assert.deepEqual(draft.outline, { rect: [100, 60] });
   assert.deepEqual(draft.holes, [{ x: 20, y: 20, dia: 6 }], 'moved to the outline corner');
   assert.equal(draft.pockets.length, 1);
-  assert.ok(notes.some(n => /open lines/.test(n)));
+  assert.ok(notes.some(n => /^1 open line left out/.test(n)));
   assert.throws(() => draftFromPolys({ entities: [{ kind: 'poly', closed: false, pts: [[0, 0], [1, 1]] }] }, 3), /no closed shapes/);
   // ASCII STL of a 20 x 10 x 4 box -> outline rect and thickness
   const v = [[0, 0, 0], [20, 0, 0], [20, 10, 0], [0, 10, 0], [0, 0, 4], [20, 0, 4], [20, 10, 4], [0, 10, 4]];

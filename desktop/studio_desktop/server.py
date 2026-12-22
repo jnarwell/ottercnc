@@ -86,6 +86,11 @@ class Embedded:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/studio/"
 
+    def launch_url(self) -> str:
+        """A one-time link for this app's own window: opening it signs the window in as the person
+        (an HttpOnly cookie). A plain GET of url gets no session, so other programs cannot."""
+        return self.app.studioapi.launch_url(f"http://127.0.0.1:{self.port}")
+
     @property
     def simulated(self) -> bool:
         return self.label.startswith("SIMULATION")

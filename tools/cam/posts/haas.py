@@ -15,7 +15,7 @@ Shape of every program:
       G00 G90 G54 X.. Y..            first XY of the tool's work, at the Z the tool change left
       S8000 M03
       G43 H03 Z<clearance> M08       length offset on, coolant on (M08 flood, M07 mist)
-      ... G00 / G01 / G81 G83 G73 (G98 or G99) ... G80
+      ... G00 / G01 / G02 G03 (I J from the start) / S changes / G81 G83 G73 (G98 or G99) ... G80
       G00 Z<clearance>
       M09
       M05
@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 
-from cam.posts.base import MM_PER_INCH, Drill, Move, Post, PostError, Program, ToolBlock, validate
+from cam.posts.base import MM_PER_INCH, Arc, Drill, Move, Post, PostError, Program, Speed, ToolBlock, validate
 
 SAFE_START = "G00 G17 G40 G49 G80 G90"
 COOLANT_ON = {"flood": "M08", "mist": "M07", "off": ""}
@@ -97,10 +97,12 @@ class _Block:
         self.pos: dict[str, str | None] = {"X": None, "Y": None, "Z": None}
         self.feed: str | None = None
         self.z_mm = p.clearance_mm
+        self.xy_mm = (0.0, 0.0)
 
     def lines(self) -> list[str]:
         tb, fm = self.tb, self.fm
         x0, y0 = _first_xy(tb)
+        self.xy_mm = (x0, y0)
         self.out += [comment(f"T{tb.number} {tb.name or tb.plan_tool}"), f"T{tb.number} M06",
                      f"G00 G90 {self.p.work_offset} X{fm.c(x0)} Y{fm.c(y0)}", f"S{tb.rpm:.0f} M03"]
         self.pos.update(X=fm.c(x0), Y=fm.c(y0))
@@ -110,6 +112,10 @@ class _Block:
         for op in tb.ops:
             if isinstance(op, Drill):
                 self._drill(op)
+            elif isinstance(op, Arc):
+                self._arc(op)
+            elif isinstance(op, Speed):
+                self.out.append(f"S{op.rpm:.0f}")
             else:
                 self._move(op)
         self._rapid(None, None, self.p.clearance_mm)
@@ -118,6 +124,8 @@ class _Block:
 
     def _emit(self, code: str, x: float | None, y: float | None, z: float | None, feed: float | None) -> None:
         fm, w = self.fm, []
+        if x is not None or y is not None:
+            self.xy_mm = (self.xy_mm[0] if x is None else x, self.xy_mm[1] if y is None else y)
         for k, v in (("X", x), ("Y", y), ("Z", z)):
             if v is None:
                 continue
@@ -156,6 +164,27 @@ class _Block:
         else:
             self._emit("G01", m.x, m.y, m.z, m.feed)
 
+    def _arc(self, a: Arc) -> None:
+        """G02/G03 X Y (Z) I J F: I and J from the start point to the centre (Haas default,
+        incremental). Every word is written: the start point is where the last move left it."""
+        fm = self.fm
+        sx, sy = self.xy_mm
+        code = "G02" if a.cw else "G03"
+        w = [f"X{fm.c(a.x)}", f"Y{fm.c(a.y)}"]
+        zs = fm.c(a.z)
+        if zs != self.pos["Z"]:
+            w.append(f"Z{zs}")
+        w += [f"I{fm.c(a.cx - sx)}", f"J{fm.c(a.cy - sy)}"]
+        fs = fm.f(a.feed)
+        if fs != self.feed:
+            w.append(f"F{fs}")
+            self.feed = fs
+        self.out.append(" ".join(([code] if code != self.mode else []) + w))
+        self.mode = code
+        self.pos.update(X=fm.c(a.x), Y=fm.c(a.y), Z=zs)
+        self.xy_mm = (a.x, a.y)
+        self.z_mm = a.z
+
     def _drill(self, d: Drill) -> None:
         fm = self.fm
         if d.r > self.z_mm + 1e-9:
@@ -172,6 +201,7 @@ class _Block:
         self.feed = fs
         self.out.append(" ".join(words))
         self.pos.update(X=fm.c(x), Y=fm.c(y))
+        self.xy_mm = d.points[-1]
         for px, py in rest:
             w = [f"{k}{fm.c(v)}" for k, v in (("X", px), ("Y", py)) if self.pos[k] != fm.c(v)]
             self.pos.update(X=fm.c(px), Y=fm.c(py))
@@ -185,6 +215,8 @@ class _Block:
 
 def _first_xy(tb: ToolBlock) -> tuple[float, float]:
     for op in tb.ops:
+        if isinstance(op, Speed):
+            continue
         if isinstance(op, Drill):
             return op.points[0]
         return op.x, op.y

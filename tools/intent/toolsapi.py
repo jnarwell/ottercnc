@@ -73,9 +73,27 @@ def attach_from_learn(path, session: dict) -> list[str]:
     return done
 
 
-def listing(app) -> dict:
-    """The library first (in_library), then catalog tools the shop does not have."""
+def _haas(app, machine: str | None) -> bool:
     from intent import toollib as TL
+    return bool(machine) and TL.control_tools(app, machine) is not None
+
+
+def library_for(app, machine: str | None = None) -> list[dict]:
+    """The tools plans for this machine choose from: a Haas's control table, else the shop's shelf."""
+    from intent import toollib as TL
+    return TL.load_machine(app, machine) if _haas(app, machine) else TL.load(TL.path_for(app))
+
+
+def listing(app, machine: str | None = None) -> dict:
+    """The library first (in_library), then catalog tools the shop does not have. A Haas: only the
+    tools its control reports (the router catalog is not a VMC's tool crib)."""
+    from intent import toollib as TL
+    if _haas(app, machine):
+        lib = TL.load_machine(app, machine)
+        return {"tools": [{**_lib_row(e), "control": e.get("control")} for e in lib], "library": [e["key"] for e in lib],
+                "kinds": list(TL.KINDS), "coatings": list(TL.COATINGS), "tool_materials": list(TL.TOOL_MATERIALS),
+                "holders": list(TL.HOLDERS), "machine": machine, "from_control": True,
+                "source": TL.CONTROL_SRC}
     lib = TL.load(TL.path_for(app))
     keys = {e["key"] for e in lib}
     rows = [_lib_row(e) for e in lib]
@@ -87,20 +105,30 @@ def listing(app) -> dict:
 
 def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     """GET /api/tools | /api/tools/<key>; POST /api/tools {tool}; PUT /api/tools/<key> {fields};
+    ?machine=<id> (or "machine" in the body): a Haas's own library, from its control's tool table
+    (edit kind, flutes, stick-out and so on; adding and removing happen at the control);
     POST /api/tools/<key>/measure {dia_mm?, stickout_mm?, runout_um?, by}; DELETE /api/tools/<key>;
     POST /api/tools/check {tools: [keys], material?} -> {missing, for_material}."""
     from intent import toollib as TL
     b = body if isinstance(body, dict) else {}
     route = path[len("/api/tools"):].strip("/")
-    p = TL.path_for(app)
+    q = {k: (v[0] if isinstance(v, list) else v) for k, v in (query or {}).items()}
+    mid = str(q.get("machine") or b.get("machine") or "") or None
+    haas = _haas(app, mid)
+    p = TL.path_for(app, mid if haas else None)
     try:
         if method == "GET" and not route:
-            return 200, listing(app)
+            return 200, listing(app, mid)
         if method == "GET":
-            row = next((r for r in listing(app)["tools"] if r["key"] == route), None)
+            row = next((r for r in listing(app, mid)["tools"] if r["key"] == route), None)
             return (200, row) if row else (404, {"error": f"no tool {route!r}"})
+        if haas and method in ("POST", "DELETE") and (not route or method == "DELETE"):
+            return 409, {"error": "The Haas's tools are the ones in its tool table: load the tool and set its "
+                                  "offsets at the control, then read the control again."}
+        if haas and method in ("POST", "PUT") and route != "check":
+            TL._write(p, TL.load_machine(app, mid))  # edits land on the control's list as it is now
         if method == "POST" and route == "check":
-            lib = TL.load(p)
+            lib = library_for(app, mid)
             keys = b.get("tools") or []
             if not isinstance(keys, list):
                 raise TL.ToolLibError("tools: a list of tool keys")
@@ -124,6 +152,8 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             return 200, {"deleted": route, "library": [e["key"] for e in lib]}
         else:
             return None
+        if haas:
+            lib = TL.load_machine(app, mid)
         TL.sync(lib)
         return 200, {"tool": _lib_row(next(e for e in lib if e["key"] == key)), "library": [e["key"] for e in lib]}
     except KeyError as exc:

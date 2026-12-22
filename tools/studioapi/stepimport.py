@@ -71,6 +71,15 @@ def step_to_draft(data_b64, name: str) -> dict:
     th = round(bb.max.Z - bb.min.Z, 4)
     if th <= 0:
         raise StepError("the part has no thickness")
+    # 2.5D means cut from a plate: a flat face on the bottom and one on the top. A part without
+    # both (a sphere, a lofted or turned shape) cannot be planned, so no part is made from it.
+    flat = [f for f in shape.faces() if _gt(f) == "PLANE"]
+    bottom = any(f.normal_at().Z < -1 + TOL and abs(f.center().Z) < TOL for f in flat)
+    top = any(f.normal_at().Z > 1 - TOL and abs(f.center().Z - th) < TOL for f in flat)
+    if not (bottom and top):
+        raise StepError(f"{name} is not a 2.5D part: it has no flat {'top or bottom' if not (bottom or top) else ('bottom' if not bottom else 'top')}. "
+                        "OtterCNC plans parts cut from a plate (flat floors, straight walls). "
+                        "Export a flat version of the part, or a DXF of its outline")
     sec = shape.intersect(bd.Plane.XY.offset(min(0.05, th / 10)))
     faces = sec.faces() if sec else []
     if not faces:

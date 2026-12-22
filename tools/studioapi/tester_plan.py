@@ -67,7 +67,10 @@ def pick_tests(tests: list[dict], intake: dict, limit: int = MAX_LEARN) -> list[
 
 
 def _learn_step(t: dict) -> dict:
-    moves = t.get("risk") not in (None, "none") or t.get("cuts_metal")
+    # the catalogue says whether Studio moves the axes (learn.catalog.moves): a test you do by hand
+    # (travel, tram, squareness) or a sound test that only spins the router does not
+    moves = t["moves"] if "moves" in t else t.get("risk") not in (None, "none")
+    moves = bool(moves or t.get("cuts_metal"))
     return {"id": f"learn:{t['id']}", "kind": "learn", "test_id": t["id"], "title": t["title"],
             "minutes": float(t.get("minutes") or 0), "runs_machine": bool(moves),
             "note": "cuts metal" if t.get("cuts_metal") else ("you start each move" if moves else "read only")}
@@ -76,7 +79,7 @@ def _learn_step(t: dict) -> dict:
 def want_back(haas: bool) -> list[str]:
     first = "What the control reports: model, travels, offsets" if haas else "Calibration points from each test"
     return [first, "Learn results you keep or turn down", "Planned vs measured on your first checked part",
-            "Where you got stuck"]
+            "Where a Learn test stopped"]
 
 
 def build(intake: dict, machine: dict, tests: list[dict]) -> dict:
@@ -122,7 +125,7 @@ def candidates(app, mid: str, goals: list[str], root) -> tuple[dict, list[dict]]
     out = []
     for r in rows:
         t = CAT.get(r["id"])
-        out.append({**r, "risk": t.risk, "equipment": list(t.equipment)})
+        out.append({**r, "risk": t.risk, "equipment": list(t.equipment), "moves": CAT.moves(t)})
     return {"kind": prof["kind"], "controller": prof["controller"], "connection": conn}, out
 
 
@@ -137,11 +140,14 @@ def for_machine(app, mid: str, goals: list[str], root) -> dict:
         T.write_json(_path(app, mid), stored)
     plan = stored["plan"]
     status = {t["id"]: t.get("status") for t in tests}
+    moving = {t["id"]: _learn_step(t)["runs_machine"] for t in tests}  # a stored plan keeps today's words
     steps = []
     for s in plan["steps"]:
         done = s.get("done", False)
         if s["kind"] == "learn":
             done = status.get(s["test_id"]) == "done" or (s["test_id"] not in status)  # gone from the list: nothing left
+            if s["test_id"] in moving:
+                s = {**s, "runs_machine": moving[s["test_id"]]}
         elif s["kind"] == "connect":
             done = machine["connection"] not in (None, "profile-only")
         steps.append({**s, "done": bool(done)})

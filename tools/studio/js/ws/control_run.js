@@ -100,6 +100,7 @@ export function createRun(app) {
     jobsErr = r.ok ? null : r.error;
     app.workspace('control').refreshBrowser();
   }
+  let pathErr = '';   // why the loaded job has no path to show (the server's words), or ''
   async function refreshJobPath(force = false) {
     const s = app.getState(), j = s.jobStatus || {}, z = (s.twin || {}).work_zero;
     // the path shown follows the run: a real cut always shows the real path, an air cut the air one
@@ -110,9 +111,11 @@ export function createRun(app) {
     jobKey = k;
     const dropTrack = () => { if (app.player.track && app.player.track.kind === 'job') app.player.clear(); jobPath = null; jobTrack = null; };
     if (!j.loaded) { dropTrack(); return; } // Unload clears the old path from the player too
+    pathErr = '';
     if (!(Array.isArray(z) && z.every(v => v != null))) { dropTrack(); return; } // no path until a zero is set (no 409 noise)
     const r = await app.get(`/api/job/path?mode=${pathMode}`);
-    if (!r.ok) { dropTrack(); return; }
+    if (!r.ok) { pathErr = r.error; dropTrack(); return; }
+    pathErr = '';
     jobPath = r.data;
     const pts = jobPath.path.map((p, i) => [...p, jobPath.feeds ? jobPath.feeds[i] : 600]);
     const profile = buildProfile(pts, { limits: app.limits() });
@@ -215,7 +218,7 @@ export function createRun(app) {
     const airB = holdToConfirm('Hold for air cut', airCut, { kind: 'go', icon: 'air' });
     airB.dataset.tip = `${airMm} mm above the stock`;
     airB.disabled = !!g.airWhy; if (g.airWhy) airB.dataset.why = g.airWhy;
-    const realB = holdToConfirm('Hold to run REAL CUT', realCut, { icon: 'cut' });
+    const realB = holdToConfirm('Hold to start the REAL CUT', realCut, { icon: 'cut' });
     realB.disabled = !!g.realWhy; if (g.realWhy) realB.dataset.why = g.realWhy;
     const ln = (ok, txt) => h('div', { class: `note ${ok ? 'ok' : 'bad'}` }, `${ok ? '✓' : '✕'} ${txt}`);
     return h('div', { class: 'card' },
@@ -244,7 +247,8 @@ export function createRun(app) {
   function runState() {
     const s = app.getState(), tw = s.twin || {}, j = s.jobStatus || {};
     const running = !!((tw.motion && tw.motion.kind !== 'jog') || j.running);
-    return { s, tw, j, running, held: tw.state === 'Hold', fo: tw.feed_override ?? j.feed_ovr ?? 100,
+    // a STOP leaves the controller in Hold but nothing can be resumed: tripped is not "on hold"
+    return { s, tw, j, running, held: tw.state === 'Hold' && !tw.tripped, fo: tw.feed_override ?? j.feed_ovr ?? 100,
       foMax: running ? (tw.feed_override_max ?? j.feed_max ?? 100) : 100 };
   }
   function liveSig() {
@@ -312,7 +316,7 @@ export function createRun(app) {
   function loadJob(id) { app.act('/api/job/load', { id }, { what: 'load job', okMsg: `Loaded ${id.split('/').pop()}` }); }
 
   return {
-    requestPlan, clearPlan, planBlocker, runPlan, endPlanIfDone, loadJobs, refreshJobPath, loadJob, sectionBody, airCut, realCut, jobBody: () => jobCard(),
+    requestPlan, clearPlan, planBlocker, runPlan, endPlanIfDone, loadJobs, refreshJobPath, pathError: () => pathErr, loadJob, sectionBody, airCut, realCut, jobBody: () => jobCard(),
     planBody: () => { const plan = app.getState().plan; return plan ? planCard(plan) : null; },
     liveControls, liveSig, patchLive, runState, patchCoverage,
     uiSig: () => [routerTick, comp, gov, airMm, pathMode, jobTrack && jobTrack.id, jobsErr],

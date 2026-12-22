@@ -470,7 +470,8 @@ def sound(td: "TestData", cal) -> dict:
     speed for 'spindle dial N', taps and ringing modes for 'tap ...', level otherwise."""
     from pathlib import Path as _P
     import soundsuite
-    audio = _P(td.extra.get("root", ".")).parent / "rec" / "audio"
+    # the server says where it records (gserve: <day>/rec/audio; --sim: sim-runs/<day>/rec/audio)
+    audio = _P(td.extra["audio_dir"]) if td.extra.get("audio_dir") else _P(td.extra.get("root", ".")).parent / "rec" / "audio"
     starts = {}
     rows = []
     pending_move = None

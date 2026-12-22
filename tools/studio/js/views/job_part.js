@@ -3,20 +3,28 @@
 // and mark it fit / tolerance / cosmetic / don't care. Every import becomes the same 2.5D draft
 // the assistant writes (POST /api/jobs/<job>/draft), so one path turns geometry into features.
 import { h, icon } from '../core/dom.js';
-import { button, stepper, field } from '../ui/components.js';
+import { button, field } from '../ui/components.js';
 import { toast, menu } from '../ui/overlay.js';
 import { parseSVG, parseDXF } from '../ws/importers.js';
 import { draftFromPolys, draftFromMesh, parseSTL, MATTERS } from './part_import.js';
 import { MATERIALS } from '../ws/doc.js';
-import { addMenu, featureInspector, jobIntent } from './part_edit.js';
+import { addMenu, featureInspector, jobIntent, lenStepper } from './part_edit.js';
+import { lenText, sizeText } from '../ws/units.js';
 
 export function partStep(app, job) {
-  let busy = '', thickness = 6, w = 80, hgt = 50, sel = null;
+  // one part step serves every job tab: an import belongs to the job it started in (busy per job),
+  // and its result is dropped, never put into another job, when that job is no longer the one shown
+  const busyBy = new Map();
+  // a job tab's name can be given again after it closes: the name with its document's first setup id is this job
+  const jobKey = () => { const d = job.doc(); return `${job.name()}|${(d && d.setups && d.setups[0] && d.setups[0].id) || ''}`; };
+  let thickness = 6, w = 80, hgt = 50, sel = null;
   const select = id => { sel = id; job.paint(); };
 
   async function importFile(f) {
     const ext = f.name.toLowerCase().split('.').pop();
-    busy = `Reading ${f.name}…`; job.paint();
+    const mine = jobKey();
+    busyBy.set(mine, `Reading ${f.name}…`); job.paint();
+    const left = () => jobKey() !== mine;
     try {
       let draft = null, notes = [];
       if (ext === 'step' || ext === 'stp') {
@@ -34,12 +42,13 @@ export function partStep(app, job) {
         const mesh = parseSTL(await f.arrayBuffer());
         ({ draft, notes } = draftFromMesh(mesh));
       } else throw new Error(`${f.name}: Studio reads STEP, DXF, SVG and STL`);
-      draft = { ...draft, material: mat() };
+      if (left()) { toast(`${f.name} was not added: its job was closed or left while the file was read. Open the job and import it again.`, 'warn', { title: 'Import' }); return; }
+      draft = { ...draft, ...matSpec() };
       if (await job.draft(draft, `imported ${f.name}`)) toast(`${f.name}: ${countWords(job.doc())}${notes.length ? ` · ${notes.join(' · ')}` : ''}`, 'ok', { title: 'Part' });
-    } catch (e) { toast(String(e.message || e), 'bad', { title: `Import · ${f.name}` }); }
-    busy = ''; job.paint();
+    } catch (e) { if (!left()) toast(String(e.message || e), 'bad', { title: `Import · ${f.name}` }); } finally { busyBy.delete(mine); job.paint(); }
   }
-  const mat = () => { const m = job.doc().job.material; return MATERIALS.some(x => x.value === m) ? m : '6061'; };
+  // the material the person picked, or none: a part never gets a material nobody chose
+  const matSpec = () => { const m = job.doc().job.material; return MATERIALS.some(x => x.value === m) ? { material: m } : {}; };
   function pick() {
     const inp = h('input', { type: 'file', accept: '.step,.stp,.dxf,.svg,.stl', style: { display: 'none' } });
     inp.addEventListener('change', () => { if (inp.files[0]) importFile(inp.files[0]); inp.remove(); });
@@ -56,11 +65,12 @@ export function partStep(app, job) {
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
     const form = h('div', { class: 'card simplepart' }, h('b', {}, 'Or start from a plate'),
       h('div', { class: 'row wrap' },
-        field('Width', stepper({ value: w, step: 1, min: 1, max: 2000, unit: 'mm', digits: 1, label: 'Width', onChange: v => { w = v; } })),
-        field('Depth', stepper({ value: hgt, step: 1, min: 1, max: 2000, unit: 'mm', digits: 1, label: 'Depth', onChange: v => { hgt = v; } })),
-        field('Thickness', stepper({ value: thickness, step: 0.5, min: 0.5, max: 100, unit: 'mm', digits: 2, label: 'Thickness', onChange: v => { thickness = v; } })),
-        button('Make the plate', { icon: 'rect', onClick: async () => { if (await job.draft({ thickness, material: mat(), outline: { rect: [w, hgt] } }, `plate ${w} × ${hgt} × ${thickness}`)) job.paint(); } })),
+        field('Width', lenStepper(app, { value: w, step: 1, min: 1, max: 2000, digits: 1, label: 'Width', onChange: v => { w = v; } })),
+        field('Depth', lenStepper(app, { value: hgt, step: 1, min: 1, max: 2000, digits: 1, label: 'Depth', onChange: v => { hgt = v; } })),
+        field('Thickness', lenStepper(app, { value: thickness, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { thickness = v; } })),
+        button('Make the plate', { icon: 'rect', onClick: async () => { if (await job.draft({ thickness, ...matSpec(), outline: { rect: [w, hgt] } }, `plate ${sizeText([w, hgt, thickness], app.units(), 1)}`)) job.paint(); } })),
       h('small', { class: 'muted' }, 'Then add holes, pockets, slots, profiles and text to it, and set each one\'s size and depth.'));
+    const busy = busyBy.get(jobKey());
     return h('div', { class: 'partempty' }, busy ? h('div', { class: 'card' }, busy) : drop, form);
   }
 
@@ -89,6 +99,13 @@ export function partStep(app, job) {
       const t = svg('title', {}); t.textContent = `${f.name}: ${(MATTERS.find(m => m[0] === (f.matters || 'dontcare')) || [])[1]}`; el.append(t);
       el.addEventListener('click', () => select(f.id));
       els.push(el);
+      for (const r of g.islands || []) { // material left standing inside the pocket
+        const ring = r.length === 4 && typeof r[0] === 'number' ? [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]] : r;
+        const isl = svg('polygon', { points: ring.map(p => `${tx(p[0])},${ty(p[1])}`).join(' '), class: 'stockr island' });
+        isl.dataset.feature = f.id;
+        isl.addEventListener('click', () => select(f.id));
+        els.push(isl);
+      }
     }
     const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'partsvg', role: 'img', 'aria-label': 'The part, top view' });
     root.append(...els);
@@ -100,7 +117,7 @@ export function partStep(app, job) {
       button('Add', { icon: 'plus', onClick: e => addMenu(job, e.currentTarget, select) })),
     fs.map(f => {
       const r = h('button', { class: `frow${f.id === sel ? ' on' : ''}`, type: 'button', 'data-feature': f.id },
-        h('span', { class: `swatch m-${f.matters || 'dontcare'}` }), h('span', { class: 'grow' }, f.name, h('small', { class: 'muted' }, ` ${f.kind} · ${f.depth} mm deep`)),
+        h('span', { class: `swatch m-${f.matters || 'dontcare'}` }), h('span', { class: 'grow' }, f.name, h('small', { class: 'muted' }, ` ${f.kind} · ${lenText(f.depth, app.units(), 2)} deep`)),
         h('small', { class: 'chipbtn' }, (MATTERS.find(m => m[0] === (f.matters || 'dontcare')) || [])[1]));
       r.addEventListener('click', () => select(f.id));
       return r;
@@ -130,7 +147,8 @@ export function partStep(app, job) {
 function countWords(doc) {
   const fs = doc.setups[0].features;
   const n = k => fs.filter(f => f.kind === k).length;
-  return [['profile', 'outline'], ['hole', 'holes'], ['pocket', 'pockets'], ['slot', 'slots'], ['engrave', 'text']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(', ') || 'no features';
+  return [['profile', 'outline', 'outlines'], ['hole', 'hole', 'holes'], ['pocket', 'pocket', 'pockets'], ['slot', 'slot', 'slots'], ['engrave', 'text', 'texts']]
+    .filter(([k]) => n(k)).map(([k, one, many]) => `${n(k)} ${n(k) === 1 ? one : many}`).join(', ') || 'no features';
 }
 function bounds(fs, st) {
   const xs = [0, st.x || 0], ys = [0, st.y || 0];

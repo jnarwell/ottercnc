@@ -225,7 +225,7 @@ def confirm(mid: str, item: str | int | None = None, value: object = None, by: s
     if s["phase"] == "equipment":
         if item not in s["equipment"]:
             raise LearnError(f"{item!r} is not on this test's equipment list")
-        s["equipment"][item] = True
+        s["equipment"][item] = value is not False  # value False: a mistaken tick taken back
         if all(s["equipment"].values()):
             s["phase"] = "setup"
         return _write(state, s, root)["session"]
@@ -260,6 +260,12 @@ def step(mid: str, observations: dict | None = None, root: Path | None = None) -
     if s["phase"] == "setup":
         s = _advance_setup(t, s, observations)
     elif s["phase"] == "sim":
+        if observations:  # the machine changed since setup (a STOP, an alarm): its checks must hold now
+            again = _advance_setup(t, s, observations)
+            if again["phase"] == "setup":
+                bad = next((x["message"] for x in again["steps"] if x["status"] != "pass"), "")
+                again["sim"] = {"ok": False, "error": f"a setup step no longer holds: {bad}", "at": _now()}
+                return _write(state, again, root)["session"]
         try:
             res = catalog.plan_check(t.id, s["context"])
         except (ValueError, KeyError) as exc:
@@ -284,6 +290,7 @@ def approve(mid: str, by: str, human: bool, root: Path | None = None) -> dict:
         raise LearnError("the simulator/plan check has not passed")
     s["approval"] = {"by": str(by), "at": _now()}
     s["phase"] = "real_run"
+    s.pop("error", None)
     return _write(state, s, root)["session"]
 
 
@@ -314,6 +321,7 @@ def submit(mid: str, result: dict, root: Path | None = None, source: str | None 
         return _write(st, s, root)["session"]
     s["proposals"] = [proposal_diff(prof, p) for p in props]
     s["phase"] = "review"
+    s.pop("error", None)
     return _write(state, s, root)["session"]
 
 
@@ -330,6 +338,20 @@ def record_run(mid: str, mode: str, info: dict, root: Path | None = None) -> dic
         s["attempts"] = int(s.get("attempts") or 0) + 1
         s["retryable"] = True
         s["error"] = info.get("error") or "the run failed"
+        t = catalog.get(s["test_id"])  # the tile says "failed" for every kind of test (hunt minor 9)
+        state = {**state, "tests": {**state["tests"], t.id: {"status": "failed", "date": P.today(), "session": s["id"],
+                                                             "error": s["error"]}}}
+    return _write(state, s, root)["session"]
+
+
+def reapprove(mid: str, why: str, root: Path | None = None) -> dict:
+    """An approval that no longer fits the machine (reconnected, re-homed or stopped since): back
+    to approval, so a person approves the run again for the machine as it is now."""
+    state = load_state(mid, root)
+    s = copy.deepcopy(_session(state))
+    if s["phase"] != "real_run":
+        raise LearnError(f"nothing to re-approve in phase {s['phase']}")
+    s["approval"], s["phase"], s["error"] = None, "approval", why
     return _write(state, s, root)["session"]
 
 
@@ -339,7 +361,11 @@ def proposal_diff(prof: dict, p: dict) -> dict:
                          sigma=p.get("sigma"), date=p.get("date"))
     return {"key": p["key"], "before": before, "after": after, "note": p.get("note", ""),
             "changes_value": before["value"] != after["value"],
-            "raises_confidence": P.CONFIDENCE.index(after["confidence"]) < P.CONFIDENCE.index(before["confidence"])}
+            "raises_confidence": P.CONFIDENCE.index(after["confidence"]) < P.CONFIDENCE.index(before["confidence"]),
+            # the same value from a weaker source (the controller's configured steps/mm after a scale
+            # test measured them): writing it would only lose the measurement
+            "lowers_confidence": before["value"] == after["value"]
+            and P.CONFIDENCE.index(after["confidence"]) > P.CONFIDENCE.index(before["confidence"])}
 
 
 def accept(mid: str, keys: list[str] | None = None, by: str = "user", root: Path | None = None) -> dict:
@@ -348,7 +374,8 @@ def accept(mid: str, keys: list[str] | None = None, by: str = "user", root: Path
     s = copy.deepcopy(_session(state))
     if s["phase"] != "review":
         raise LearnError(f"nothing to accept in phase {s['phase']}")
-    chosen = [p for p in s["proposals"] if keys is None or p["key"] in keys]
+    chosen = [p for p in s["proposals"] if p["key"] in keys] if keys is not None else \
+        [p for p in s["proposals"] if not p.get("lowers_confidence")]
     if keys is not None and len(chosen) != len(set(keys)):
         raise LearnError(f"not proposed: {sorted(set(keys) - {p['key'] for p in chosen})}")
     t = catalog.get(s["test_id"])

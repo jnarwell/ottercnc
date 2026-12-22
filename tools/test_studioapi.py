@@ -90,6 +90,14 @@ def test_settings_validation_unit():
     assert ok["machines"][0]["connection"]["port_number"] == 7790
 
 
+def test_units_setting_survives_and_is_checked():
+    """Units: in used to live only in the page's storage, new at every browser launch."""
+    assert S.DEFAULTS["units"] == "mm"
+    assert S.validate_patch({"units": "in"}) == {"units": "in"}
+    with pytest.raises(S.SettingsError, match="units"):
+        S.validate_patch({"units": "furlong"})
+
+
 def test_open_jobs_limit_says_what_is_wrong():
     """45 open tabs used to come back as "a list of short strings" (the names were fine)."""
     assert S.validate_patch({"open_jobs": [f"job-{i}" for i in range(S.MAX_OPEN_JOBS)]})

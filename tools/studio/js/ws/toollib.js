@@ -28,3 +28,16 @@ export function missingTools(lib, keys) {
   const have = new Set(lib.filter(t => t.in_library && (t.count ?? 1) > 0).map(t => t.key));
   return [...new Set(keys.map(String))].filter(k => !have.has(k));
 }
+
+/** what an import did, in one line: machines added or already here, tools added or renumbered */
+export function importWords(d, from) {
+  if (!d.added_all && !d.already_here) return `Added ${d.added} from ${from}`;
+  const list = a => a.join(', ');
+  const parts = [];
+  if ((d.added_all || []).length) parts.push(`Added ${list(d.added_all)}`);
+  if ((d.already_here || []).length) parts.push(`${list(d.already_here)} already here`);
+  const ta = d.tools_added || [], tr = d.tools_renumbered || [];
+  if (ta.length) parts.push(`${ta.length} ${ta.length === 1 ? 'tool' : 'tools'} added to the library${tr.length ? ` (${tr.map(([a, b]) => `their ${a} is your ${b}`).join(', ')})` : ''}`);
+  else if ((d.tools_same || []).length) parts.push('Its tools are already in the library');
+  return `${parts.join('. ')}. From ${from}.`;
+}

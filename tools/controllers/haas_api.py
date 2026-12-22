@@ -49,7 +49,7 @@ def load_link(mid: str, root) -> dict:
     try:
         return {**DEFAULT_LINK, **json.loads(link_path(mid, root).read_text())}
     except (OSError, ValueError):
-        raise H.HaasError(f"{mid} is not a Haas machine in Studio") from None
+        raise H.HaasError(f"{mid} is not a Haas machine in OtterCNC") from None
 
 
 def save_link(mid: str, link: dict, root) -> dict:
@@ -76,6 +76,7 @@ class Watch:
         self.app, self.mid, self.root = app, mid, _root(app)
         ln = load_link(mid, self.root)
         self.reader = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
+        self.reader.known = True  # it answered when it was added: silence now means off, not a setting
         self.last: dict | None = None
         self.error = ""
         self.learner: HPV.PassiveLearner | None = None
@@ -214,7 +215,22 @@ def status(app, mid: str) -> dict:
     return {"machine": mid, "host": ln["host"], "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
             "snapshot": w.last, "error": w.error, "dnc_enabled": bool(ln["dnc_enabled"]),
             "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": fit,
-            "read_only": True}
+            "spindle_max_rpm": _max_rpm(mid, w.root), "learned_at": _read_at(mid, w.root), "read_only": True}
+
+
+def _read_at(mid: str, root) -> str | None:
+    """When the control was last read (offsets, tool table): the page re-reads them when it changes."""
+    try:
+        return str(HL.control_path(mid, root).stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _max_rpm(mid: str, root) -> float | None:
+    try:
+        return P.load_profile(mid, root)["params"]["spindle_max_rpm"]["value"]
+    except (P.ProfileError, KeyError):
+        return None
 
 
 def _job_dirs(app, job_id: str) -> list[Path]:
@@ -227,6 +243,10 @@ def _job_dirs(app, job_id: str) -> list[Path]:
     return dirs
 
 
+def _units(b: dict, ctl: dict) -> str:
+    return b.get("units") or ("inch" if ctl.get("units") == "inch" else "mm")
+
+
 def build(app, mid: str, b: dict):
     from cam import posts
     from cam.posts import fromjob as FJ
@@ -234,10 +254,10 @@ def build(app, mid: str, b: dict):
     ctl = HL.load_control(mid, root) or {}
     prof = P.load_profile(mid, root)
     max_rpm = prof["params"]["spindle_max_rpm"]["value"]
-    units = b.get("units") or ("inch" if ctl.get("units") == "inch" else "mm")
     dirs = _job_dirs(app, b["job_id"])
-    prog = FJ.build_program(dirs, name=str(b.get("name") or dirs[0].parent.name),
-                            number=int(b.get("number") or load_link(mid, root)["next_program"]), units=units,
+    meta = FJ.plan_meta(dirs)
+    prog = FJ.build_program(dirs, name=str(b.get("name") or meta["name"] or dirs[0].parent.name),
+                            number=int(b.get("number") or load_link(mid, root)["next_program"]), units=_units(b, ctl),
                             work_offset=str(b.get("work_offset") or "G54"), tool_map=b.get("tool_map") or {},
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
@@ -248,9 +268,30 @@ def build(app, mid: str, b: dict):
     return prog, post, text, cuts
 
 
+def other_machine(mid: str, machines: list[str]) -> str | None:
+    """The machine a plan was made for when it is not this one (the Cut page warns)."""
+    others = [m for m in machines if m != mid]
+    return others[0] if others else None
+
+
 def preview(app, mid: str, b: dict) -> dict:
-    prog, post, text, _ = build(app, mid, b)
-    return {"filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
+    """The program, not saved. When it cannot be written as it stands (a speed or a tool number to
+    choose), the answer still carries the plan's tools and the units, with the reason, so the Cut
+    page can show the rows to fill in."""
+    from cam.posts import PostError
+    from cam.posts import fromjob as FJ
+    root = _root(app)
+    dirs = _job_dirs(app, b["job_id"])
+    meta = FJ.plan_meta(dirs)
+    head = {"units": _units(b, HL.load_control(mid, root) or {}), "plan_name": meta["name"],
+            "made_for": other_machine(mid, meta["machines"])}
+    try:
+        prog, post, text, _ = build(app, mid, b)
+    except PostError as exc:
+        return {**head, "ok": False, "error": str(exc), "text": None, "filename": None,
+                "need_rpm": getattr(exc, "tool_key", None),
+                "tools": [{**t, "number": (b.get("tool_map") or {}).get(t["plan_tool"])} for t in FJ.plan_tools(dirs)]}
+    return {**head, "ok": True, "filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
             "tools": [{"number": t.number, "plan_tool": t.plan_tool, "name": t.name, "rpm": t.rpm,
                        "diameter_mm": t.diameter_mm} for t in prog.tools]}
 
@@ -294,6 +335,45 @@ def relearn(app, mid: str) -> dict:
     return {"profile_keys": got["profile_keys"], "read_at": got["read"]["read_at"]}
 
 
+def learn_run(app, tasks, mid: str, mode: str, root, agent, session: dict, test) -> object:
+    """The "run" of a Haas learn test: a read, never motion. haas-control reads the control again;
+    haas-passive-load hands over the spindle-load fit the watch gathered while the machinist's own
+    programs (saved from OtterCNC) cut. Not enough cutting yet: the session stays in real_run with
+    the reason, so the person runs more programs and reads again."""
+    from learn import programme as PG
+    from learn.run import RunRefused
+    if mode != "real":
+        raise RunRefused("A Haas test only reads the control: there is nothing to simulate. Use Read now.", 409)
+    if agent:
+        raise RunRefused("only a person may start the reading", 403)
+    if session["phase"] != "real_run" or not session.get("approval"):
+        raise RunRefused(f"the reading needs the session's approval first (phase is {session['phase']})", 409)
+    load_link(mid, root)
+
+    def work(report) -> dict:
+        if test.analysis == "haas_control":
+            report(0.1, "reading the control", 5.0)
+            got = relearn(app, mid)
+            result = {"read": HL.load_control(mid, root) or {}}
+            src = f"haas:{mid}:control:{got['read_at']}"
+        else:
+            report(0.1, "reading the spindle load gathered so far", 1.0)
+            w = watch(app, mid)
+            result = {"fit": w.learner.fit() if w.learner is not None else {}}
+            src = f"haas:{mid}:spindle-load:{_stamp()}"
+        PG.record_run(mid, "real", {"ok": True, "run_dir": None, "error": None, "tests": []}, root)
+        sess = PG.submit(mid, result, root, source=src)
+        if sess["phase"] != "review":
+            raise RuntimeError(sess.get("error") or "nothing to learn yet")
+        return {"ok": True, "mode": "real", "session": sess}
+    return tasks.start("learn-run", work, {"machine": mid, "test": test.id, "mode": "real", "session": session["id"],
+                                           "planned_s": 5.0})
+
+
+def _stamp() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
 def set_dnc(app, mid: str, b: dict) -> dict:
     if not isinstance(b.get("enabled"), bool):
         raise ValueError("enabled: true or false")
@@ -305,10 +385,32 @@ def set_dnc(app, mid: str, b: dict) -> dict:
 
 
 def remember(app, mid: str, name: str, host: str) -> None:
+    """Studio's machines list gains the Haas, and it becomes the active machine: the person just
+    added it, so the app shows it, not the machine it opened on."""
     from studioapi import settings as S
     cur = S.load(app)
     ms = [m for m in cur["machines"] if m["id"] != mid]
-    S.update(app, {"machines": ms + [{"id": mid, "name": name, "connection": {"kind": "haas", "host": host}}]})
+    S.update(app, {"machines": ms + [{"id": mid, "name": name, "connection": {"kind": "haas", "host": host}}],
+                   "active_machine": mid})
+
+
+def probe_from_intake(app, mid: str) -> dict | None:
+    """The probe and tool setter the person ticked in setup, recorded on the new Haas (a recorded
+    fact; Studio sends no probe moves to a Haas). Nothing ticked: the entry is left alone."""
+    from studioapi import probe as PB
+    from studioapi import tester as T
+    try:
+        a = T.load_intake(app)
+    except (OSError, ValueError):
+        return None
+    have = set(a.get("instruments") or [])
+    pr = set(a.get("probing") or [])
+    probe = "spindle_probe" in have or "probe" in pr or "both" in pr
+    setter = "tool_sensor" in have or "tool_setter" in pr or "both" in pr
+    kind = "probe-and-setter" if probe and setter else "spindle-probe" if probe else "tool-setter" if setter else None
+    if kind is None or PB.get(mid, _root(app))["kind"] != "none":
+        return None
+    return PB.put(mid, {"kind": kind, "notes": "from your setup answers"}, _root(app))
 
 
 # ---------------------------------------------------------------- HTTP
@@ -336,6 +438,7 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 return 403, {"error": "a person adds a machine in Studio"}
             out = add(app, b)
             remember(app, out["machine"], out["name"], str(b.get("host")))
+            out["probe"] = probe_from_intake(app, out["machine"])
             return 200, out
         if len(parts) == 2:
             mid, what = parts

@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -39,11 +41,24 @@ def _free_port() -> int:
 _SESSIONS: dict[str, str] = {}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):
+        return None
+
+
+def _exchange(launch: str) -> str:
+    """The one-time link gserve prints, exchanged for the person's session cookie (name=value).
+    A plain GET of /studio/ gets none: the server gates callers without it like an agent."""
+    try:
+        urllib.request.build_opener(_NoRedirect).open(launch, timeout=20)
+    except urllib.error.HTTPError as e:
+        if e.code == 303:
+            return (e.headers.get("Set-Cookie") or "").split(";")[0]
+        raise
+    raise AssertionError("the launch link did not answer with the session")
+
+
 def _ui_cookie(base: str) -> str:
-    """The Studio page's session cookie: the server gates callers without it like an agent (audit 2 C11)."""
-    if base not in _SESSIONS:
-        with urllib.request.urlopen(base + "/studio/", timeout=20) as r:
-            _SESSIONS[base] = (r.headers.get("Set-Cookie") or "").split(";")[0]
     return _SESSIONS[base]
 
 
@@ -73,16 +88,19 @@ def server(settings_file):
                             cwd=TOOLS, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     base = f"http://localhost:{port}"
     try:
-        for _ in range(150):
-            try:
-                urllib.request.urlopen(f"{base}/api/status", timeout=1).read()
-                break
-            except Exception:
-                if proc.poll() is not None:
-                    pytest.fail(f"gserve --sim exited: {proc.stdout.read().decode()[-2000:]}")
-                time.sleep(0.2)
-        else:
+        launch, seen = None, []
+        deadline = time.time() + 60
+        while launch is None and time.time() < deadline:
+            line = proc.stdout.readline().decode(errors="replace")
+            if not line and proc.poll() is not None:
+                pytest.fail(f"gserve --sim exited: {''.join(seen)[-2000:]}")
+            seen.append(line)
+            if line.startswith("Open Studio: "):
+                launch = line.split(": ", 1)[1].strip()
+        if launch is None:
             pytest.fail("gserve --sim did not come up")
+        threading.Thread(target=proc.stdout.read, daemon=True).start()  # keep the pipe drained
+        _SESSIONS[base] = _exchange(launch)
         yield base
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -123,6 +141,9 @@ class Page:
 
     def __init__(self, browser, url: str, ready: str = "window.__studio && window.__studio.app"):
         self.ctx = browser.new_context(viewport={"width": 1600, "height": 960}, bypass_csp=True)  # string predicates need eval
+        base = url.split("/studio/")[0]
+        name, _, value = _ui_cookie(base).partition("=")
+        self.ctx.add_cookies([{"name": name, "value": value, "url": base, "httpOnly": True, "sameSite": "Strict"}])
         self.pg = self.ctx.new_page()
         self.errors: list[str] = []
         self.calls: list[tuple[str, str, str]] = []
@@ -170,29 +191,107 @@ def _no_native_controls(p: Page):
 
 # ---------------------------------------------------------------- shell, first run, tabs
 
+def _setup_page(p: Page, title: str):
+    """The setup wizard shows the page with this heading."""
+    p.pg.wait_for_selector(f".setup .setup-col h1:text-is({json.dumps(title)})", timeout=8000)
+
+
+def _setup_continue(p: Page, label: str = "Continue"):
+    """The page is answered: Skip is gone and the primary action goes on."""
+    acts = p.pg.locator(".setup .setup-actions")
+    assert acts.locator(".setup-skip").count() == 0, "an answered page offers no Skip"
+    acts.locator(f"button:has-text({json.dumps(label)})").click()
+
+
 def test_first_run_then_control_unlocks(browser, server, settings_file):
+    """A beginner walks the full-page setup: answers every page, adds no machine (the Simulator
+    path), finishes, and lands in a usable Control with the assistant still off."""
     _fresh(settings_file)
+    shutil.rmtree(settings_file.parent / "tester", ignore_errors=True)
     p = Page(browser, f"{server}/studio/")
     try:
-        p.pg.wait_for_selector(".firstrun", timeout=5000)
-        assert "What do you want to make?" in p.text(".firstrun")
+        p.pg.wait_for_selector(".setup[role=dialog]", timeout=5000)
+        _setup_page(p, "Welcome to OtterCNC")
+        assert p.pg.locator(".setup .setup-x").count() == 1, "the wizard can be closed"
         assert "Add a machine first" in p.text("#center"), "Control is locked behind the wizard"
-        p.pg.click(".firstrun >> text=Aluminium parts")
-        p.pg.click(".frfoot >> text=Next")
-        p.pg.wait_for_selector(".found >> text=Simulator", timeout=15000)
-        p.pg.click(".found >> button:has-text('Add')")
-        p.pg.wait_for_selector(".found .badge:has-text('added')", timeout=5000)
-        for _ in range(2):
-            p.pg.click(".frfoot >> text=Next")
-            p.pg.wait_for_timeout(500)
-        assert "AI assistant" in p.text(".firstrun") and "works fully without one" in p.text(".firstrun")
-        p.pg.click(".frfoot >> text=Next")
-        p.pg.wait_for_selector(".firstrun .tile", timeout=8000)
-        p.pg.click(".frfoot >> text=Done")
+        _setup_continue(p, "Get started")
+
+        _setup_page(p, "About you")
+        assert "Step 1 of 8" in p.text(".setup .setup-top")
+        assert p.pg.locator(".setup .setup-actions .setup-skip").count() == 1, "an unanswered page offers Skip"
+        p.pg.select_option("select[aria-label='What best describes you?']", label="Hobbyist")
+        p.pg.select_option("select[aria-label='How long have you run CNC machines?']", label="Under a year")
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "Your machine")
+        model = "select[aria-label='Which machine do you have?']"
+        groups = p.ev(f"[...document.querySelector({json.dumps(model)}).querySelectorAll('optgroup')].map(g => g.label)")
+        assert groups and set(groups) <= {"Routers", "Mills", "Lathes"} and "Routers" in groups, groups
+        assert p.pg.locator("select[aria-label='Type']").count() == 0, "Type is asked only for a machine not listed"
+        p.pg.select_option(model, label="My machine isn't listed")
+        p.pg.wait_for_selector("select[aria-label='Type']", timeout=5000)
+        p.pg.select_option("select[aria-label='Type']", label="Router")
+        ctrl = "select[aria-label='Controller (if you know it)']"   # the beginner's label
+        p.pg.wait_for_selector(ctrl, timeout=5000)
+        p.pg.select_option(ctrl, label="I don't know")
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "Your work")
+        p.pg.select_option("select[aria-label='What do you mostly make?']", label="Aluminium parts")
+        p.pg.select_option("select[aria-label='Main material']", label="Aluminium")
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "How accurate do your parts need to be?")
+        p.pg.select_option("select[aria-label='Tightest tolerance you hold']", label="Not sure yet")
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "What do you measure with?")
+        p.pg.locator(".setup .setup-check:has-text('Calipers') input").check()
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "What goes wrong today?")
+        p.pg.fill("textarea[aria-label='Your answer']", "Holes come out small")
+        p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
+        _setup_continue(p)
+
+        _setup_page(p, "Help improve OtterCNC?")
+        p.pg.click(".setup .setup-choice:has-text(\"Don't share\")")
+        p.pg.wait_for_selector(".setup .setup-choice.on:has-text(\"Don't share\")", timeout=5000)
+        _setup_continue(p)
+
+        # connect: a router with an unknown controller is offered USB first (almost every hobby router
+        # board), the rest under "Other ways"; adding nothing is the Simulator path ("Skip for now")
+        _setup_page(p, "Connect your machine")
+        assert p.pg.locator(".setup details.setup-more summary:has-text('Other ways to add a machine')").count() == 1
+        p.pg.wait_for_function("!/Looking for machines/.test(document.querySelector('.setup').innerText)", timeout=20000)
+        assert p.pg.locator(".setup .setup-actions .setup-skip").count() == 0
+        p.pg.click(".setup .setup-actions button:has-text('Skip for now')")
+
+        _setup_page(p, "You're set up")
+        assert "opens on the Simulator" in p.text(".setup")
+        p.pg.click(".setup .setup-actions button:has-text('Open OtterCNC')")
+        p.pg.wait_for_selector(".setup", state="detached", timeout=8000)
+        p.pg.wait_for_function("(__studio.app.settings().machines || []).length > 0", timeout=10000)
         p.pg.wait_for_timeout(800)
+
         st = json.loads(settings_file.read_text())
         assert st["first_run_done"] and st["goals"] == ["aluminium"] and st["machines"][0]["connection"]["kind"] == "this-server"
-        assert st["assistant"]["enabled"] is False, "the assistant stays off unless turned on"
+        assert st["equipment"] == ["calipers"], "Learn's catalog instruments go to settings"
+        assert st.get("assistant", {}).get("enabled", False) is False and p.ev("__studio.app.settings().assistant.enabled") is False, \
+            "the assistant stays off unless turned on"
+        intake = json.loads((settings_file.parent / "tester" / "intake.json").read_text())
+        assert (intake["role"], intake["experience"], intake["machine_type"], intake["controller"]) == ("hobbyist", "new", "router", "unknown")
+        assert intake["machine_model"] is None and intake["materials"] == ["aluminium"] and intake["tolerance_unsure"] is True
+        assert intake["instruments"] == ["calipers"] and intake["problem"] == "Holes come out small"
+        sharing = json.loads((settings_file.parent / "tester" / "sharing.json").read_text())
+        assert sharing["on"] is False and sharing["consent_at"], "the person's sharing choice is recorded"
+        p.ev("__studio.app.setTab('control')")
+        p.pg.wait_for_selector("[data-sec='c-mline']", timeout=8000)
         assert "Connect" in p.text("[data-sec='c-mline']"), "the machine line offers the one next action"
         assert "Add a machine first" not in p.text("#center")
         assert p.errors == []
@@ -200,7 +299,18 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         p.close()
 
 
-def test_no_ribbon_and_every_tab_renders(live):
+def _drop_text(p: Page, server: str | None = None) -> str:
+    """The new-job drop zone names STEP only when the server reports STEP import (build123d, the
+    `step` extra). The page's capabilities are the server's (or the mock's) answer."""
+    step = p.ev("(__studio.getState().caps || {}).step_import")
+    assert isinstance(step, bool), "the page has the server's STEP answer"
+    if server is not None:
+        code, caps = _http(server, "GET", "/api/studio/capabilities")
+        assert code == 200 and caps["step_import"] is step
+    return "Drop a STEP, DXF, SVG or STL file here" if step else "Drop a DXF, SVG or STL file here"
+
+
+def test_no_ribbon_and_every_tab_renders(live, server):
     assert live.ev("document.querySelector('#ribbon, #wsSwitch, .wsbtn') === null")
     for tab in ("control", "machines"):
         live.ev(f"__studio.app.setTab('{tab}')")
@@ -210,7 +320,10 @@ def test_no_ribbon_and_every_tab_renders(live):
     live.ev("__studio.app.newJob()")
     live.pg.wait_for_timeout(800)
     assert live.ev("__studio.getState().ws").startswith("job:")
-    assert "Drop a STEP, DXF, SVG or STL file here" in live.text("#center")
+    want = _drop_text(live, server)
+    assert want in live.text("#center")
+    if "STEP" not in want:
+        assert "STEP files cannot be opened in this copy." in live.text("#center"), "a copy without STEP says so"
     assert live.ev("__studio.getState().doc.setups[0].features.length") == 0, "a new job has no sample part"
     _no_native_controls(live)
     live.pg.wait_for_timeout(1000)
@@ -260,13 +373,24 @@ def _abort_learn(server):
 
 def test_machines_page_ranks_tests_for_the_goals(live, server):
     _abort_learn(server)
+    mid = live.ev("__studio.app.settings().machines[0].id")
+    assert _http(server, "POST", f"/api/tester/plan/{mid}/dismiss", {"dismissed": False})[0] == 200  # an earlier run dismissed it
     live.ev("__studio.app.setTab('machines')")
+    # a machine whose plan is not dismissed opens on its plan: ordered steps, one next, in words
+    live.pg.wait_for_selector("#center .planpage", timeout=10000)
+    plan = live.text("#center .planpage")
+    assert "Your plan for" in plan and "policy." not in plan and "_mm" not in plan, "internal names on the plan"
+    assert live.pg.locator("#center .planlist .planstep").count() >= 3
+    assert live.pg.locator("#center .planlist .planstep.next").count() == 1, "one next step"
+    assert live.pg.locator("#center .planstep.next button.primary").count() == 1, "the next step is the primary action"
+    live.pg.click("#center .planpage button:has-text('Machine page')")
     live.pg.wait_for_selector("#center .tile", timeout=10000)
     body = live.text("#center")
     assert "Measure next for aluminium".lower() in body.lower()
     assert "what it can do now" in body.lower() and live.pg.locator("#center .capsum .capg").count() >= 3
     assert "policy." not in body and "_mm" not in body, "internal names on the Machines page"
     assert live.pg.locator("#center .tile").count() >= 3
+    assert live.pg.locator("#center .tiles.next3 .tile .badge:has-text('for aluminium')").count() >= 1, "tests ranked for the goal say so"
     live.pg.locator("#center .tile:not(.blocked)").first.click()
     live.pg.wait_for_timeout(1500)
     assert live.ev("document.querySelector('#center .wizsteps') !== null"), "a test tile opens the guided wizard"
@@ -313,10 +437,16 @@ def test_job_part_plan_setup_cut_check(live):
     _zero_mid_bed(live)
     _new_job_with_part(live)
     assert live.pg.locator(".partsvg .feat").count() >= 4
-    # say what matters on a feature: the pocket becomes cosmetic
-    live.pg.click(".frow:has-text('Pocket1') .chipbtn")
-    live.pg.click(".pop >> text=Cosmetic")
-    live.pg.wait_for_timeout(300)
+    # say what matters on a feature: the drafted pocket (a size that matters) becomes cosmetic
+    pocket = live.ev("__studio.getState().doc.setups[0].features.find(f => f.name === 'Pocket1')")
+    assert pocket["matters"] == "tolerance" and pocket["intent"]["tolerance_mm"] == 0.05
+    assert "Tolerance" in live.pg.locator(".frow:has-text('Pocket1') .chipbtn").inner_text()
+    live.pg.click(".frow:has-text('Pocket1')")
+    seg = "[role=radiogroup][aria-label='What matters']"
+    live.pg.wait_for_selector(f"{seg} button[data-value=tolerance][aria-checked=true]", timeout=5000)
+    live.pg.click(f"{seg} button[data-value=cosmetic]")
+    live.pg.wait_for_function("__studio.getState().doc.setups[0].features.find(f => f.name === 'Pocket1').matters === 'cosmetic'", timeout=5000)
+    live.pg.wait_for_selector(f"{seg} button[data-value=cosmetic][aria-checked=true]", timeout=5000)
     f = live.ev("__studio.getState().doc.setups[0].features.find(f => f.name === 'Pocket1')")
     assert f["matters"] == "cosmetic" and f["intent"]["tolerance_mm"] == 0.2
     assert live.ev("document.querySelector('.stepbox[data-step=part]').className").count("done")
@@ -328,7 +458,8 @@ def test_job_part_plan_setup_cut_check(live):
     live.pg.wait_for_selector(".planwords", timeout=60000)
     live.pg.wait_for_function("document.querySelectorAll('.alts .alt').length === 3", timeout=60000)
     words = live.text(".planwords")
-    assert "Hole1:" in words and "mm per pass" in words
+    hole1 = next((ln for ln in words.splitlines() if ln.startswith("Hole1:")), "")
+    assert re.search(r"\d+ pass(es)? of \d+\.\d+ mm", hole1), f"Hole1's passes in words: {words}"
     assert live.ev("document.querySelector('details.hood').open") is False
     assert live.ev("document.querySelector('.stepbox[data-step=plan]').className").count("done")
     # setup: seven items, the job item writes and loads the job
@@ -362,6 +493,51 @@ def test_job_part_plan_setup_cut_check(live):
     live.pg.wait_for_timeout(400)
     rows = live.ev("[...document.querySelectorAll('.checkview tr')].slice(1).map(r => r.cells[0].innerText)")
     assert rows == ["Hole1", "Hole2"]
+    # an air cut is not a cut: Check refuses to send until the current program cut a real part
+    assert "Cut the part first" in live.text(".checkview .card.warn")
+    assert live.ev("document.querySelector('.checkview button.primary').getAttribute('aria-disabled')") == "true"
+    assert live.errors == []
+
+
+def test_part_edits_keep_every_field_undo_and_autosave(live):
+    """Beginner M1/M2/M5/M6, settings 1: several fields typed in a row all land; Remove is one Undo
+    away; a plate does not pick a material; a second job opens while the first has no plan; the
+    job is on the server a moment after each change, so a reload keeps it."""
+    live.ev("__studio.app.newJob()")
+    live.pg.wait_for_timeout(800)
+    live.pg.click("button:has-text('Make the plate')")
+    live.pg.wait_for_function("(__studio.getState().doc || {setups: [{features: []}]}).setups[0].features.length === 1", timeout=10000)
+    assert live.ev("__studio.getState().doc.job.material") is None, "nobody picked a material"
+    first = live.ev("__studio.getState().ws")
+    live.ev("__studio.app.newJob()")
+    live.pg.wait_for_timeout(800)
+    assert live.ev("__studio.getState().ws") != first, "a job with a part is not an untouched one"
+    live.ev(f"__studio.app.setTab('{first}')")
+    live.pg.wait_for_timeout(800)
+    live.pg.click(".featlist button:has-text('Add')")
+    live.pg.click(".menu .mi:has-text('Pocket')")
+    live.pg.wait_for_selector("input[aria-label='Width']", timeout=8000)
+    live.pg.fill("input[aria-label='X']", "30")
+    live.pg.keyboard.press("Tab")
+    live.pg.keyboard.type("12")
+    live.pg.keyboard.press("Tab")
+    live.pg.keyboard.type("20")
+    live.pg.keyboard.press("Tab")
+    pocket = "__studio.getState().doc.setups[0].features.find(f => f.kind === 'pocket')"
+    live.pg.wait_for_function(f"(({pocket}) || {{}}).geometry && {pocket}.geometry.rect[2] === 50", timeout=10000)
+    assert live.ev(f"{pocket}.geometry.rect.slice(0, 3)") == [30, 12, 50]
+    live.pg.click("button[aria-label='Remove this feature']")
+    live.pg.wait_for_function(f"!({pocket})", timeout=8000)
+    assert live.ev("__studio.app.undo.canUndo()")
+    live.ev("__studio.C.run('studio.edit.undo')")
+    live.pg.wait_for_function(f"!!({pocket})", timeout=5000)
+    live.pg.wait_for_function("!__studio.views.job.dirty()", timeout=8000)  # autosaved
+    live.pg.reload()   # (the harness clears the page's storage, so the tab is picked again below)
+    live.pg.wait_for_function("window.__studio && __studio.app", timeout=20000)
+    assert first in live.ev("__studio.getState().tabs.tabs.map(t => t.id)"), "the job tab comes back"
+    live.ev(f"__studio.app.setTab('{first}')")
+    live.pg.wait_for_function("!!__studio.getState().doc", timeout=10000)
+    assert live.ev(f"{pocket}.geometry.rect.slice(0, 3)") == [30, 12, 50], "the undone removal was saved"
     assert live.errors == []
 
 
@@ -376,10 +552,19 @@ def test_assistant_on_shows_agent_messages_and_takes_answers(live, server):
     live.pg.click("#appMenu")
     live.pg.click(".pop >> text=AI assistant")
     live.pg.click(".assistant >> button:has-text('Turn on')")
-    live.pg.wait_for_selector(".assistant .snippet", timeout=5000)
+    live.pg.wait_for_selector(".assistant .switchrow:has-text('Assistant access is on.')", timeout=5000)
+    # Claude Desktop is the one-click card (never clicked here: it writes the real Claude config);
+    # the copy-paste setups and the pairing token are folded under the other clients
+    assert live.pg.locator(".assistant .asst-main button:has-text('Add to Claude Desktop')").count() == 1
+    more = live.pg.locator(".assistant details.asst-more")
+    assert more.count() == 1 and not live.pg.locator(".assistant .snippet").is_visible(), "the setups start folded"
+    more.locator("summary:has-text('Claude Code, Cursor, VS Code and others')").click()
+    live.pg.wait_for_selector(".assistant .snippet", state="visible", timeout=5000)
     snippet = live.text(".assistant .snippet")
     token = live.ev("__studio.app.settings().assistant.token")
     assert token and token in snippet and "agentapi.mcp_server" in snippet
+    assert token in live.text(".assistant .token"), "the pairing token is shown beside the setups"
+    assert not live.posts("assistant/install"), "nothing was added to Claude Desktop"
     live.pg.click(".assistant .mf >> text=Close")
     name = _new_job_with_part(live)
     h = {"X-Studio-Agent": "test agent"}
@@ -433,7 +618,10 @@ def test_mock_mode_has_a_machine_and_renders_each_tab(mock):
         _no_native_controls(mock)
     mock.ev("__studio.app.newJob()")
     mock.pg.wait_for_timeout(800)
-    assert "Drop a STEP" in mock.text("#center")
+    want = _drop_text(mock)
+    assert want in mock.text("#center")
+    if "STEP" not in want:
+        assert "STEP files cannot be opened in this copy." in mock.text("#center"), "a copy without STEP says so"
     assert mock.errors == []
 
 

@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -235,7 +236,7 @@ class Controller:
         # the page's setup wizard can ask for the other machine (the shell confirms, then relaunches)
         emb.app.desktop = {"machine": self.settings.machine,
                            "switch": lambda m: self.shell.on_ui(self.shell.switch_to, m)}
-        self.shell.on_ui(self.shell.show_page, emb.url)
+        self.shell.on_ui(self.shell.show_page, emb.launch_url())
         if self.opts.get("smoke"):
             threading.Thread(target=self.smoke, name="studio-smoke", daemon=True).start()
         else:
@@ -352,7 +353,15 @@ class Controller:
             base = f"http://127.0.0.1:{emb.port}"
             h = json.loads(urllib.request.urlopen(base + "/api/health", timeout=10).read())
             assert h.get("ok") is True, f"/api/health said {h}"
-            html = urllib.request.urlopen(emb.url, timeout=10).read()
+            import http.cookiejar
+            plain = urllib.request.Request(emb.url)
+            try:
+                urllib.request.urlopen(plain, timeout=10)
+                raise AssertionError("/studio/ opened without the app's launch link")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 403, f"/studio/ without a session: {exc.code}"
+            jar = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            html = jar.open(emb.launch_url(), timeout=10).read()
             assert b"<title>Studio</title>" in html, "/studio/ is not the Studio page"
             import ssl  # HTTPS (update feed, data sharing) needs CA certificates the frozen app carries
             cas = ssl.create_default_context().cert_store_stats().get("x509_ca", 0)
@@ -373,6 +382,14 @@ class Controller:
                     "return window.studioDesktop ? window.studioDesktop.state() : null;", {}), got)
                 ready.wait(1.0)
             assert ready.is_set(), "the page never reported ready"
+            # the window itself is the person (the launch link's cookie): a person-only read answers
+            seen: dict = {}
+            done = threading.Event()
+            self.shell.on_ui(self.shell.run_js, JsCall(
+                "const r = await fetch('/api/studio/settings'); return String(r.status);", {}),
+                lambda res, err: (seen.update(status=res, err=err), done.set()))
+            done.wait(15)
+            assert str(seen.get("status")) == "200", f"the window has no person session: {seen}"
             self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))

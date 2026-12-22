@@ -152,6 +152,7 @@ class App:
         cam.subscribe(self.recorder.on_frame)
         self.view_zero: float | None = None
         self.prompt: dict | None = None
+        self.boot_id = f"{os.getpid()}-{time.time():.0f}"  # this server process: a Learn approval holds only within it
         self._answer: dict = {}
         self._answered = threading.Event()
         cal = Calibration.load(cal_path) if cal_path else Calibration()
@@ -176,8 +177,10 @@ class App:
     def sim_audio_context(self) -> dict:
         link = self.svc.link
         mp = link.status.mpos if link is not None and link.status is not None else None
+        bench = getattr(self, "sim_bench", None)
         return {"mpos": mp, "t": link.status.t if mp is not None else None, "zero_z": self.svc.work_zero.get("Z"),
-                "spindle": self.jobs.running() and self.jobs.prog.get("mode") in ("air", "real")}
+                "spindle": self.jobs.running() and self.jobs.prog.get("mode") in ("air", "real"),
+                **(bench.audio_context() if bench is not None else {})}
 
     def audio_status(self) -> dict:
         if self.audio is None:
@@ -308,6 +311,9 @@ class App:
                 raise ValueError("type a number first")
             v = float(v)
         self._answer = {"value": v}
+        bench = getattr(self, "sim_bench", None)
+        if bench is not None:  # --sim: the simulated person does what the prompt asked
+            bench.operator(self.prompt["text"])
         self._answered.set()
 
     # ---- suites
@@ -479,12 +485,24 @@ def make_handler(app: App):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
-            if ctype.startswith("text/html"):  # the page's session: what makes its API calls "the person's"
-                self.send_header("Set-Cookie", studio.session_cookie())
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; "
                              "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
             self.end_headers()
             self.wfile.write(body)
+
+        def _send_page(self, code: int, html: str) -> None:
+            self._send(code, html.encode(), "text/html; charset=utf-8")
+
+        def _page(self, body: bytes) -> None:
+            """A page (Studio, twin, jog): only to the window that holds the person's session.
+            The session comes only from the one-time link the app opens (studioapi launch_url),
+            never from a plain GET, so a program on this computer cannot pick it up here."""
+            if getattr(app, "require_ui_session", False) and not studio.has_session(self):
+                from studioapi import NO_SESSION_HTML
+                self._send_page(403, NO_SESSION_HTML.format(why="This window is not signed in."))
+                return
+            self._send(200, body, "text/html; charset=utf-8")
 
         def _json(self, code: int, obj) -> None:
             self._send(code, json.dumps(obj, default=str).encode(), "application/json")
@@ -514,6 +532,8 @@ def make_handler(app: App):
             if not self._host_ok():
                 return
             path, _, query = self.path.partition("?")
+            if studio.exchange_launch(self, path, query):  # the app's one-time link -> the person's session
+                return
             if studio.gate(self, "GET", self.path) or studio.get(self, path, query):
                 return
             if agent_router.get(self, path, query):
@@ -528,7 +548,7 @@ def make_handler(app: App):
                 from urllib.parse import unquote
                 try:
                     body, ctype = static_file(STUDIO_DIR, unquote(path[len("/studio/"):]))
-                    self._send(200, body, ctype)
+                    self._page(body) if ctype.startswith("text/html") else self._send(200, body, ctype)
                 except (FileNotFoundError, OSError):
                     self._json(404, {"error": "not found"})
                 return
@@ -536,7 +556,7 @@ def make_handler(app: App):
                 from urllib.parse import unquote
                 try:
                     body, ctype = static_file(HERE / "examples", unquote(path[len("/examples/"):]))
-                    self._send(200, body, ctype)
+                    self._page(body) if ctype.startswith("text/html") else self._send(200, body, ctype)
                 except (FileNotFoundError, OSError):
                     self._json(404, {"error": "not found"})
                 return
@@ -544,7 +564,7 @@ def make_handler(app: App):
                 from urllib.parse import unquote
                 try:
                     body, ctype = app.twin.static(unquote(path[len("/twin/"):]))
-                    self._send(200, body, ctype)
+                    self._page(body) if ctype.startswith("text/html") else self._send(200, body, ctype)
                 except (FileNotFoundError, OSError):
                     self._json(404, {"error": "not found"})
                 return
@@ -555,7 +575,7 @@ def make_handler(app: App):
                 self._json(code, obj)
                 return
             if path in ("/", "/index.html"):
-                self._send(200, (HERE / "jog.html").read_bytes(), "text/html; charset=utf-8")
+                self._page((HERE / "jog.html").read_bytes())
             elif path == "/api/health":  # liveness only (desktop app smoke test, launchers): no machine state
                 self._json(200, {"ok": True, "app": "studio", "port": self.server.server_address[1]})
             elif path == "/api/status":
@@ -615,7 +635,7 @@ def make_handler(app: App):
                 from urllib.parse import parse_qs
                 try:
                     body, ctype = app.file(parse_qs(query).get("p", [""])[0])
-                    self._send(200, body, ctype)
+                    self._page(body) if ctype.startswith("text/html") else self._send(200, body, ctype)
                 except FileNotFoundError:
                     self._json(404, {"error": "not found"})
             else:
@@ -808,7 +828,7 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
     twin_dir = Path(_opt(argv, "--twin-dir", str(TWIN_DIR))).expanduser()
     if "--sim" in argv:
         from sim import SimBench
-        bench = SimBench(realistic="--ideal" not in argv)
+        bench = SimBench.for_studio(realistic="--ideal" not in argv)
         runs = ROOT / "sim-runs" / time.strftime("%Y-%m-%d")
         pos, pos_machine = sim_positions()
         svc = _portd_service(argv, True) if "--portd" in argv else MachineService(lambda: bench.grbl, runs)
@@ -820,12 +840,14 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
             import shutil
             shutil.copytree(ROOT / "machines", sim_machines)   # the sim never edits the real profiles
         app.machines_root = sim_machines
+        app.sim_bench = bench   # the simulated person answers prompts through it (sim.SimBench.operator)
         from agentapi import simjobs   # posts go to sim-runs/jobs; the real jobs are listed read-only
         simjobs.setup(app, JOBS_ROOT, ROOT / "sim-runs" / "jobs")
         if "--no-mic" not in argv:
             from simaudio import SimAudio
             app.attach_audio(SimAudio(app.sim_audio_context, flutes=int(_opt(argv, "--flutes", "2"))))
         audio_dir = runs / "rec" / "audio"
+        app.ex.audio_dir = audio_dir   # where the sound tests' analysis finds the recording
         label = "SIMULATION (no hardware)"
         if _sim_kind(argv) == "haas":
             from controllers import haas_sim
@@ -845,6 +867,7 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
                                                    flutes=int(_opt(argv, "--flutes", "2")),
                                                    rpm_hint=float(rpm) if rpm else None))
         audio_dir = day / "rec" / "audio" if "--no-record" not in argv else None
+        app.ex.audio_dir = audio_dir
         label = "real machine"
     runs.mkdir(parents=True, exist_ok=True)
     # a caller that is neither an identified agent nor the Studio / twin page (its session cookie)
@@ -868,6 +891,9 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
 
 def close(app: App, svc) -> None:
     """What main() does after serving: stop suites, let go of the port, camera and mic."""
+    if os.environ.get(dataroot.ENV):  # an assistant started later must not find this quit Studio
+        from agentapi.client import clear_discovery
+        clear_discovery(ROOT)
     app.ex.stop()
     if getattr(svc, "remote", False):
         svc.close()  # detach only: portd keeps the port (and stops anything still moving)
@@ -885,6 +911,8 @@ def main(argv: list[str]) -> None:
     port = srv.server_address[1]
     print(f"Shapeoko app ({label}): http://localhost:{port}  (twin: /twin/) - camera on, port closed until Connect",
           flush=True)
+    # the person's way in: a one-time link (a plain GET of /studio/ gets no session, see studioapi)
+    print(f"Open Studio: {app.studioapi.launch_url(f'http://localhost:{port}')}", flush=True)
     import signal
 
     def _exit(signum, _frame):  # SIGTERM (and Ctrl-Break on Windows) run the same close path

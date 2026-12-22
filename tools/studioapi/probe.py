@@ -12,7 +12,10 @@ from pathlib import Path
 
 from learn import profile as P
 
-KINDS = ("none", "bitsetter", "touch-plate")
+KINDS = ("none", "bitsetter", "touch-plate", "spindle-probe", "tool-setter", "probe-and-setter")
+VMC_KINDS = ("spindle-probe", "tool-setter", "probe-and-setter")  # a mill's own probing (Renishaw, Haas WIPS)
+ROUTER_KINDS = ("none", "bitsetter", "touch-plate")
+MILL_KINDS = ("none",) + VMC_KINDS
 WHY_OFF = ("Probing is off in this version of Studio: it never sends probe moves (G38.2), whatever this entry "
            "says. Zero Z by paper or Zero in Control meanwhile.")
 
@@ -36,11 +39,26 @@ def _if_enabled(e: dict) -> str:
         size = f" ({th:g} mm)" if th else " (its thickness is not set yet)"
         return ("If enabled: probe down onto the plate (bounded G38.2), then set work Z to its thickness" + size
                 + ". Clip the lead to the tool first.")
+    if e["kind"] in VMC_KINDS:
+        what = {"spindle-probe": "spindle probe", "tool-setter": "tool setter",
+                "probe-and-setter": "spindle probe and tool setter"}[e["kind"]]
+        return (f"The control runs its {what} (its own probing cycles). OtterCNC sends no probe moves "
+                "to this machine.")
     return "No probe or tool setter is recorded for this machine."
 
 
-def public(e: dict) -> dict:
-    return {**e, "kinds": list(KINDS), "moves_enabled": False, "why_off": WHY_OFF, "if_enabled": _if_enabled(e)}
+WHY_OFF_VMC = "OtterCNC sends no probe moves to this machine: the control runs its own probing."
+
+
+def kinds_for(machine_id: str, root: Path | None) -> tuple:
+    """What this machine can carry: a mill (a VMC such as a Haas) has a spindle probe and tool
+    setter run by its control; a router has a BitSetter or a touch plate."""
+    return MILL_KINDS if P.load_profile(machine_id, root).get("kind") == "mill" else ROUTER_KINDS
+
+
+def public(e: dict, kinds: tuple = KINDS) -> dict:
+    why = WHY_OFF_VMC if e["kind"] in VMC_KINDS else WHY_OFF
+    return {**e, "kinds": list(kinds), "moves_enabled": False, "why_off": why, "if_enabled": _if_enabled(e)}
 
 
 def get(machine_id: str, root: Path | None) -> dict:
@@ -75,8 +93,10 @@ def validate(b: dict) -> dict:
 
 
 def put(machine_id: str, b: dict, root: Path | None) -> dict:
-    P.load_profile(machine_id, root)
+    kinds = kinds_for(machine_id, root)  # unknown machine -> ProfileError
     e = validate(b)
+    if e["kind"] not in kinds:
+        raise ProbeError(f"kind: one of {', '.join(kinds)} on this machine")
     p = _path(machine_id, root)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(e, indent=1) + "\n")

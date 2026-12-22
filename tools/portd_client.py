@@ -250,6 +250,9 @@ class RemoteService:
     def unlock(self) -> None:
         self._call("unlock", 60.0)
 
+    def read_settings(self, timeout: float = 5.0) -> str:
+        return self._call("read_settings", timeout + QUICK_S, timeout=timeout)
+
     def jog(self, axis: str, dist_mm: float, feed: float) -> None:
         self._call("jog", axis=axis, dist=dist_mm, feed=feed)
 

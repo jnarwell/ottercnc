@@ -7,6 +7,8 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
     {"op": "add", "kind": "slot",    "a": [x, y], "b": [x, y], "depth"}        (the tool's width)
     {"op": "add", "kind": "profile", "rect" | "polygon", "side": "outside"|"inside", "depth"?}
     {"op": "add", "kind": "text",    "text", "x", "y", "height", "depth"?, "style": "engrave"|"vcarve"}
+    (any add: "matters"? fit|tolerance|cosmetic|dontcare; without it a hole is a fit, a pocket, slot or
+     profile a tolerance, text cosmetic)
     {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, text, height, side}
     {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "finish"?, "ra_um"?}
     {"op": "remove", "id"}
@@ -21,7 +23,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 
-from .draft import DraftError, _num, _poly, _pt, feature
+from .draft import DraftError, _num, _poly, _pt, feature, off_part, plannable
 
 KINDS = ("hole", "pocket", "slot", "profile", "text")
 MATTERS = {"fit": (0.02, "machined"), "tolerance": (0.05, "machined"), "cosmetic": (0.2, "smooth"),
@@ -70,7 +72,18 @@ def _next_name(doc: dict, stem: str) -> str:
     return f"{stem}{n}"
 
 
-def _new(doc: dict, b: dict, by: str) -> dict:
+def _new(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dict:
+    f = _new_kind(doc, b, by, floor_mm)
+    m = b.get("matters")
+    if m is None:
+        return f
+    if m not in MATTERS:
+        raise DraftError(f"matters: one of {', '.join(MATTERS)}")
+    tol, fin = MATTERS[m]
+    return {**f, "matters": m, "intent": {**f["intent"], "tolerance_mm": tol, "finish": fin}}
+
+
+def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dict:
     kind = b.get("kind")
     if kind not in KINDS:
         raise DraftError(f"kind: one of {', '.join(KINDS)}")
@@ -78,15 +91,17 @@ def _new(doc: dict, b: dict, by: str) -> dict:
     if kind == "hole":
         x, y = _pt([b.get("x"), b.get("y")], "hole (x, y)")
         g = {"cx": x, "cy": y, "dia": _num(b.get("dia"), "hole dia", 0, 500, True)}
-        return feature("hole", name or _next_name(doc, "Hole"), g, _depth(doc, b.get("depth", _stock_depth(doc))), "fit", by)
+        return feature("hole", name or _next_name(doc, "Hole"), g, _depth(doc, b.get("depth", _stock_depth(doc))),
+                       plannable("fit", floor_mm), by)
     if kind == "pocket":
         return feature("pocket", name or _next_name(doc, "Pocket"), _region(b, "pocket"), _depth(doc, b.get("depth")),
-                       "tolerance", by)
+                       plannable("tolerance", floor_mm), by)
     if kind == "slot":
         g = {"a": _pt(b.get("a"), "slot.a"), "b": _pt(b.get("b"), "slot.b")}
         if g["a"] == g["b"]:
             raise DraftError("slot: a and b must differ")
-        return feature("slot", name or _next_name(doc, "Slot"), g, _depth(doc, b.get("depth")), "tolerance", by)
+        return feature("slot", name or _next_name(doc, "Slot"), g, _depth(doc, b.get("depth")),
+                       plannable("tolerance", floor_mm), by)
     if kind == "profile":
         side = b.get("side", "outside")
         if side not in ("outside", "inside"):
@@ -94,7 +109,7 @@ def _new(doc: dict, b: dict, by: str) -> dict:
         dep = _depth(doc, b.get("depth", _stock_depth(doc)))
         g = {**_region(b, "profile"), "side": side,
              "tabs": {"count": 4 if side == "outside" else 0, "width": 6, "height": min(1.5, dep / 2)}}
-        return feature("profile", name or _next_name(doc, "Profile"), g, dep, "tolerance", by)
+        return feature("profile", name or _next_name(doc, "Profile"), g, dep, plannable("tolerance", floor_mm), by)
     s = b.get("text")
     if not isinstance(s, str) or not 0 < len(s) <= 200:
         raise DraftError("text: 1 to 200 characters")
@@ -197,7 +212,9 @@ def _job(doc: dict, b: dict) -> dict:
     return j
 
 
-def apply(doc: dict, b: dict, by: str = "studio") -> tuple[dict, dict]:
+def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None) -> tuple[dict, dict]:
+    """floor_mm: the job machine's floor (step grid + lost motion), so a new feature's default
+    "what matters" is one this machine can plan (draft.plannable)."""
     if not isinstance(b, dict):
         raise FeatureError("an edit is an object with an op")
     op = b.get("op")
@@ -211,7 +228,10 @@ def apply(doc: dict, b: dict, by: str = "studio") -> tuple[dict, dict]:
             out["job"] = _job(out, b)
             return out, out["job"]
         if op == "add":
-            f = _new(out, b, by)
+            f = _new(out, b, by, floor_mm)
+            why = off_part(fs, f)
+            if why:
+                raise DraftError(why)
             s0["features"] = [*fs, f]
         elif op in ("update", "mark", "remove"):
             fid = b.get("id")
@@ -223,6 +243,12 @@ def apply(doc: dict, b: dict, by: str = "studio") -> tuple[dict, dict]:
                 s0["features"] = [x for x in fs if x is not cur]
             else:
                 f = _updated(out, cur, b) if op == "update" else _marked(cur, b)
+                rest = [x for x in fs if x is not cur]
+                if op == "update":
+                    # the edited feature against the outline, and when the outline itself moved, the rest against it
+                    why = off_part(rest, f) or next((w for w in (off_part([f, *rest], x) for x in rest) if w), None)
+                    if why:
+                        raise DraftError(why)
                 s0["features"] = [f if x is cur else x for x in fs]
         else:
             raise DraftError("op: add | update | mark | remove | job")

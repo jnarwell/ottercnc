@@ -143,3 +143,114 @@ def test_unknown_machine(env):
     app, _, _ = env
     code, err = call(app, "POST", "/api/haas/nope/save", {"job_id": "x"})
     assert code == 409 and "not a Haas" in err["error"]
+
+
+def test_added_haas_becomes_active_and_keeps_the_probe_from_setup(env):
+    from studioapi import tester as T
+    app, sim, tmp = env
+    T.update_intake(app, {"instruments": ["spindle_probe", "tool_sensor"], "probing": ["probe", "tool_setter"]})
+    out = _add(app, sim)
+    st = json.loads((tmp / "settings.json").read_text())
+    assert st["active_machine"] == out["machine"]  # the app switches to the Haas, not the simulator
+    assert out["probe"]["kind"] == "probe-and-setter"
+    from studioapi import probe as PB
+    pub = PB.public(PB.get(out["machine"], app.machines_root), PB.kinds_for(out["machine"], app.machines_root))
+    assert "sends no probe moves" in pub["if_enabled"] and "G38" not in pub["why_off"]
+    assert pub["kinds"] == ["none", "spindle-probe", "tool-setter", "probe-and-setter"]  # no router BitSetter
+    with pytest.raises(PB.ProbeError):
+        PB.put(out["machine"], {"kind": "bitsetter"}, app.machines_root)
+
+
+def test_preview_without_a_speed_still_lists_the_tools(env):
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    job = _job(tmp)
+    ex = tmp / "jobs" / job / "explain.json"
+    ex.write_text(json.dumps({"segments": [{"kind": "air"}] * 5}))  # a plan with no speed (router dial only)
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job})
+    assert code == 200 and not pv["ok"] and "spindle speed" in pv["error"] and pv["units"] == "inch"
+    assert pv["tools"] == [{"plan_tool": "201", "name": pv["tools"][0]["name"], "diameter_mm": 6.35, "rpm": None, "rpms": [], "number": None}]
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "rpm": {"201": 7000}})
+    assert code == 200 and pv["ok"] and "S7000 M03" in pv["text"]
+
+
+def test_preview_warns_when_the_plan_was_made_for_another_machine(env):
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    job = _job(tmp)
+    meta = tmp / "jobs" / job / "job.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "name": "Steel bracket", "machine": "shapeoko-4xl"}))
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job})
+    assert code == 200 and pv["made_for"] == "shapeoko-4xl" and pv["text"].splitlines()[1] == "O01001 (STEEL BRACKET)"
+
+
+def test_a_haas_plans_with_the_tools_its_control_reports(env):
+    from intent import toolsapi as TA
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    code, lst = TA.handle(app, "GET", "/api/tools", {"machine": [mid]}, None, None)
+    assert code == 200 and lst["from_control"]
+    keys = [t["key"] for t in lst["tools"]]
+    assert keys == ["T1", "T2", "T3", "T4", "T5", "T6"]  # the sim's table, nothing from the router shelf
+    t1 = lst["tools"][0]
+    assert t1["dia_mm"] == pytest.approx(12.7) and t1["control"]["length_mm"] == pytest.approx(102.5)
+    assert "assumed" in t1["notes"] and t1["source"].startswith("read from the control")
+    assert t1["name"] == "1/2 in"  # the size; the post's "(T1 1/2 IN)" does not repeat the number
+    assert not any("Wood" in str(t.get("materials")) or t["kind"] == "vee" for t in lst["tools"])
+    # an edit sticks; the diameter stays the control's
+    code, out = TA.handle(app, "PUT", "/api/tools/T5", {"machine": [mid]}, {"kind": "drill", "flutes": 2, "dia_mm": 9.0}, None)
+    assert code == 200 and out["tool"]["kind"] == "drill" and out["tool"]["dia_mm"] == pytest.approx(5.0)
+    code, err = TA.handle(app, "POST", "/api/tools", {"machine": [mid]}, {"tool": {"kind": "flat", "dia_mm": 3, "flutes": 2}}, None)
+    assert code == 409 and "at the control" in err["error"]
+    # the shop's library is untouched
+    code, shop = TA.handle(app, "GET", "/api/tools", {}, None, None)
+    assert "251" in shop["library"] and "T1" not in shop["library"]
+
+
+def test_haas_learn_spindle_load_runs_end_to_end_on_the_simulated_haas(env, monkeypatch):
+    """B5: the passive test goes equipment -> setup (both steps checked by what OtterCNC reads) ->
+    check -> approval -> read -> review -> accepted, with nothing written or moved on the Haas."""
+    from learn import api as LA
+    from learn import catalog as CAT
+    from learn import haas_passive as HPV
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    ids = {t.id for t in CAT.for_kind("mill", P.load_profile(mid, app.machines_root)["controller"])}
+    assert ids == {"haas-control", "haas-passive-load"}  # only reads on a VMC Studio cannot drive
+    learn = lambda m, p, b=None, agent=None: LA.handle(app, m, f"/api/learn/{mid}/{p}", {}, b or {}, agent)  # noqa: E731
+    assert learn("POST", "session/start", {"test_id": "haas-passive-load"})[0] == 200
+    code, s = learn("POST", "session/confirm", {"item": "network"})
+    assert code == 200 and s["phase"] == "setup"
+    # nothing typed: the steps pass from what the watch reads (answering, then a cut of an OtterCNC program)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        code, out = learn("POST", "session/step")
+        if out["phase"] != "setup":
+            break
+        time.sleep(1.0)
+    assert out["phase"] == "sim", out["steps"]
+    code, out = learn("POST", "session/step")
+    assert out["phase"] == "approval" and out["sim"]["ok"] and out["sim"]["kind"] == "read"
+    assert learn("POST", "session/run", {"mode": "sim"})[0] == 409  # nothing to simulate: a read
+    learn("POST", "session/approve", {"by": "John"})
+    # enough cutting for a medium-confidence fit
+    w = A.watch(app, mid)
+    deadline = time.time() + 90
+    while time.time() < deadline and not any(f["confidence"] in ("medium", "high") for f in w.learner.fit().values()):
+        time.sleep(1.0)
+    code, t = learn("POST", "session/run", {"mode": "real"})
+    assert code == 202, t
+    for _ in range(100):  # the wizard polls the task under the machine's path
+        code, task = LA.handle(app, "GET", f"/api/learn/{mid}/tasks/{t['task']}", {}, {}, None)
+        if task["state"] not in ("running", "queued"):
+            break
+        time.sleep(0.1)
+    assert task["state"] == "done", task
+    code, s = learn("GET", "session")
+    s = s["session"]
+    assert s["phase"] == "review" and s["proposals"][0]["key"] == "cut_force_k_n_per_mm2"
+    k = s["proposals"][0]["after"]["value"]
+    assert "6061|T1" in k  # the key plans for this Haas use (its control's T1)
+    code, done = learn("POST", "accept", {"keys": ["cut_force_k_n_per_mm2"], "by": "John"})
+    assert code == 200
+    assert P.load_profile(mid, app.machines_root)["params"]["cut_force_k_n_per_mm2"]["value"]["6061|T1"] == k["6061|T1"]

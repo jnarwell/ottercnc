@@ -9,6 +9,7 @@ import { button, iconButton, segmented, stepper, picker, section } from '../ui/c
 import { toast, menu } from '../ui/overlay.js';
 import { newDoc, normalizeDoc, MATERIALS, stockFrame } from '../ws/doc.js';
 import { fmtSecs } from '../ws/tasks.js';
+import { sizeText } from '../ws/units.js';
 import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
 import { setupStep, cutStep, checkStep } from './job_shop.js';
@@ -20,6 +21,9 @@ export { STEPS, PRIORITY, stepStates, markStale };
 export function jobView(app) {
   const cache = new Map(); // name -> { rev, saved (doc), doc, step }
   let cur = null; // job name
+  // which field holds typing not yet committed (a repaint carries it over: paint())
+  document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.typed = '1'; }, true);
+  document.addEventListener('change', e => { if (e.target && e.target.dataset) delete e.target.dataset.typed; }, true);
   const guide = createGuide(app, () => cur, () => summaryEl());
   const steps = { part: partStep(app, api()), plan: planStep(app, api()), setup: setupStep(app, api()), cut: cutStep(app, api()), check: checkStep(app, api()) };
 
@@ -56,7 +60,7 @@ export function jobView(app) {
   /** a job created here and never changed: nothing drawn, no plan, not edited since it was made */
   function untouched(name) {
     const c = cache.get(name);
-    return !!c && c.saved === c.doc && !(c.doc.features || []).length && !(c.doc.job && c.doc.job.plan);
+    return !!c && c.saved === c.doc && !c.doc.setups.some(s => (s.features || []).length) && !(c.doc.job && c.doc.job.plan);
   }
   async function load(name) {
     if (cache.has(name)) return cache.get(name);
@@ -73,50 +77,96 @@ export function jobView(app) {
     return c;
   }
   const stepAfter = doc => { const s = stepStates(doc); return STEPS.map(x => x[0]).find(k => s[k] !== 'done') || 'check'; };
-  async function save(name) {
+  // one server conversation per job at a time: a save, a feature edit or a draft waits for the one
+  // before it, so two quick edits never race each other (stale revs, 409s, lost fields)
+  const queues = new Map();
+  function serial(name, fn) {
+    const p = (queues.get(name) || Promise.resolve()).catch(() => {}).then(() => fn());
+    queues.set(name, p.catch(() => {}));
+    return p;
+  }
+  const localDoc = name => (name === cur ? app.getState().doc : (cache.get(name) || {}).doc);
+  const save = name => serial(name, () => saveNow(name));
+  async function saveNow(name) {
     const c = cache.get(name);
     if (!c) return true;
-    const doc = name === cur ? app.getState().doc : c.doc;
+    const doc = localDoc(name);
+    if (!doc) return true;
+    if (doc === c.saved && c.rev != null) { app.markDirty(name, false); return true; }
     if (app.mock) { c.saved = doc; app.markDirty(name, false); return true; }
     const r = await app.put(`/api/cam/docs/${name}`, c.rev != null ? { doc, base_rev: c.rev } : { doc });
     if (!r.ok) { if (r.status === 409) pull(name); else toast(r.error, 'bad', { title: `Save · ${doc.name}` }); return false; }
-    c.rev = r.data.rev; c.saved = doc; c.doc = doc;
-    app.markDirty(name, false);
+    c.rev = r.data.rev; c.saved = doc; c.doc = doc; c.missing = null;
+    app.markDirty(name, doc !== localDoc(name));
     return true;
+  }
+  // autosave: a job is written to the server a moment after each change, so a reload, a closed
+  // window or a crash keeps the material, the plan and the setup ticks
+  const AUTOSAVE_MS = 1200;
+  let autoT = 0;
+  function autosave(name) {
+    clearTimeout(autoT);
+    autoT = setTimeout(() => { const c = cache.get(name); if (c && localDoc(name) !== c.saved) save(name); }, AUTOSAVE_MS);
+  }
+  /** the page is going away: hand the unsaved document to the server without waiting for a reply */
+  function flushNow() {
+    if (app.mock || !cur) return;
+    const c = cache.get(cur);
+    const doc = app.getState().doc;
+    if (!c || !doc || doc === c.saved) return;
+    try {
+      fetch(`/api/cam/docs/${cur}`, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(c.rev != null ? { doc, base_rev: c.rev } : { doc }) });
+    } catch { /* the page is closing: nothing left to tell */ }
+  }
+  window.addEventListener('pagehide', flushNow);
+  window.addEventListener('beforeunload', flushNow);
+  /** the server's copy became the job after an edit made there: one undo step, back to `before` */
+  function landed(name, c, data, label, before) {
+    const server = normalizeDoc(data.doc);
+    const doc = label ? Object.freeze({ ...server, job: { ...server.job, log: [...(server.job.log || []), { step: 'part', text: label, at: new Date().toISOString() }].slice(-200) } }) : server;
+    Object.assign(c, { rev: data.rev, saved: server, doc, missing: null });
+    if (name === cur && before) app.undo.apply(label || 'part edit', () => doc);
+    else if (name === cur) app.set({ doc });
+    return doc;
   }
   /** a 2.5D draft becomes the part through the same server route the assistant uses */
-  async function serverDraft(draft, label) {
+  function serverDraft(draft, label) {
     const name = cur;
-    if (app.mock) { toast('Imports need the server (this is the mock page)', 'warn'); return false; }
-    if (!(await save(name))) return false;
-    const c = cache.get(name);
-    const r = await app.post(`/api/jobs/${name}/draft`, c.rev != null ? { draft, base_rev: c.rev } : { draft });
-    if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return false; }
-    const g = await app.get(`/api/cam/docs/${name}`);
-    if (!g.ok) return false;
-    let doc = normalizeDoc(g.data.doc);
-    doc = Object.freeze({ ...doc, job: { ...doc.job, log: [...(doc.job.log || []), { step: 'part', text: label, at: new Date().toISOString() }] } });
-    Object.assign(c, { rev: g.data.rev, saved: doc, doc });
-    if (name === cur) { app.undo.reset(); app.set({ doc }); }
-    save(name);
-    return true;
+    if (app.mock) { toast('Imports need the server (this is the mock page)', 'warn'); return Promise.resolve(false); }
+    return serial(name, async () => {
+      if (!(await saveNow(name))) return false;
+      const c = cache.get(name);
+      const before = localDoc(name);
+      const r = await app.post(`/api/jobs/${name}/draft`, c.rev != null ? { draft, base_rev: c.rev } : { draft });
+      if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return false; }
+      const g = await app.get(`/api/cam/docs/${name}`);
+      if (!g.ok) return false;
+      landed(name, c, g.data, label, before);
+      await saveNow(name);
+      return true;
+    });
   }
-  /** one feature edit (add / update / mark / remove / job) through the route agents use too */
-  async function serverFeature(edit, label) {
+  /** one feature edit (add / update / mark / remove / job) through the route agents use too.
+   *  edit is the change, or a function of the document at the moment it is sent (so an edit
+   *  queued behind another one builds on that one's result, never on what the form saw) */
+  function serverFeature(edit, label) {
     const name = cur;
-    if (app.mock) { toast('Feature edits need the server (this is the mock page)', 'warn'); return null; }
-    if (!(await save(name))) return null;
-    const c = cache.get(name);
-    const r = await app.post(`/api/jobs/${name}/features`, c.rev != null ? { ...edit, base_rev: c.rev } : edit);
-    if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return null; }
-    const g = await app.get(`/api/cam/docs/${name}`);
-    if (!g.ok) return null;
-    let doc = normalizeDoc(g.data.doc);
-    if (label) doc = Object.freeze({ ...doc, job: { ...doc.job, log: [...(doc.job.log || []), { step: 'part', text: label, at: new Date().toISOString() }].slice(-200) } });
-    Object.assign(c, { rev: g.data.rev, saved: doc, doc });
-    if (name === cur) { app.undo.reset(); app.set({ doc }); }
-    if (label) await save(name);
-    return r.data;
+    if (app.mock) { toast('Feature edits need the server (this is the mock page)', 'warn'); return Promise.resolve(null); }
+    return serial(name, async () => {
+      if (!(await saveNow(name))) return null;
+      const c = cache.get(name);
+      const before = localDoc(name);
+      const e = typeof edit === 'function' ? edit(before) : edit;
+      if (!e) return null;
+      const r = await app.post(`/api/jobs/${name}/features`, c.rev != null ? { ...e, base_rev: c.rev } : e);
+      if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return null; }
+      const g = await app.get(`/api/cam/docs/${name}`);
+      if (!g.ok) return null;
+      landed(name, c, g.data, label, before);
+      if (label) await saveNow(name);
+      return r.data;
+    });
   }
   /** an assistant changed the document on the server: take it when nothing local is unsaved */
   async function pull(name) {
@@ -164,7 +214,19 @@ export function jobView(app) {
     vp.classList.toggle('center-mode', mode === 'center');
     vp.classList.toggle('split-mode', mode === 'split');
     $('center').hidden = mode === 'scene';
+    // a repaint while the person is typing keeps the field they are in, what they typed and the caret
+    const ae = document.activeElement;
+    const keep = ae && $('center').contains(ae) && ae.getAttribute('aria-label') && ['INPUT', 'TEXTAREA'].includes(ae.tagName)
+      ? { label: ae.getAttribute('aria-label'), value: ae.value, typed: ae.dataset.typed === '1', a: ae.selectionStart, b: ae.selectionEnd } : null;
     $('center').replaceChildren(h('div', { class: 'jobpane' }, header(doc, mode === 'split'), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
+    if (keep) {
+      const el = [...$('center').querySelectorAll('input, textarea')].find(x => x.getAttribute('aria-label') === keep.label);
+      if (el) {
+        if (keep.typed) { el.value = keep.value; el.dataset.typed = '1'; }
+        el.focus();
+        try { el.setSelectionRange(keep.a, keep.b); } catch { /* not a text field */ }
+      }
+    }
     if (mode === 'scene' && step.overlay) $('center').hidden = true;
     paintSteps(doc, c.step);
     guide.paint();
@@ -213,7 +275,7 @@ export function jobView(app) {
     const next = STEPS.find(([k]) => s[k] !== 'done');
     return h('div', { class: 'jobsum' }, section('j-sum', 'This job', h('div', { class: 'pg' },
       ...row('Machine', m ? m.name : 'not chosen'), ...row('Material', mat ? mat.label : 'not chosen'),
-      ...row('Blank', fr ? `${fr.x.toFixed(1)} × ${fr.y.toFixed(1)} × ${fr.z.toFixed(1)} mm` : 'no part yet'),
+      ...row('Blank', fr ? sizeText([fr.x, fr.y, fr.z], app.units(), 1) : 'no part yet'),
       ...row('Features', feats.length ? String(feats.length) : 'none'),
       ...row('Plan', j.plan ? `${j.plan.alt}, about ${fmtSecs(j.plan.time_s)}` : 'not made'),
       ...row('Program', prog ? (js.loaded && js.id === prog ? 'loaded in Control' : 'written') : 'not written'),
@@ -253,10 +315,13 @@ export function jobView(app) {
     const next = cutFromRun(s.doc.job, s.jobStatus);
     if (!next) return;
     const what = next.real_done && !(s.doc.job.cut || {}).real_done ? 'real cut done' : 'air cut done';
-    app.editDoc(`cut: ${what}`, d => Object.freeze({ ...d, job: { ...d.job, cut: next, log: [...(d.job.log || []), { step: 'cut', text: what, at: new Date().toISOString() }].slice(-200) } }));
+    // a real cut of the program written since the last change is the cut: Setup and Cut are done, not "redo"
+    const fresh = next.real_done && !(s.doc.job.cut || {}).real_done;
+    app.editDoc(`cut: ${what}`, d => Object.freeze({ ...d, job: { ...d.job, cut: next, stale: fresh ? (d.job.stale || []).filter(x => x !== 'setup' && x !== 'cut') : d.job.stale,
+      log: [...(d.job.log || []), { step: 'cut', text: what, at: new Date().toISOString() }].slice(-200) } }));
   }
 
-  let pullT = 0;
+  let pullT = 0, pulling = false;
   return {
     id: 'job', browserTitle: '', view: 'center',
     async enter(id) {
@@ -269,13 +334,18 @@ export function jobView(app) {
       app.markDirty(name, c.doc !== c.saved);
       guide.enter(name);
       clearInterval(pullT);
-      pullT = setInterval(() => pull(name), 3000);
+      pullT = setInterval(() => { if (pulling) return; pulling = true; serial(name, () => pull(name)).finally(() => { pulling = false; }); }, 3000);
       paint();
     },
     leave() {
       clearInterval(pullT);
+      clearTimeout(autoT);
       const c = cache.get(cur);
-      if (c) { c.doc = app.getState().doc; if (steps[c.step] && steps[c.step].leave) steps[c.step].leave(); }
+      if (c) {
+        c.doc = app.getState().doc;
+        if (steps[c.step] && steps[c.step].leave) steps[c.step].leave();
+        if (c.doc !== c.saved) save(cur);   // switching tabs writes the job now, not later
+      }
       guide.leave();
       app.scene.setGhost && app.scene.setGhost(null);
       app.player.clear();
@@ -285,8 +355,10 @@ export function jobView(app) {
       if (!cur || s.ws !== `job:${cur}`) return;
       if (ch.includes('doc')) {
         const c = cache.get(cur);
-        if (c) { c.doc = s.doc; app.markDirty(cur, s.doc !== c.saved); }
+        if (c) { c.doc = s.doc; app.markDirty(cur, s.doc !== c.saved); if (s.doc !== c.saved) autosave(cur); }
         paintSteps(s.doc, c ? c.step : 'part');
+        // the drawing and the inspector follow every change to the part (an edit landing, Undo, Redo)
+        if (c && c.step === 'part') paint();
         // the tab, the save prompt and the name field say the same name (B12)
         const t = app.getState().tabs.tabs.find(x => x.name === cur);
         if (s.doc && t && s.doc.name && t.title !== s.doc.name) app.retitle(cur, s.doc.name);

@@ -168,7 +168,8 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     if (dims.frame) return dims.frame;
     return { c: [dims.cx, dims.front + dims.depth / 2 - 40, -40], r: 620 };
   }
-  function distFor(r) { return (r / Math.tan((camera.fov * Math.PI) / 360)) * (st.A < 1.2 ? 1.25 : 1.0) * 1.08; }
+  // fits r in the narrower of the two fields of view: a tall window is narrow side to side
+  function distFor(r) { return (r / (Math.tan((camera.fov * Math.PI) / 360) * Math.min(1, st.A))) * (st.A < 1.2 ? 1.25 : 1.0) * 1.08; }
   function poseOf(name, dir) {
     if (name === 'follow') return [followAt().add(new THREE.Vector3(0, 0, 29)), new THREE.Vector3(197, -460, 235)];
     const f = frameOf();
@@ -177,6 +178,7 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
   }
   function applyPose(name, instant = false, dir = null) {
     st.pose = name;
+    st.moved = false;
     const [to, off] = poseOf(name, dir);
     st.tween = { time: performance.now(), to, off, prev: camera.position.clone().sub(controls.target), from: controls.target.clone() };
     if (instant) {
@@ -189,13 +191,14 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     st.onPose.forEach(fn => fn(name));
   }
   controls.addEventListener('change', () => { st.dirty = true; st.settle = 2; });
-  controls.addEventListener('start', () => { st.tween = null; st.orbiting = true; });
+  controls.addEventListener('start', () => { st.tween = null; st.orbiting = true; st.moved = true; });
   controls.addEventListener('end', () => { st.orbiting = false; });
 
   function resize() {
     st.W = host.clientWidth;
     st.H = host.clientHeight;
     if (!st.W || !st.H) return;
+    const was = st.A;
     st.A = st.W / st.H;
     st.dpr = renderer.getPixelRatio();
     renderer.setSize(st.W, st.H, false);
@@ -205,6 +208,8 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     overlay.height = st.H * st.dpr;
     g2.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
     st.dirty = true;
+    // the window changed shape and the person has not moved the view: fit the machine again
+    if (Math.abs(st.A - was) > 0.05 && !st.moved && st.pose && st.pose !== 'follow') applyPose(st.pose, true);
   }
 
   // ---------------------------------------------------------------- picking on the bed

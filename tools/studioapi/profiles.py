@@ -98,6 +98,57 @@ def _free_id(base: str, root: Path | None) -> str:
     raise ProfileFileError("too many machines with this id")
 
 
+def _same(a: dict, b: dict) -> bool:
+    keys = ("name", "kind", "controller", "params")
+    return all(a.get(k) == b.get(k) for k in keys)
+
+
+def already_here(data, root: Path | None) -> str | None:
+    """The id of a machine here whose profile is the file's (name, kind, controller and every
+    parameter equal): importing the same file twice finds it instead of adding a copy."""
+    if not isinstance(data, dict) or not isinstance(data.get("profile"), dict):
+        return None
+    want = data["profile"]
+    base = str(want.get("id") or "")
+    for m in P.list_machines(root):
+        if m["id"] != base and not m["id"].startswith(f"{base[:60]}-"):
+            continue
+        try:
+            have = P.load_profile(m["id"], root)
+        except (OSError, ValueError, KeyError, P.ProfileError):
+            continue
+        if _same(have, want):
+            return m["id"]
+    return None
+
+
+def merge_tools(path: Path, tools) -> dict:
+    """A bundle's tools into this shop's library: a tool already here (same number, same tool) is
+    left as it is; a new number is added as it came; a number taken by a different tool is added
+    under the next free number. Returns {added: [(from, to)], same: [keys]}."""
+    from intent import toollib as TL
+    if tools in (None, []):
+        return {"added": [], "same": []}
+    if not isinstance(tools, list):
+        raise ProfileFileError("bundle: tools must be a list")
+    added, same = [], []
+    have = {t["key"]: t for t in TL.load(path)}
+    for raw in tools[:500]:
+        try:
+            t = TL.validate(raw)
+        except TL.ToolLibError as exc:
+            raise ProfileFileError(f"bundle tool {raw.get('key') if isinstance(raw, dict) else raw!r}: {exc}") from exc
+        dup = next((k for k, h in have.items() if {**h, "key": ""} == {**t, "key": ""}), None)
+        if dup:
+            same.append(dup)
+            continue
+        key = t["key"] if t["key"] not in have else None
+        new = TL.add(path, {**t, "key": key} if key else {k: v for k, v in t.items() if k != "key"})
+        have = {x["key"]: x for x in new}
+        added.append((t["key"], key or new[-1]["key"]))
+    return {"added": added, "same": same}
+
+
 def import_file(data, root: Path | None, actor: str = "user") -> dict:
     """Write an imported profile as a new machine. Returns the saved profile."""
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("profile"), dict):
@@ -166,7 +217,7 @@ def next_tests(machine_id: str, goals: list[str], root: Path | None, limit: int 
         t = CAT.get(r["id"])
         boost = sum(GOAL_WEIGHTS.get(g, {}).get(t.id, 0.0) for g in goals)
         for_goals = [GOAL_WORDS[g] for g in goals if GOAL_WEIGHTS.get(g, {}).get(t.id)]
-        missing = [CAT.EQUIPMENT[e].label for e in t.equipment if e in CAT.EQUIPMENT and e not in owned and e != "computer"]
+        missing = [CAT.EQUIPMENT[e].label for e in t.equipment if e in CAT.EQUIPMENT and e not in owned and e not in ("computer", "network")]
         score = float(r.get("score") or 0) * (1.0 + boost)
         rows.append({"id": t.id, "title": t.title, "why": t.why, "minutes": t.minutes, "cuts_metal": t.cuts_metal,
                      "sim_ok": t.sim_ok, "measures": list(t.measures), "blocked_by": r.get("blocked_by") or [],

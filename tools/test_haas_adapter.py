@@ -196,3 +196,17 @@ def test_parsers_accept_documented_and_captured_variants():
     assert HP.parse_macro(P("MACRO, 24.323")) == pytest.approx(24.323)
     assert HP.parse_macro(P("?")) is None
     assert HP.unframe(b"\x02MODEL, VF2\x17\r\n") == "MODEL, VF2"
+
+
+def test_messages_say_what_is_wrong():
+    refused = "[Errno 61] Connection refused"
+    f = H.Found(False, False, refused, refused)
+    assert "Setting 143" in f.message("10.0.0.5")  # a new address with closed ports: the settings
+    # a machine already added that goes quiet is off or off the network, not a setting to change
+    quiet = H.Found(False, False, "timed out", "timed out").message("10.0.0.5", known=True)
+    assert "not answering" in quiet and "Setting 143" not in quiet and "keeps trying" in quiet
+    assert "keeps trying" in f.message("10.0.0.5", known=True)
+    dns = "[Errno 8] nodename nor servname provided, or not known"
+    bad = H.Found(False, False, dns, dns).message("hello")
+    assert "not an address" in bad and "Setting 143" not in bad
+    assert ";" not in f.message("x") and f.message("x").endswith(".")

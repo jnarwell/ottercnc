@@ -9,6 +9,8 @@
 #center { position: absolute; inset: 0; background: var(--bg-1); overflow: auto; }
 #viewport.split-mode #center { right: 42%; border-right: 1px solid var(--line); }
 #viewport.split-mode #scene, #viewport.split-mode #overlay, #viewport.split-mode #labels { left: 58%; }
+/* the overlay is a canvas: inset alone does not size it, so its width follows the split too */
+#viewport.split-mode #overlay { width: 42%; }
 #viewport.split-mode #viewcube { right: 8px; }
 #viewport.split-mode #navbar { left: 79%; }
 

@@ -13,6 +13,9 @@ import argparse
 import json
 import os
 import sys
+import threading
+import time
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Image, MCPServer
@@ -29,12 +32,14 @@ APPROVAL_NOTE = ("SAFETY: this does NOT move the machine. It creates an approval
                  "machine state: homed, work zero, loaded job, position). Use studio_approval_status to wait "
                  "for the decision. All of Studio's safety checks run again at execution.")
 INSTRUCTIONS = (
-    "Studio drives a CNC machine (today a Shapeoko 4 XL router). You can read everything, plan moves, "
+    "OtterCNC (Studio) drives the person's CNC machine: studio_machines and studio_status say which "
+    "machine it is and how it is connected. You can read everything, plan moves, "
     "check and simulate jobs freely. Anything that moves the machine or cuts goes through a human approval: "
     "call studio_request_motion, tell the user what you asked for, then wait with studio_approval_status. "
     "Never claim a cut or move happened until its approval status is 'executed'. Real cuts additionally "
-    "need the person to confirm the router is on and the stock clamped. Coordinates: machine (MPos, from "
-    "homing at back-right-top, all axes negative) unless frame='work' (relative to work zero).")
+    "need the person to confirm the spindle is on and the stock clamped. Coordinates are the machine's "
+    "own (MPos, from homing; on a Grbl router homing is at back-right-top, so every axis is negative) "
+    "unless frame='work' (relative to work zero).")
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 PLAN = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
@@ -420,7 +425,11 @@ def build(client: Client) -> MCPServer:
             if r.code == 404 and isinstance(r.data, dict) and "not available" in str(r.data.get("error")):
                 return {"available": False, "message": "learn: not available on this server"}
             d = _data(r)
-            out[key] = d[key] if isinstance(d, dict) and set(d) == {key} else d  # {"session": …} -> …
+            if isinstance(d, dict) and key in d:   # {"session": …} -> …; extras ride along ("sim": where the simulator's dials are)
+                out[key] = d[key]
+                out.update({k: v for k, v in d.items() if k != key and k not in out})
+            else:
+                out[key] = d
         out["catalog"] = call(client.get, "/api/learn/catalog")
         return out
 
@@ -495,16 +504,37 @@ def _task(client: Client, route: str, body: dict, wait_s: float) -> dict:
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="agentapi.mcp_server", description="Studio MCP server (stdio)")
     p.add_argument("--url", default=DEFAULT_URL, help="Studio server (default $STUDIO_URL or http://localhost:8765)")
-    p.add_argument("--agent", default=os.environ.get("STUDIO_AGENT", "mcp agent"),
-                   help="name shown on approval cards")
+    p.add_argument("--agent", default=os.environ.get("STUDIO_AGENT", "AI assistant"),
+                   help="name shown in Studio and on approval cards (the setup Studio gives sets it per client)")
+    p.add_argument("--data-root", default=None, help="find Studio's address there at each launch of Studio")
     a = p.parse_args(argv)
     try:
-        client = Client(a.url, a.agent)
+        client = Client(a.url, a.agent, data_root=Path(a.data_root) if a.data_root else None)
     except StudioError as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     print(target_note(client.url), file=sys.stderr)  # stdio carries MCP on stdout; the note goes to stderr
+    start_heartbeat(client)
     build(client).run("stdio")
+
+
+def start_heartbeat(client: Client, every_s: float | None = None) -> threading.Thread:
+    """Check in with Studio while this server runs, so Studio shows the assistant as connected
+    and stops showing it within studioapi.guide.CONNECTED_S once its client quits (and this process with it).
+    A refused check-in (assistant off, no token) is not counted by Studio."""
+    from .client import HEARTBEAT_S
+    period = every_s or HEARTBEAT_S
+
+    def beat():
+        while True:
+            try:
+                client.get("/api/agent", timeout=5)
+            except StudioError:
+                pass
+            time.sleep(period)
+    t = threading.Thread(target=beat, name="studio-heartbeat", daemon=True)
+    t.start()
+    return t
 
 
 if __name__ == "__main__":

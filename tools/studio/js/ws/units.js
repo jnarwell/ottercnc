@@ -28,3 +28,16 @@ export function deadlineWords(d, today = new Date()) {
   if (n === 1) return 'tomorrow';
   return n > 0 ? `in ${n} days` : `${-n} day${n === -1 ? '' : 's'} late`;
 }
+
+// Lengths on a job (blank, plate, positions, sizes, depths): stored in mm, shown in the person's
+// units (Units: mm / in in the status bar). mmDigits is the precision in mm; inches get two more.
+export const LEN_SCALE = { mm: 1, in: 25.4 };
+export const lenDigits = (unit, mmDigits = 2) => (unit === 'in' ? Math.min(4, mmDigits + 2) : mmDigits);
+/** a length in mm as a number string in `unit`: fmtLen(25.4, 'in', 1) = "1.000" */
+export const fmtLen = (mm, unit = 'mm', mmDigits = 2) => (mm == null || !Number.isFinite(+mm) ? '-' : (+mm / (LEN_SCALE[unit] || 1)).toFixed(lenDigits(unit, mmDigits)));
+/** the same with its unit: "1.000 in" */
+export const lenText = (mm, unit = 'mm', mmDigits = 2) => `${fmtLen(mm, unit, mmDigits)} ${unit}`;
+/** a few lengths as "W × D × T unit" */
+export const sizeText = (mms, unit = 'mm', mmDigits = 1) => `${mms.map(v => fmtLen(v, unit, mmDigits)).join(' × ')} ${unit}`;
+/** an arrow-key step in the unit shown, from the step in mm */
+export const lenStep = (unit, mmStep) => (unit === 'in' ? (mmStep >= 1 ? 0.1 : mmStep >= 0.5 ? 0.02 : mmStep >= 0.1 ? 0.005 : 0.001) : mmStep);

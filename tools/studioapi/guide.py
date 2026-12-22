@@ -23,6 +23,8 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 MAX_TEXT = 4000
 MAX_OPTIONS = 6
 MAX_ENTRIES = 2000
+CONNECTED_S = 40.0   # no request for this long: not connected (the MCP server checks in every
+                     # agentapi.client.HEARTBEAT_S while its client runs)
 QUIET_PATHS = ("/api/guide/", "/api/agent/status", "/api/approvals/")
 
 
@@ -144,7 +146,13 @@ class Guide:
             if job and NAME.match(job):
                 self._append(job, {"from": "studio", "kind": "action", "agent": agent, "text": f"{method} {path}"})
 
-    def connected(self, within_s: float = 120.0) -> list[dict]:
+    def forget_agents(self) -> None:
+        with self._lock:
+            self.agents.clear()
+
+    def connected(self, within_s: float = CONNECTED_S) -> list[dict]:
+        """Assistants heard from lately. The MCP server checks in every few seconds while its
+        client runs, so one that quit drops off within CONNECTED_S."""
         now = time.time()
         return [{"name": k, "last_seen": round(v["last_seen"], 1), "job": v.get("job")}
                 for k, v in self.agents.items() if now - v["last_seen"] <= within_s]

@@ -37,11 +37,11 @@ export function whyChosen(f) {
   const tol = `±${fmtTol(f.tolerance_mm)}`;
   const parts = [];
   if (f.priority === 'time') parts.push(`Fastest: the least time among the plans that hold ${tol}.`);
-  else if (f.priority === 'accuracy') parts.push(`Safest: the least predicted error, whatever it costs in time.`);
+  else if (f.priority === 'accuracy') parts.push(`Safest: the fastest plan whose predicted error is within 5 % of the ${tol} tolerance of the least there is.`);
   else parts.push(`Balanced: the fastest plan that keeps at least 25 % of the ${tol} tolerance unused, among plans at most twice the fastest's time.`);
   if (fastest && fastest !== c && fastest.time_s < c.time_s) parts.push(`The fastest on the front, ${fmtSecs(fastest.time_s)}, predicts ${um(fastest.pred_error_mm)}.`);
   if (best && best.pred_error_mm < c.pred_error_mm && f.priority !== 'accuracy') parts.push(`The most accurate, ${um(best.pred_error_mm)}, takes ${fmtSecs(best.time_s)}.`);
-  parts.push(`Chosen: ${fmtSecs(c.time_s)}, predicted ${um(c.pred_error_mm)}, T${c.tool} ${c.strategy === 'single' ? 'in one pass' : String(c.strategy).replace('rough+finish', 'roughed then finished,')}.`);
+  parts.push(`Chosen: ${fmtSecs(c.time_s)}, predicted ${um(c.pred_error_mm)}, T${c.tool} ${c.strategy === 'single' ? `cutting the wall at ${c.ap_mm} mm per pass, no separate finish` : String(c.strategy).replace('rough+finish', 'roughed then finished,')}.`);
   const rej = Object.entries(f.rejected || {});
   if (rej.length) parts.push(`${((f.tried || 0) - (f.feasible || 0)).toLocaleString('en')} combinations were refused, most for ${rej.slice(0, 2).map(([k]) => reasonWord(k)).join(' and ')}.`);
   return parts.join(' ');

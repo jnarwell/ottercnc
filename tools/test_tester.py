@@ -47,6 +47,15 @@ def test_intake_validates_and_stores(app):
     assert len(T.update_intake(app, {"problem": "x" * 2000})["problem"]) == T.MAX_PROBLEM
 
 
+def test_not_sure_yet_on_accuracy_is_kept(app):
+    """"Not sure yet" used to live in the wizard's memory only and came back unanswered (beginner m2)."""
+    out = T.update_intake(app, {"tolerance_mm": None, "tolerance_unsure": True})
+    assert T.load_intake(app)["tolerance_unsure"] is True and out["tolerance_mm"] is None
+    assert T.answered({"tolerance_unsure": False}) == 0 and T.answered({"tolerance_unsure": True}) == 1
+    with pytest.raises(T.TesterError):
+        T.update_intake(app, {"tolerance_unsure": "maybe"})
+
+
 # ---------------------------------------------------------------- consent
 def test_nothing_queued_or_sent_before_consent(app, monkeypatch):
     monkeypatch.setenv("OTTERCNC_BUILD", "tester")
@@ -121,6 +130,20 @@ def test_collect_reads_profiles_history_sessions_once(app):
     p = json.loads(pf.read_text())
     pf.write_text(json.dumps({**p, "schema_version": 2}))
     assert TM.collect(app) == 1 and TM.read_queue(app)[-1]["schema_version"] == 2
+
+
+def test_simulator_sends_no_profile_history_or_learn(app):
+    """settings.md 9: on the simulator the machine is the bundled Shapeoko 4 XL profile (the
+    owner's measurements): sharing must not send it as the tester's machine."""
+    from agentapi import simjobs
+    app.jobs_post_prefix = simjobs.SIM_PREFIX
+    T.set_sharing(app, True)
+    _add_machine(app)
+    T.update_intake(app, {"role": "machinist", "problem": "bores drift"})
+    _seed_history(app)
+    TM.collect(app)
+    kinds = [e["kind"] for e in TM.read_queue(app)]
+    assert kinds == ["intake"], kinds
 
 
 # ---------------------------------------------------------------- send
@@ -239,6 +262,17 @@ def server(tmp_path, monkeypatch):
         a.machines_root = tmp_path / "machines"
         shutil.copytree(P.MACHINES_ROOT, a.machines_root)
         yield port, a
+
+
+def test_sharing_off_drops_what_was_waiting(server):
+    """settings.md 26: an event queued before Off stayed 'waiting' and went out at the next On."""
+    port, a = server
+    req(port, "POST", "/api/tester/sharing", {"on": True})
+    assert req(port, "POST", "/api/tester/event", {"name": "settings_open"})[1] == {"queued": 1}
+    req(port, "POST", "/api/tester/sharing", {"on": False})
+    assert TM.read_queue(a) == []
+    req(port, "POST", "/api/tester/sharing", {"on": True})
+    assert TM.read_queue(a) == []
 
 
 def test_routes_intake_sharing_plan_sent(server):

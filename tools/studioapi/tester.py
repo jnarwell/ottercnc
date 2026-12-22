@@ -1,6 +1,6 @@
 """The tester layer: the first-run intake, the data-sharing switch and its consent, the anonymous
-install id. Files live beside the user's settings (settings.path_for), so a --sim server keeps its
-own and the packaged app writes under its data root:
+install id. Files live beside the install's settings (settings.path_for): one set per install,
+the same on the simulator and on a real machine, under the app's data root:
 
     <settings dir>/tester/intake.json     the intake answers
     <settings dir>/tester/sharing.json    {"on", "consent_at", "consent_version"}
@@ -44,9 +44,10 @@ INSTRUMENTS = ("calipers", "micrometer", "dial_indicator", "test_indicator", "he
                "spindle_probe", "touch_plate", "tool_sensor", "edge_finder",
                "camera", "usb_microscope", "microphone", "force_gauge")
 INTAKE_FIELDS = ("role", "experience", "machine_type", "machine_model", "controller", "controller_other", "probing",
-                 "instruments", "materials", "tolerance_mm", "problem")
+                 "instruments", "materials", "tolerance_mm", "tolerance_unsure", "problem")
 
 _LOCK = threading.Lock()
+_MOVE_LOCK = threading.Lock()
 
 
 class TesterError(ValueError):
@@ -55,7 +56,18 @@ class TesterError(ValueError):
 
 # ---------------------------------------------------------------- files
 def folder(app) -> Path:
-    return S.path_for(app).parent / "tester"
+    """One per install, next to the install's settings, whichever machine the app runs. A tester
+    folder the simulator kept by itself (before one set per install) moves here, so consent and
+    the install id stay the same."""
+    d = S.path_for(app).parent / "tester"
+    sim = S.sim_file(app)
+    old = sim.parent / "tester" if sim is not None else d
+    if old != d and not d.exists() and old.is_dir():
+        with _MOVE_LOCK:
+            if not d.exists() and old.is_dir():
+                d.parent.mkdir(parents=True, exist_ok=True)
+                old.rename(d)
+    return d
 
 
 def _read_json(p: Path, default):
@@ -142,6 +154,10 @@ def validate_intake(patch) -> dict:
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.001 <= v <= 5:
                 raise TesterError("tolerance_mm: a number of mm, 0.001 to 5")
             out[k] = float(v)
+        elif k == "tolerance_unsure":   # "Not sure yet" on the accuracy question
+            if not isinstance(v, bool):
+                raise TesterError("tolerance_unsure: true or false")
+            out[k] = v
         elif k == "problem":
             out[k] = _text(v, k, MAX_PROBLEM)
     return out
@@ -164,7 +180,7 @@ def update_intake(app, patch) -> dict:
 
 
 def answered(intake: dict) -> int:
-    return sum(1 for k in INTAKE_FIELDS if intake.get(k) not in (None, "", []))
+    return sum(1 for k in INTAKE_FIELDS if intake.get(k) not in (None, "", [], False))
 
 
 # ---------------------------------------------------------------- sharing + consent

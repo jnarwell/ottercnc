@@ -78,11 +78,16 @@ class Machine:
     accel_xy: float
     power_w: float
     dial_rpm: dict
+    continuous: bool = False  # a programmable spindle (S word): dial_rpm is a grid of speeds, not router dials
 
     @staticmethod
     def of(p: Profile) -> "Machine":
         cap = p.value("runner_feed_cap_xy_mm_min", float("inf"))
         capz = p.value("runner_feed_cap_z_mm_min", float("inf"))
+        dial = {str(k): float(v) for k, v in (p.value("spindle_dial_rpm") or {}).items()}
+        continuous = not dial and p.kind == "mill"
+        if continuous:
+            dial = spindle_grid(p)
         return Machine(
             p, float(p.value("stiffness_x_n_per_mm")), float(p.value("stiffness_y_n_per_mm")),
             float(p.value("lost_motion_x_um")), float(p.value("lost_motion_y_um")),
@@ -91,7 +96,7 @@ class Machine:
             min(float(p.value("max_rate_z_mm_min")), capz),
             min(float(p.value("accel_x_mm_s2")), float(p.value("accel_y_mm_s2"))),
             float(p.value("spindle_power_w", float("inf"))),
-            {str(k): float(v) for k, v in p.value("spindle_dial_rpm").items()})
+            dial, continuous)
 
     def rpm(self, dial) -> np.ndarray:
         return np.vectorize(lambda d: self.dial_rpm[str(int(d))])(np.asarray(dial))
@@ -121,6 +126,36 @@ class Machine:
 
     def grid_um(self) -> float:
         return 500.0 * self.step_mm  # a wall lands within half a step
+
+
+# A mill's spindle runs at any programmed speed up to its maximum. The sweep samples it on a
+# geometric grid from max / SPINDLE_SPAN to max (SPINDLE_STEPS speeds, keyed "1".. like dials, so
+# the rest of the model is unchanged); the plan states the S word, nobody turns a dial.
+SPINDLE_STEPS = 16
+SPINDLE_SPAN = 16.0
+
+
+def spindle_grid(p: Profile) -> dict:
+    """{"1": lowest rpm, ...} for a programmable spindle, from spindle_max_rpm. A mill profile with
+    no max rpm cannot be planned, and the error says what to read."""
+    top = p.value("spindle_max_rpm")
+    if not top or float(top) <= 0:
+        from intent.profile import ProfileError
+        raise ProfileError(f"profile {p.id}: a mill needs spindle_max_rpm (read it from the control or the spec sheet)")
+    top = float(top)
+    lo = top / SPINDLE_SPAN
+    r = (top / lo) ** (1.0 / (SPINDLE_STEPS - 1))
+    return {str(i + 1): float(round(lo * r ** i)) for i in range(SPINDLE_STEPS)}
+
+
+# With no chatter map on a mill, the worst-case stable full-slot depth from the stiffness, not the
+# router's 0.1 mm: the zero-order stability lobe floor scales linearly with modal stiffness
+# (edge/EDGE.md, Altintas-Budak: 0.070 mm per N/um for a 1/4 in 3-flute full slot in 6061 at
+# damping 0.04, the "worst anywhere" column), here with the axis stiffness standing in for the modal
+# one, then the same flutes and Kt ratios onset_table uses to scale a map.
+ONSET_MM_PER_N_UM = 0.070
+ONSET_REF_FLUTES = 3
+ONSET_REF_KT = 750.0
 
 
 def cantilever_mm_per_n(dia_mm: float, stickout_mm: float) -> float:
@@ -209,6 +244,12 @@ def onset_table(m: Machine, mat: Material, tool) -> tuple[dict, str, str]:
         s = rt.flutes / tool.flutes * kt_ratio
         return ({str(k): float(v) * s for k, v in ref.items()}, "estimated",
                 f"chatter_onset_ap_mm[{ref_key}] x {s:.2f} (flutes, Kt)")
+    if m.continuous:
+        k_um = min(m.k_x, m.k_y) / 1000.0
+        a = ONSET_MM_PER_N_UM * k_um * (ONSET_REF_FLUTES / tool.flutes) * (ONSET_REF_KT / mat.kt)
+        return ({d: a for d in m.dial_rpm}, "default",
+                f"no chatter map: lobe floor {ONSET_MM_PER_N_UM} mm per N/um x {k_um:g} N/um (stiffness), "
+                f"x {ONSET_REF_FLUTES}/{tool.flutes} flutes x Kt {ONSET_REF_KT:g}/{mat.kt:g} (edge/EDGE.md)")
     return ({d: 0.1 for d in m.dial_rpm}, "default", "no chatter map: 0.1 mm assumed")
 
 
@@ -220,6 +261,34 @@ def a_lim(onset_mm, x) -> np.ndarray:
 def chip_factor(x) -> np.ndarray:
     x = np.clip(np.asarray(x, float), 1e-6, 1.0)
     return np.where(x < 0.5, 2.0 * np.sqrt(x * (1.0 - x)), 1.0)
+
+
+def floor_mm(m: "Machine", comp_lm: bool = True) -> float:
+    """The machine floor: the size error the step grid and lost motion leave on a wall, mm."""
+    return math.hypot(m.grid_um(), m.lm_residual_um(comp_lm)) / 1000.0
+
+
+COLLET_CLEAR_MM = 2.0  # kept between the top face and the collet face (nut and collet stay out of the cut)
+
+
+def reach_mm(tool) -> float:
+    """How deep the tool can cut: its flutes, and its stick-out less the collet clearance
+    when the library records one (catalog tools without a stick-out: the flutes)."""
+    flute = float(tool.flute_len)
+    st = getattr(tool, "stickout_mm", None)
+    return min(flute, float(st) - COLLET_CLEAR_MM) if st else flute
+
+
+def reach_why(tool, depth: float) -> str | None:
+    """A plain refusal when `depth` is past the tool's reach, else None."""
+    r = reach_mm(tool)
+    if depth <= r + 1e-9:
+        return None
+    st = getattr(tool, "stickout_mm", None)
+    held = (f"{float(tool.flute_len):g} mm of flute, {float(st):g} mm out of the collet" if st
+            else f"{float(tool.flute_len):g} mm of flute")
+    return (f"reach: {depth:g} mm deep is past T{tool.key}'s reach of {max(r, 0.0):g} mm ({held}, "
+            f"{COLLET_CLEAR_MM:g} mm kept clear of the collet): use a longer tool or a shallower cut")
 
 
 def runout_mm(tool) -> float:

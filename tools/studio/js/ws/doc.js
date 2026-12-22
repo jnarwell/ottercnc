@@ -48,7 +48,7 @@ export const FINISHES = [
 export const PRIORITIES = [
   { value: 'fastest', label: 'Fastest', api: 'time', tip: 'Least time among the choices that hold the tolerance' },
   { value: 'balanced', label: 'Balanced', api: 'balanced', tip: 'Fastest choice that keeps at least 25 % of the tolerance as margin' },
-  { value: 'accurate', label: 'Accurate', api: 'accuracy', tip: 'Least predicted error, whatever it costs in time' },
+  { value: 'accurate', label: 'Accurate', api: 'accuracy', tip: 'The fastest plan within 5 % of the tolerance of the least predicted error' },
 ];
 export const TOL_PRESETS = [['Rough', 0.2], ['General', 0.1], ['Fit', 0.02], ['Precision', 0.01]];
 export const TOOLS = [
@@ -200,6 +200,7 @@ export function shiftGeometry(g, dx, dy) {
   const o = { ...g };
   if (g.rect) o.rect = [g.rect[0] + dx, g.rect[1] + dy, g.rect[2] + dx, g.rect[3] + dy];
   if (g.polygon) o.polygon = g.polygon.map(P);
+  if (g.islands) o.islands = g.islands.map(r => (r.length === 4 && typeof r[0] === 'number' ? [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy] : r.map(P)));
   if (g.paths) o.paths = g.paths.map(pl => pl.map(P));
   if (g.cx != null) { o.cx = g.cx + dx; o.cy = g.cy + dy; }
   if (g.a) { o.a = P(g.a); o.b = P(g.b); }
@@ -251,11 +252,16 @@ export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
 }
 export const wcsIsDefault = setup => (setup.wcs || {}).origin === 'top-front-left' || (setup.wcs.origin === 'probe' && wcsOffset(setup).every(v => Math.abs(v) < 1e-9));
 
+function islandRings(g) {
+  return (g.islands || []).map(r => (r.length === 4 && typeof r[0] === 'number'
+    ? [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]], [r[0], r[1]]] : [...r, r[0]]));
+}
+
 /** feature outline in design XY (for drawing): list of polylines [[x,y],...] */
 export function outline(f) {
   const g = f.geometry || {};
-  if (g.rect) { const [x0, y0, x1, y1] = g.rect; return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]; }
-  if (g.polygon) return [[...g.polygon, g.polygon[0]]];
+  if (g.rect) { const [x0, y0, x1, y1] = g.rect; return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], ...islandRings(g)]; }
+  if (g.polygon) return [[...g.polygon, g.polygon[0]], ...islandRings(g)];
   if (g.cx != null) return [Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * Math.PI * 2; return [g.cx + (g.dia / 2) * Math.cos(a), g.cy + (g.dia / 2) * Math.sin(a)]; })];
   if (g.a && g.b) return [[g.a, g.b]];
   if (g.paths) return g.paths;

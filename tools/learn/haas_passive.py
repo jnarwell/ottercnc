@@ -37,6 +37,9 @@ EDGE = 0.1  # skip the first and last 10 % of a move (entry and exit transients)
 RPM_BAND = 0.05
 MIN_SIGNAL_PCT = 1.0
 MAX_SAMPLES = 4000
+# the profile takes one passive snapshot a day at most (with the 2-sigma rule below), so a plan made
+# in the morning is still writable in the afternoon and the machine does not recalibrate mid-job
+SNAPSHOT_GAP = dt.timedelta(hours=24)
 
 
 def programs_dir(machine_id: str, root: Path | None = None) -> Path:
@@ -92,6 +95,7 @@ class PassiveLearner:
         self.samples: dict[str, list[float]] = {}
         self.signal: dict[str, list[float]] = {}
         self.skipped = {"no_program": 0, "no_match": 0, "no_idle": 0}
+        self.snapshot_at: str | None = None
         self._restore()
 
     # ---- one snapshot
@@ -138,7 +142,9 @@ class PassiveLearner:
         if mrr <= 0:
             return None
         kc = 1000.0 * (load - idle) / 100.0 * self.rated_power_w / mrr  # W -> N mm/s
-        key = f"{hit.get('material') or '?'}|{hit.get('plan_tool') or 'haas-T%s' % hit.get('tool')}"
+        # the plan's tool, else T<n>: the key a Haas's own tool library (intent.toollib, from the
+        # control's tool table) gives that tool, so plans for this machine use what was learned
+        key = f"{hit.get('material') or '?'}|{hit.get('plan_tool') or 'T%s' % hit.get('tool')}"
         self.samples.setdefault(key, []).append(round(kc, 2))
         self.signal.setdefault(key, []).append(round(load - idle, 3))
         self.samples[key] = self.samples[key][-MAX_SAMPLES:]
@@ -186,27 +192,48 @@ class PassiveLearner:
         self.idle = [tuple(x) for x in d.get("idle", [])]
         self.samples = {k: list(v) for k, v in (d.get("samples") or {}).items()}
         self.signal = {k: list(v) for k, v in (d.get("signal") or {}).items()}
+        self.snapshot_at = d.get("snapshot_at")
 
-    def save(self) -> dict:
+    def save(self, now: dt.datetime | None = None) -> dict:
         """passive.json, and the profile when a fit is good enough. Returns the fit."""
+        now = now or dt.datetime.now()
         fit = self.fit()
-        P.write_json(self._path(), {"updated": dt.datetime.now().isoformat(timespec="seconds"), "fit": fit,
+        if self._to_profile(fit, now):
+            self.snapshot_at = now.isoformat(timespec="seconds")
+        P.write_json(self._path(), {"updated": now.isoformat(timespec="seconds"), "fit": fit,
                                     "idle": self.idle[-MAX_SAMPLES:], "samples": self.samples, "signal": self.signal,
-                                    "skipped": self.skipped})
-        self._to_profile(fit)
+                                    "skipped": self.skipped, "snapshot_at": self.snapshot_at})
         return fit
 
-    def _to_profile(self, fit: dict) -> None:
+    def _to_profile(self, fit: dict, now: dt.datetime) -> bool:
+        """At most one snapshot per SNAPSHOT_GAP: the profile is a periodic snapshot of what the
+        machinist's own cuts show, not a calibration that moves while a job is planned. Every write
+        is a history line (before and after), so any snapshot can be undone."""
+        if self.snapshot_at:
+            try:
+                if now - dt.datetime.fromisoformat(self.snapshot_at) < SNAPSHOT_GAP:
+                    return False
+            except ValueError:
+                pass
         good = {k: v for k, v in fit.items() if v["confidence"] in ("medium", "high")}
         if not good:
-            return
+            return False
         prof = P.load_profile(self.machine_id, self.root)
         cur = prof["params"][KEY]
         if cur["confidence"] == "measured":
             return  # a dedicated test measured it: spindle load does not overrule that
-        kmap = {**(cur["value"] or {}), **{k: v["kc_n_mm2"] for k, v in good.items()}}
+        old = cur["value"] or {}
+        # only a change the data can tell apart (more than two standard errors, about 95 %) reaches
+        # the profile: each write changes the profile's fingerprint, and a plan solved before it
+        # can no longer be written, so a median drifting by a few N/mm^2 must not rewrite it
+        moved = {k: v for k, v in good.items()
+                 if k not in old or abs(v["kc_n_mm2"] - float(old[k])) > 2.0 * max(v["sigma_n_mm2"], 1e-9)}
+        if not moved:
+            return False
+        good = moved
+        kmap = {**old, **{k: v["kc_n_mm2"] for k, v in good.items()}}
         if kmap == cur["value"]:
-            return
+            return False
         n = sum(v["n"] for v in good.values())
         sigma = max(v["sigma_n_mm2"] for v in good.values())
         new = P.make_param(KEY, kmap, confidence="estimated", sigma=sigma,
@@ -214,3 +241,4 @@ class PassiveLearner:
         P.apply_update(self.machine_id, {KEY: new}, {"event": "passive spindle-load fit",
                                                       "fit": {k: {f: v[f] for f in ("kc_n_mm2", "n", "confidence")}
                                                               for k, v in good.items()}}, "haas-passive", self.root)
+        return True

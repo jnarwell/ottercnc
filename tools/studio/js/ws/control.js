@@ -306,7 +306,7 @@ export function controlWorkspace(app) {
         if (!force && focusInside(host)) return;
         sigs.haas = hs;
         host.replaceChildren(haas.inspector());
-      }
+      } else haas.refresh(host);
       return;
     }
     haas.stop();

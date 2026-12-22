@@ -110,3 +110,29 @@ def test_http_route_ui_and_agent(tmp_path):
         env = req(port, "GET", "/api/cam/docs/fj")[1]
         assert env["saved_by"] == AGENT
         assert any(x["id"] == fid and x["depth"] == 3 for x in env["doc"]["setups"][0]["features"])
+
+
+def test_a_plate_without_a_material_leaves_the_job_unchosen():
+    """Making a plate used to set 6061 aluminium though the person never picked it (beginner M6)."""
+    from studioapi import draft
+    doc = {"version": 1, "name": "t", "units": "mm", "machine": "m",
+           "setups": [{"id": "s1", "name": "Setup1", "stock": {"mode": "fixed", "x": 80, "y": 50, "z": 6},
+                       "tools": [], "features": []}],
+           "design": {"sketches": [], "regions": [], "history": []}, "job": {"material": None, "stale": []}}
+    out = draft.apply(doc, {"thickness": 12, "outline": {"rect": [100, 73]}})
+    assert out["job"]["material"] is None
+    assert "material" not in out["setups"][0]["stock"]
+    chosen = draft.apply({**doc, "job": {"material": "birch plywood", "stale": []}}, {"thickness": 12, "outline": {"rect": [100, 73]}})
+    assert chosen["job"]["material"] == "birch plywood"
+    assert draft.apply(doc, {"thickness": 6, "material": "6061", "outline": {"rect": [80, 50]}})["job"]["material"] == "6061"
+
+
+def test_a_feature_added_in_studio_can_start_as_dont_care():
+    """Beginner B1: every feature a person added started at ±0.02 / ±0.05 mm, tighter than a router
+    holds, so a first part could not be planned. Studio adds them as "don't care" until marked."""
+    doc, f = F.apply(plate(), {"op": "add", "kind": "hole", "x": 10, "y": 10, "dia": 6, "matters": "dontcare"})
+    assert f["matters"] == "dontcare" and f["intent"]["tolerance_mm"] == 0.2 and f["intent"]["finish"] == "any"
+    _, g = F.apply(plate(), {"op": "add", "kind": "hole", "x": 10, "y": 10, "dia": 6})
+    assert g["matters"] == "fit", "an agent that says nothing still gets the old default"
+    with pytest.raises(Exception, match="matters"):
+        F.apply(plate(), {"op": "add", "kind": "hole", "x": 10, "y": 10, "dia": 6, "matters": "very"})

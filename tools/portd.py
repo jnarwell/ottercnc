@@ -449,6 +449,9 @@ class PortD:
     def op_unlock(self, c: Conn) -> None:
         self.svc.unlock()
 
+    def op_read_settings(self, c: Conn, timeout: float = 5.0) -> str:
+        return self.svc.read_settings(timeout=float(timeout))  # $$: a read, never a write
+
     def op_jog(self, c: Conn, axis: str, dist: float, feed: float) -> None:
         self.svc.jog(str(axis), float(dist), float(feed))
 

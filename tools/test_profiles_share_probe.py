@@ -70,12 +70,43 @@ def test_export_bundle_roundtrip(server):  # noqa: F811
     mine = next(f for f in files if f["profile"]["id"] == mid)
     assert mine["probe"]["kind"] == "bitsetter" and "history" in mine
     assert any(t["key"] == "201" for t in b["tools"])
+    # the same bundle again: every machine is already here, nothing is copied
+    _, before = req(port, "GET", "/api/studio/settings")
     code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": b})
     assert code == 200, out
-    assert len(out["added_all"]) == len(files)
+    assert out["added_all"] == [] and sorted(out["already_here"]) == sorted(f["profile"]["id"] for f in files)
+    assert len(out["machines"]) == len(before["machines"])
+    # another shop's machine (a different profile under the same id) arrives as a new machine, probe and all
+    other = json.loads(json.dumps(b))
+    theirs = next(f for f in other["machines"] if f["profile"]["id"] == mid)
+    theirs["profile"]["name"] = "Their Shapeoko"
+    code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": {**other, "machines": [theirs]}})
+    assert code == 200, out
     new = next(x for x in out["added_all"] if x.startswith(mid) and x != mid)
     _, pr = req(port, "GET", f"/api/studio/machines/{new}/probe")
     assert pr["kind"] == "bitsetter"
+
+
+def test_bundle_brings_its_tools(server):  # noqa: F811
+    port, _ = server
+    req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    _, b = req(port, "GET", "/api/studio/bundle")
+    t201 = next(t for t in b["tools"] if t["key"] == "201")
+    mine = {**t201, "key": "my-8mm", "name": "8 mm 3FL", "dia_mm": 8.0, "flute_len_mm": 20.0, "stickout_mm": 25.0}
+    clash = {**t201, "name": "their 201, longer", "stickout_mm": 40.0, "flute_len_mm": 32.0}
+    code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": {**b, "tools": [t201, mine, clash]}})
+    assert code == 200, out
+    assert "201" in out["tools_same"]
+    assert "my-8mm" in out["tools_added"]
+    assert len(out["tools_renumbered"]) == 1 and out["tools_renumbered"][0][0] == "201"
+    _, lib = req(port, "GET", "/api/tools")
+    keys = {t["key"]: t for t in lib["tools"] if t.get("in_library")}
+    assert "my-8mm" in keys and keys["my-8mm"]["dia_mm"] == 8.0
+    renum = out["tools_renumbered"][0][1]
+    assert keys[renum]["stickout_mm"] == 40.0 and keys["201"]["stickout_mm"] == t201["stickout_mm"]
+    # and again: nothing new
+    code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": {**b, "tools": [t201, mine, clash]}})
+    assert code == 200 and out["tools_added"] == [], out
 
 
 def test_probe_entry_is_configurable_and_probing_stays_off(server):  # noqa: F811

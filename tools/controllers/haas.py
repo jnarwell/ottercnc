@@ -38,9 +38,16 @@ MM_PER_INCH = 25.4
 MDC_GAP_S = 0.02  # between Q600 reads: many back-to-back reads have made controls drop the socket [L]
 
 ENABLE_HELP = {
-    "mdc": "On the Haas: Setting 143 (Machine Data Collect) = 5051, then press WRITE/ENTER",
-    "mtconnect": "On the Haas: Settings > Network > MTConnect: on, port 8082",
+    "mdc": "set Setting 143 (Machine Data Collect) to 5051 and press WRITE/ENTER",
+    "mtconnect": "Settings > Network > MTConnect: on, port 8082",
 }
+
+
+def _no_such_host(err: str) -> bool:
+    """The name did not resolve (a typo such as "hello"): macOS, Linux and Windows wordings."""
+    e = (err or "").lower()
+    return any(k in e for k in ("nodename nor servname", "name or service not known", "getaddrinfo failed",
+                                "no address associated", "temporary failure in name resolution"))
 
 
 class HaasError(RuntimeError):
@@ -161,18 +168,29 @@ class Found:
     def ok(self) -> bool:
         return self.mtconnect or self.mdc
 
-    def message(self, host: str) -> str:
+    def message(self, host: str, known: bool = False) -> str:
+        """What to do next, from how each service failed. known: a machine that answered before (it
+        was added after a check), so silence means off or off the network, not a setting."""
         if self.mtconnect and self.mdc:
             return "MTConnect and MDC answer"
         if self.ok:
             missing = "mdc" if self.mtconnect else "mtconnect"
-            return f"{'MTConnect' if self.mtconnect else 'MDC'} answers. For more: {ENABLE_HELP[missing]}"
-        unreachable = all(("timed out" in e or "No route" in e or "unreachable" in e)
-                          for e in (self.mtc_error, self.mdc_error))
+            return f"{'MTConnect' if self.mtconnect else 'MDC'} answers. For more, on the Haas: {ENABLE_HELP[missing]}."
+        errs = (self.mtc_error, self.mdc_error)
+        if any(_no_such_host(e) for e in errs):
+            return f"{host} is not an address this computer can find. Type the IP shown on the Haas (Settings > Network)."
+        unreachable = all(("timed out" in e or "No route" in e or "unreachable" in e) for e in errs)
+        refused = all("refused" in e.lower() for e in errs)
+        if known:
+            if refused:
+                return (f"The Haas at {host} is on the network but not sending data: it may still be starting up, "
+                        "or MTConnect and Setting 143 were turned off. OtterCNC keeps trying.")
+            return f"The Haas at {host} is not answering: it may be off or off the network. OtterCNC keeps trying."
         if unreachable:
             return (f"Nothing at {host}. Check the IP on the Haas (Settings > Network) "
-                    "and that this computer is on the same network")
-        return f"The Haas at {host} did not answer. {ENABLE_HELP['mdc']}; {ENABLE_HELP['mtconnect']}"
+                    "and that this computer is on the same network.")
+        return (f"The Haas at {host} did not answer. On the Haas, {ENABLE_HELP['mdc']}, "
+                f"and turn MTConnect on ({ENABLE_HELP['mtconnect']}).")
 
     def public(self, host: str) -> dict:
         return {"ok": self.ok, "mtconnect": self.mtconnect, "mdc": self.mdc, "message": self.message(host),
@@ -188,6 +206,7 @@ class HaasReader:
         self.host, self.mtc_port, self.mdc_port, self.timeout, self.gap_s = host, int(mtc_port), int(mdc_port), timeout, gap_s
         self.mdc = _Mdc(host, self.mdc_port, timeout)
         self.found: Found | None = None
+        self.known = False  # set by a watch on a machine already added: silence means offline
         self._units: str | None = None
 
     # ---- discovery: MTConnect first, then MDC
@@ -211,7 +230,7 @@ class HaasReader:
     def _need(self) -> Found:
         f = self.found or self.probe()
         if not f.ok:
-            raise HaasError(f.message(self.host))
+            raise HaasError(f.message(self.host, self.known))
         return f
 
     def _get(self, path: str) -> str:

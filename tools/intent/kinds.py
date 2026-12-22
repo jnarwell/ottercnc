@@ -100,8 +100,8 @@ def vee_grid(f: Feature, spec: JobSpec, m: M.Machine, tool: Tool, aps, dials, co
     X = np.ones(len(D))
     n = len(D)
     why0 = None
-    if depth > tool.flute_len + 1e-9:
-        why0 = f"{f.kind}: {depth:.2f} mm deep is past the V-bit's {tool.flute_len:g} mm flute"
+    if M.reach_why(tool, depth):
+        why0 = M.reach_why(tool, depth)
     elif f.kind == "chamfer" and depth > spec.stock["z"] + 1e-9:
         why0 = f"chamfer: {f.options['width']} mm leg needs {depth:.2f} mm, deeper than the stock"
     lengths, depths = _vee_rings(f, tool, depth)

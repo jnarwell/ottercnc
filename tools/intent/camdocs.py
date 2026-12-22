@@ -32,7 +32,7 @@ SCHEMA = 1
 DOC_VERSIONS = (1,)
 MAX_BYTES = 4_000_000
 MAX_SETUPS = 50
-MAX_FEATURES = 2000
+MAX_FEATURES = 5000
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _LOCK = threading.Lock()
 

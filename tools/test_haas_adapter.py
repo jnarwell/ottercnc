@@ -71,7 +71,7 @@ def test_mdc_only_reads_the_same_things_in_mm(sim):
     try:
         r = H.HaasReader("127.0.0.1", 1, s.mdc_port, timeout=1.0, gap_s=0)
         f = r.probe()
-        assert f.mdc and not f.mtconnect and "MTConnect: on, port 8082" in f.message("ip")
+        assert f.mdc and not f.mtconnect and "MTConnect" in f.message("ip") and "port 8082" in f.message("ip") and "spindle speed" in f.message("ip")
         assert r.units() == "inch"  # Setting 9
         tt = r.tool_table(count=6)
         assert tt[1]["diameter_mm"] == pytest.approx(12.7, abs=1e-3)

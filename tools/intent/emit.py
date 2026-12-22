@@ -108,7 +108,11 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         if step:
             step(0.0)
         job = _cam_job(plan, tj)
-        rep = dfm.check(job, progress=step)
+        st_ = plan.spec.stack
+        below = max(0.3, st_.below_mm()) if st_ is not None else 0.3
+        under = {"sheet": "the sacrificial sheet", "parallels": "the space under the stock",
+                 "open": "the space under the stock"}.get(st_.under if st_ is not None else "", "the spoilboard")
+        rep = dfm.check(job, progress=step, below_mm=below, under=under)
         if progress:
             progress((k + 0.95) / n, f"post {k + 1}/{n}: {tj.name} (writing)")
         moves = job.moves()

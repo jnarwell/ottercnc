@@ -97,7 +97,10 @@ export function planStep(app, job) {
     const safer = r.results.accurate && cur !== 'accurate' && plannedChoices(r.results.accurate).length > plannedChoices(res).length;
     for (const g of refusalGroups(res, job.doc())) {
       const acts = [];
-      if (g.add || /Tool library|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open the tool library', kind: 'primary', run: openTools });
+      // what is under and around the stock (parallels, vise jaws, clamps, screws) is changed in Setup, not with a tool
+      const stack = /over the parallel|where the vise jaw is|runs over (clamp|screw)/.test(g.text);
+      if (stack) acts.push({ label: 'Change the setup', kind: 'primary', run: () => job.go('setup') });
+      else if (g.add || /Tool library|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open the tool library', kind: 'primary', run: openTools });
       if (canLoosen && /tighter than this machine|bends more/.test(g.text)) acts.push({ label: 'Loosen what matters', run: () => loosen() });
       if (safer) acts.push({ label: 'Try Safest', run: () => choose('accurate') });
       if (g.fids.length) acts.push({ label: 'Back to the part', run: () => job.go('part') });
@@ -108,7 +111,8 @@ export function planStep(app, job) {
       text: 'This plan uses a cutter your library does not list (or has none left of). Add it to the library if you have it, or plan again so the planner picks from what you own.',
       actions: [{ label: 'Open the tool library', run: openTools }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
     // a plan from typical values: one chip on the plan, not a card (the server's sentence is its tooltip)
-    for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
+    // a part that comes loose has its own card on the plan, with the tabs button (stack.py words it for the API)
+    for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x) && !/comes loose when the cut breaks through/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
     const nt = res.next_test;
     if (nt && nt.test && nt.share_of_variance > 0.2) {
       const testId = String(nt.test).split(':')[1];
@@ -180,6 +184,17 @@ export function planStep(app, job) {
         h('ol', {}, planWords(res, doc).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
           refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, refusalText(g)))),
         h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: res.ok ? '' : 'The plan cannot hold everything yet', onClick: () => job.go('setup') }))));
+      // a part cut free with nothing under it and no tabs comes loose: offer the tabs (tools/intent/stack.py)
+      const loose = ((res.stack || {}).loose || []).filter(fid => doc.setups[0].features.some(f => f.id === fid));
+      if (loose.length) {
+        const names = loose.map(fid => (doc.setups[0].features.find(f => f.id === fid) || { name: fid }).name);
+        parts.push(h('div', { class: 'card warn', 'data-loose': '1' }, h('b', {}, `${names.join(', ')} ${names.length > 1 ? 'come' : 'comes'} loose when the cut breaks through`),
+          h('div', { class: 'note' }, 'Nothing is under the stock there. Tabs keep the part attached until you cut them by hand.'),
+          h('div', { class: 'row' }, button('Add tabs and plan again', { icon: 'solve', kind: 'primary', onClick: () => {
+            job.edit('add tabs', d => Object.freeze({ ...d, setups: d.setups.map((s0, i) => (i ? s0 : { ...s0, features: s0.features.map(f => (loose.includes(f.id) ? { ...f, geometry: { ...f.geometry, tabs: { width: 6, height: 1.5, ...((f.geometry || {}).tabs || {}), count: 4 } } } : f)) })) }));
+            job.stale('part'); plan();
+          } }))));
+      }
       const sv = searchView(res, doc);
       if (sv) parts.push(sv);
       parts.push(hoodEl(res, doc));

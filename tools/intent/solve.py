@@ -53,6 +53,7 @@ class OpPlan:
     cand: dict             # the sweep's chosen row
     wall_area: object      # the feature's final region (wall test)
     allowance: float
+    feed_scale: float = 1.0  # a release pass under tape / vacuum: this share of the planned feed (intent.stack)
 
 
 @dataclass
@@ -79,6 +80,7 @@ class Plan:
     warnings: list
     features: dict
     no_plan: list = field(default_factory=list)  # [{feature, reason, message, rejected, next_test}]
+    stack: dict = field(default_factory=dict)    # intent.stack.explain + "lines": per feature, what the bottom does
 
 
 # ---------------------------------------------------------------- toolpath building
@@ -162,10 +164,11 @@ def _back_along(path: list, back: float) -> list[tuple[float, float, float]]:
     return trail
 
 
-def _ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec | None = None) -> list[tuple[camops.Op, str, object]]:
+def _ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec | None = None,
+             release=None) -> list[tuple[camops.Op, str, object]]:
     if f.kind in ("profile", "face", "engrave", "vcarve", "chamfer"):
         from intent import kinds
-        return kinds.ops_for(f, c, tool, spec)
+        return kinds.ops_for(f, c, tool, spec, release)
     A = float(c["allow"])
     area = f.area()
     if f.kind == "slot":
@@ -315,7 +318,11 @@ def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
             if not below:
                 f = min(mv[3], RAPID_XY if abs(b[2] - a[2]) < 1e-9 else RAPID_Z)
                 f, capped = _axis_cap(a, b, f, m)
-                seg.update(kind="air", binding="machine_rate" if capped else "rapid", margin=None)
+                # a link under the clearance plane is tagged at cutting feed by cam.ops: not a rapid
+                level = abs(b[2] - a[2]) < 1e-9
+                still = abs(b[0] - a[0]) < 1e-9 and abs(b[1] - a[1]) < 1e-9
+                rapid = (level and mv[3] == RAPID_XY) or (still and mv[3] == RAPID_Z)
+                seg.update(kind="air", binding=("machine_rate" if capped else "rapid") if rapid else "link", margin=None)
             elif b[2] < a[2] - 1e-9:
                 f, capped = _axis_cap(a, b, min(mv[3], ramp_cap), m)
                 seg.update(kind="ramp", binding="machine_rate" if capped else "ramp", margin=None,
@@ -332,6 +339,11 @@ def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
                 if pf is not None and pf < f:
                     f = pf
                     seg["binding"] = "pin"
+            if opp.feed_scale < 1 and seg["kind"] in ("cut", "ramp"):
+                cap = opp.feed_scale * float(opp.cand["f_clear"])
+                if cap < f:
+                    f = cap
+                    seg["binding"] = "hold"
             f = max(FEED_QUANT, math.floor(f / FEED_QUANT) * FEED_QUANT)
             if seg["kind"] == "cut" and f < M.min_chip_feed(mat, tool, rpm, ae):
                 seg["warning"] = "chip under the rubbing floor at this rpm"
@@ -366,7 +378,7 @@ def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
 
 def _cut(seg, opp: OpPlan, tool: Tool, K, m: M.Machine, mat, a, b, ae, ap, rpm, budget, onset):
     normal = None
-    if opp.role in ("finish", "slot", "profile") or (opp.role == "clear" and not opp.allowance):
+    if opp.role in ("finish", "slot", "profile", "release") or (opp.role == "clear" and not opp.allowance):
         normal = _wall_normal(opp.wall_area, opp.feature.kind, a, b, tool.r)
     c = m.compliance(tool.key, *normal) if normal else m.worst_compliance(tool.key)
     lim = M.feed_limits(m, mat, tool, K.value, rpm, ap, ae,
@@ -457,6 +469,11 @@ def _travel_errors(spec: JobSpec, profile: Profile, jobs: list | None = None) ->
     return errs
 
 
+def op_rank(q: OpPlan) -> int:
+    """cut_rank of the op's feature; a release pass (the one that frees a part) after everything."""
+    return 3 if q.role == "release" else cut_rank(q.feature)
+
+
 def cut_rank(f: Feature) -> int:
     """When a feature is cut: 0 facing (the top is made first), 2 an outside profile (it frees the
     part from the blank), 1 everything inside the part."""
@@ -470,7 +487,8 @@ def cut_rank(f: Feature) -> int:
 # A mill cuts a part free on parallels or in a vise: a profile cut to exactly the stock's thickness
 # leaves a skin and a burr on the bottom edge, so it goes this far below. 0.25 mm (.010 in) is the
 # conventional amount, not a cited figure; the spec allows up to stock z + 0.3. A router keeps the
-# depth it was given (it would cut the spoilboard).
+# depth it was given (it would cut the spoilboard). This is the rule for a job with no stack; a job
+# that describes what is under the part plans by intent.stack (which applies this one for old jobs).
 BREAKTHROUGH_MM = 0.25
 
 
@@ -500,7 +518,8 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         rep = {"tried": 0, "wall_s": 0.0, "features": {}, "next_test": {}, "feasible": False, "predicted_time_s": 0.0}
         return Plan(spec, profile, rep, [], False, too_big, [], {f.id: {"feasible": False, "rejected": {too_big[0]: 1}}
                                                                  for f in spec.features}, rows)
-    spec = breakthrough(spec, profile)
+    from intent import stack as STK
+    spec, prep = STK.prepare(spec, profile.kind)
     rep = optimize.sweep(spec, profile, progress=sweep_prog)
     chosen = rep.pop("_chosen")
     m = M.Machine.of(profile)
@@ -522,7 +541,7 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         tool = replace(base, feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
                        router_dial=f"S{rpm:.0f}" if m.continuous else f"{dial} (~{rpm:.0f} rpm)")
         try:
-            built = _ops_for(f, c, tool, spec)
+            built = _ops_for(f, c, tool, spec, prep.release.get(f.id))
         except ValueError as exc:  # cam.ops refusals (too small for its tabs, too short to ramp ...)
             errors.append(f"{f.id}: {exc}")
             no_plan.append({"feature": f.id, "reason": "toolpath", "message": f"{f.id}: {exc}",
@@ -535,7 +554,8 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
                 continue
             if tool.kind != "vee":  # a V-bit lifts out of its own V: cam.ops.vcarve's exits stand
                 op.moves = lift_exits(op.moves)
-            by_tool.setdefault(c["tool"], []).append(OpPlan(op, f, role, dial, rpm, c, area, float(c["allow"])))
+            scale = prep.release[f.id].feed_scale if role == "release" else 1.0
+            by_tool.setdefault(c["tool"], []).append(OpPlan(op, f, role, dial, rpm, c, area, float(c["allow"]), scale))
         feats[f.id] = _feature_explain(f, c, fr, m, spec)
     jobs = []
     multi = len(by_tool) > 1
@@ -550,13 +570,13 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     # the part stays part of the blank until the end: facing first, the outside profile (the cut that
     # frees it) last, within each tool's program and across programs (round 2: a Haas bracket was cut
     # free on its tabs, then its holes and pocket were machined)
-    for tk in sorted(by_tool, key=lambda k: (max(cut_rank(q.feature) for q in by_tool[k]),
-                                             min(cut_rank(q.feature) for q in by_tool[k]))):
+    for tk in sorted(by_tool, key=lambda k: (max(op_rank(q) for q in by_tool[k]),
+                                             min(op_rank(q) for q in by_tool[k]))):
         plans = by_tool.pop(tk)
         by_tool[tk] = plans
     for tk, plans in by_tool.items():
         # stable: spec order within a rank and dial; fewest dial changes inside each rank
-        plans = sorted(plans, key=lambda q: (cut_rank(q.feature), q.dial))
+        plans = sorted(plans, key=lambda q: (op_rank(q), q.dial))
         name = f"{spec.name}-{tk}" if multi else spec.name
         tj = ToolJob(name, replace(TOOLS[tk], router_dial=plans[0].op.tool.router_dial), plans)
         _segments(tj, spec, m, seg_prog)
@@ -574,9 +594,13 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         warnings.append(f"{len(by_tool)} tools: one job per tool ({', '.join(by_tool)}); re-zero Z after each change")
     errors += _keepout_errors(spec, jobs)
     errors += _travel_errors(spec, profile, jobs)
+    s_err, s_warn = STK.check(prep.stack, spec, jobs)
+    errors += s_err
+    warnings += prep.warnings + s_warn
     if jobs:
         warnings += _default_warnings(profile, m.continuous)
-    return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan)
+    stack_info = {**STK.explain(prep.stack, profile.kind), "lines": prep.lines, "loose": prep.loose}
+    return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan, stack_info)
 
 
 # the params every cutting plan's feeds and size prediction rest on

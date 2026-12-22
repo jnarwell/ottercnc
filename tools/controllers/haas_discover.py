@@ -124,8 +124,8 @@ def interpret(raw: dict) -> dict:
             formats["mtconnect"]["/probe"] = {"error": f"not XML: {exc}"}
     if mt.get("/current"):
         try:
-            cur = M.Current(mt["/current"])
-            M.position(cur), M.alarms(cur)
+            cur = M.Current(mt["/current"], probe)
+            M.position(cur), M.alarms(cur), M.limits(cur), M.control_units(cur)
             for w in ("execution", "program", "mode", "parts", "rpm", "max_rpm"):
                 M.item(cur, w)
             formats["mtconnect"]["/current"] = {**cur.used, "observations": len(cur.obs)}
@@ -144,7 +144,13 @@ def interpret(raw: dict) -> dict:
     framings = [f["framing"] for f in formats["mdc"].values()]
     gen = generation(framings, ident["software"], probe.sender if probe else "", bool(probe))
     opts = M.options(cur, probe) if cur is not None else (M.options(M.Current("<x/>"), probe) if probe else {})
-    return {"identity": {**ident, "generation": gen["generation"], "source": source, "seen": seen,
+    units = M.control_units(cur) if cur is not None else (None, "no MTConnect")
+    return {"control": {"units": units[0], "units_how": units[1],
+                        "probing": M.probing(cur) if cur is not None else None,
+                        "netshare": probe.netshare if probe else "",
+                        "availability": M.item(cur, "availability") if cur is not None else None,
+                        "devices": list(probe.devices) if probe else []},
+            "identity": {**ident, "generation": gen["generation"], "source": source, "seen": seen,
                          "description": probe.description if probe else "", "machine_type": probe.machine_type if probe else "",
                          "mode": vals.get("mode", "")},
             "generation": gen, "options": opts,

@@ -140,11 +140,11 @@ def read_control(reader, with_raw: bool = False) -> dict:
            "host": reader.host, "ports": {"mtconnect": reader.mtc_port, "mdc": reader.mdc_port},
            "services": {"mtconnect": found.mtconnect, "mdc": found.mdc},
            "identity": disc["identity"], "generation": disc["generation"], "options": disc["options"],
-           "data_items": disc["data_items"], "formats": disc["formats"],
+           "data_items": disc["data_items"], "formats": disc["formats"], "control": disc.get("control") or {},
            "units": reader.units(), "travel_mm": reader.travel_mm(),
            "max_rpm": reader.max_rpm(),
            "tool_table": {str(k): v for k, v in reader.tool_table().items()},
-           "work_offsets": reader.work_offsets()}
+           "work_offsets": reader.work_offsets(), "units_source": reader.units_source}
     return {**out, "raw": disc["raw"]} if with_raw else out
 
 

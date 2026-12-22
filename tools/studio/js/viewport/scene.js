@@ -357,6 +357,15 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     get pose() { return st.pose; },
     applyPose,
     lookFrom(dir) { applyPose('free', false, dir); },
+    /** turn the view to a box (machine mm as the stock is drawn, lo and hi corners), from the iso side or `dir` */
+    frameBox(lo, hi, dir = null) {
+      const c = new THREE.Vector3(...lo.map((v, i) => (v + hi[i]) / 2)).add(work.position);  // drawn where the stock is: in the work group
+      const r = Math.hypot(...hi.map((v, i) => v - lo[i])) / 2;
+      st.pose = 'free';
+      st.moved = true;
+      st.tween = { time: performance.now(), to: c, off: new THREE.Vector3(...(dir || VIEWS.iso)).normalize().multiplyScalar(distFor(r)), prev: camera.position.clone().sub(controls.target), from: controls.target.clone() };
+      st.dirty = true;
+    },
     setFocus(f) { st.focus = f; },
     zoom(k) { const off = camera.position.clone().sub(controls.target).multiplyScalar(k); camera.position.copy(controls.target).add(off); st.dirty = true; },
     setNav(mode) { st.nav = mode; controls.mouseButtons = { LEFT: mode === 'pan' ? THREE.MOUSE.PAN : mode === 'zoom' ? THREE.MOUSE.DOLLY : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null }; },

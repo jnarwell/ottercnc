@@ -25,6 +25,7 @@ import { machinesView } from './views/machines.js';
 import { jobView } from './views/job.js';
 import { lockedView } from './views/locked.js';
 import { openFirstRun } from './views/firstrun.js';
+import { openGetMore } from './views/getmore.js';
 import { openAssistant } from './views/assistant.js';
 import { openSettings } from './views/settings.js';
 import * as T from './tabmodel.js';
@@ -110,6 +111,7 @@ export async function start({ mock }) {
       return r;
     },
     openFirstRun: opts => openFirstRun(app, opts),
+    openGetMore: opts => openGetMore(app, opts),
     openAssistant: () => openAssistant(app),
     openSettings: opts => openSettings(app, opts),
     // an app usage event for the tester dataset: the server queues it only once the person has

@@ -439,6 +439,7 @@ class JobSpec:
     single_tool: bool = True  # the runner has no tool change: one tool per emitted job
     lost_motion_comp: bool = True
     deflection_comp: bool = True
+    stack: Any = None         # intent.stack.Stack: what is under and around the part (None: an old job)
 
     @property
     def material(self) -> Material:
@@ -599,6 +600,14 @@ def from_dict(d: dict) -> JobSpec:
         if t not in TOOLS:
             raise SpecError(f"tool {t!r} not in the library ({', '.join(TOOLS)})")
     base = _intent(d.get("defaults") or {}, Intent())
+    from intent import stack as STK
+    try:
+        stk = STK.from_dict(d.get("stack"), st)
+    except STK.StackError as exc:
+        raise SpecError(str(exc)) from None
+    # a through-cut may go past the stock by the stack's own amount (into a sacrificial sheet, through
+    # open space); the plan's job_spec carries that depth and is read back here when it is written
+    below = max(0.3, stk.below_mm() if stk else 0.0)
     feats, seen = [], set()
     for i, f in enumerate(d.get("features") or ()):
         fid = str(f.get("id") or f"f{i + 1}")
@@ -612,8 +621,8 @@ def from_dict(d: dict) -> JobSpec:
         depth = f.get("depth")
         if kind == "chamfer" and not depth:
             depth = 0.0  # set by the width and the V-bit's angle
-        elif not isinstance(depth, (int, float)) or isinstance(depth, bool) or not 0 < depth <= st["z"] + 0.3:
-            raise SpecError(f"{fid}: depth {depth!r} must be in (0, stock z + 0.3]")
+        elif not isinstance(depth, (int, float)) or isinstance(depth, bool) or not 0 < depth <= st["z"] + below + 1e-9:
+            raise SpecError(f"{fid}: depth {depth!r} must be in (0, stock z + {below:g}]")
         geo = _geometry(fid, kind, f.get("geometry"), st)
         if kind == "slot" and geo.get("width"):
             kind, geo = "pocket", _slot_outline(fid, geo)
@@ -632,7 +641,7 @@ def from_dict(d: dict) -> JobSpec:
     return JobSpec(str(d.get("name") or "studio-job"), {"x": st["x"], "y": st["y"], "z": st["z"], "material": mat},
                    tools, tuple(feats), str(d.get("machine") or "shapeoko-4xl"),
                    bool(d.get("single_tool", True)), bool(d.get("lost_motion_comp", True)),
-                   bool(d.get("deflection_comp", True)))
+                   bool(d.get("deflection_comp", True)), stk)
 
 
 def _slot_outline(fid: str, g: dict) -> dict:
@@ -669,4 +678,10 @@ def to_dict(s: JobSpec) -> dict:
             "deflection_comp": s.deflection_comp,
             "features": [{"id": f.id, "kind": f.kind, "geometry": f.geometry, "depth": f.depth,
                           "intent": it(f.intent), **({"pin": dict(f.pin)} if f.pin else {}),
-                          **({"options": dict(f.options)} if f.options else {})} for f in s.features]}
+                          **({"options": dict(f.options)} if f.options else {})} for f in s.features],
+            **({"stack": _stack_dict(s.stack)} if s.stack is not None else {})}
+
+
+def _stack_dict(st) -> dict:
+    from intent import stack as STK
+    return STK.to_dict(st)

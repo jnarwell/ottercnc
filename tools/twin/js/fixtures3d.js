@@ -54,6 +54,17 @@ export function stockModel() {
     lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge);
     lines.position.copy(mesh.position);
     group.add(lines);
+    // what is under and beside it (studio ws/stack.js stackBoxes): stock mm from the top front-left
+    for (const b of stock.layers || []) {
+      const [w, d, t] = [b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0];
+      if (!(w > 0 && d > 0 && t > 0)) continue;
+      const g = new THREE.BoxGeometry(w, d, t);
+      const m = addMesh(group, g, mat(new THREE.Color(b.color).getHex(), 0.1, 0.7), zero[0] + b.x0 + w / 2, zero[1] + b.y0 + d / 2, zero[2] + b.z0 + t / 2);
+      m.name = b.name;
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x2b3240, transparent: true, opacity: 0.35 }));
+      e.position.copy(m.position);
+      group.add(e);
+    }
   }
   return { group, set };
 }

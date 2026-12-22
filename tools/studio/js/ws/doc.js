@@ -2,6 +2,7 @@
 // features with INTENT (not feeds). Plain JSON, immutable: every edit returns a new document
 // (undo.js keeps before/after). toJobSpec() turns a setup into the intent solver's job_spec
 // (tools/intent/spec.py: stock, tools, features {kind pocket|bore|slot, geometry, depth, intent}).
+import { STACK_VERSION, stackForApi } from './stack.js';
 
 // The materials library (tools/intent/spec.py, GET /api/materials). This list is the offline
 // fallback; loadMaterials() replaces it in place with the server's (values, source, confidence).
@@ -105,6 +106,8 @@ export function newSetup(n, from = null) {
     wcs: { orientation: 'stock', origin: 'top-front-left', probe: [0, 0, 0] },
     fixtures: from ? (from.fixtures || []).map(f => ({ ...f, id: uid('fx') })) : [],
     keepouts: from ? (from.keepouts || []).map(k => ({ ...k })) : [],
+    // what is under and around the stock (ws/stack.js): a new setup starts at the machine kind's default
+    stack: from && from.stack ? JSON.parse(JSON.stringify(from.stack)) : { version: STACK_VERSION, under: 'auto' },
     heights: { clearance: 5, retract: 2 },
     linking: { ramp: 'helix', lead: 'arc', retract: 'minimum' },
     post: { program: from ? `${from.post.program}-op${n}` : '1001', comment: from ? `flip of ${from.name}` : '', wcs: from ? `G5${Math.min(9, 4 + n - 1)}` : 'G54', post: 'grbl-shapeoko', folder: 'jobs/' },
@@ -247,8 +250,9 @@ export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
   const pool = libTools && libTools.length ? libTools : setup.tools; // the shop's library when the caller has it
   const tools = setup.features.some(f => f.intent.tools === 'loaded') ? pool.slice(0, 1) : pool.slice();
   const wo = wcsOffset(setup);
+  const stack = stackForApi(setup.stack);  // none on a job made before the stack: it plans as it always did
   return { spec: { name: setup.name, machine: setup.machine, stock: { x: +fr.x.toFixed(3), y: +fr.y.toFixed(3), z: +fr.z.toFixed(3), material: setup.stock.material }, tools, features: feats,
-    wcs: { origin: setup.wcs.origin, offset_mm: wo.map(v => +v.toFixed(3)), register: setup.post.wcs || 'G54' } }, skipped };
+    wcs: { origin: setup.wcs.origin, offset_mm: wo.map(v => +v.toFixed(3)), register: setup.post.wcs || 'G54' }, ...(stack ? { stack } : {}) }, skipped };
 }
 export const wcsIsDefault = setup => (setup.wcs || {}).origin === 'top-front-left' || (setup.wcs.origin === 'probe' && wcsOffset(setup).every(v => Math.abs(v) < 1e-9));
 

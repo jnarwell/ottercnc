@@ -206,19 +206,33 @@ def path_groove(name: str, paths, tool: Tool, depth: float) -> camops.Op:
     return op
 
 
-def ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec) -> list[tuple[camops.Op, str, object]]:
+def ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec, release=None) -> list[tuple[camops.Op, str, object]]:
     """[(op, role, wall area)] for the new kinds. Roles: profile (forms the part's wall),
-    face / groove (no wall)."""
+    release (a profile's last pass, which frees the part: run after every other cut),
+    face / groove (no wall). release: intent.stack.Release for a through-profile whose
+    last release.last_mm is its own pass (an onion skin, or tape / vacuum holding)."""
     depth = depth_for(f, tool)
     if f.kind == "profile":
         o = f.options
         tabs = o["tabs"]
         inside = o["side"] == "inside"
         part = f.region()
-        op = camops.profile(f.id, part, tool, depth, tabs=int(tabs["count"]), tab_h=float(tabs["height"]),
-                            tab_w=float(tabs["width"]), inside=inside, climb=bool(o["climb"]))
+        n, th, tw = int(tabs["count"]), float(tabs["height"]), float(tabs["width"])
         removal = part if inside else part.buffer(3 * tool.dia).difference(part)
-        return [(op, "profile", removal)]
+        if release is None or not 0 < release.last_mm < depth:
+            op = camops.profile(f.id, part, tool, depth, tabs=n, tab_h=th, tab_w=tw, inside=inside,
+                                climb=bool(o["climb"]))
+            return [(op, "profile", removal)]
+        last = release.last_mm
+        # the rough cut stops `last` short; tabs taller than that start in it, the rest in the final pass
+        rn = n if th > last + 1e-6 else 0
+        rough = camops.profile(f.id, part, tool, depth - last, tabs=rn, tab_h=th - last, tab_w=tw, inside=inside,
+                               climb=bool(o["climb"]))
+        fin = camops.profile(f"{f.id} final pass", part, tool, depth, tabs=n, tab_h=th, tab_w=tw, inside=inside,
+                             climb=bool(o["climb"]), start=depth - last)
+        fin.notes.append(f"final pass: the last {last:g} mm, after every other cut"
+                         + (f", at {release.feed_scale:.0%} feed" if release.feed_scale < 1 else ""))
+        return [(rough, "profile", removal), (fin, "release", removal)]
     if f.kind == "face":
         op = camops.pocket(f.id, f.region(), tool, depth)
         op.notes.append("face: the tool stays inside the region (no overhang past it)")

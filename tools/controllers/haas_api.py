@@ -11,6 +11,8 @@
                                                 person only: write O#####.nc to a USB stick / Net Share
   POST <id>/stream {job_id, ...}                DNC: refused unless dnc_enabled (off by default)
   POST <id>/dnc {enabled}                       person only: the machine's DNC setting
+  POST <id>/folder {folder}                     person only: where programs are saved (Net Share or USB);
+                                                it must be a folder this computer can write to
 
 Studio only reads a Haas (controllers.haas has no write path). Programs go to the machine as files
 the machinist loads and proves out himself. Per-machine state: machines/<id>/haas.json (address,
@@ -31,7 +33,7 @@ from learn import haas_learn as HL
 from learn import haas_passive as HPV
 from learn import profile as P
 
-PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link"}
+PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder"}
 POLL_S = 0.5  # the twin animates from this; MDC reads stay well under the control's pace
 SAVE_EVERY_S = 30.0
 DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
@@ -465,6 +467,18 @@ def set_dnc(app, mid: str, b: dict) -> dict:
     return {"dnc_enabled": ln["dnc_enabled"]}
 
 
+def set_folder(app, mid: str, b: dict) -> dict:
+    """The folder programs are saved to (the guide's Net Share / USB step). Checked, then kept."""
+    from controllers import machine_guide as G
+    folder = str(b.get("folder") or "").strip()
+    st, words = G.folder_state(folder)
+    if st != G.ON:
+        raise H.HaasError(words)
+    root = _root(app)
+    save_link(mid, {**load_link(mid, root), "save_folder": folder}, root)
+    return {"save_folder": folder, "message": words}
+
+
 def remember(app, mid: str, name: str, host: str) -> None:
     """Studio's machines list gains the Haas, and it becomes the active machine: the person just
     added it, so the app shows it, not the machine it opened on."""
@@ -539,7 +553,7 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             load_link(mid, _root(app))  # a Haas machine of this Studio, or a plain refusal
             fn = {"relearn": lambda: relearn(app, mid), "preview": lambda: preview(app, mid, b), "save": lambda: save(app, mid, b),
                   "stream": lambda: stream(app, mid, b), "dnc": lambda: set_dnc(app, mid, b),
-                  "link": lambda: _relinked(app, mid, b)}.get(what)
+                  "link": lambda: _relinked(app, mid, b), "folder": lambda: set_folder(app, mid, b)}.get(what)
             if fn is None:
                 return 404, {"error": f"no haas action {what!r}"}
             return 200, fn()

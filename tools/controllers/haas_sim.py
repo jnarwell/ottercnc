@@ -4,6 +4,7 @@ with a spindle load that answers the cut.
 
   uv run python -m controllers.haas_sim [--mtc-port 8082] [--mdc-port 5051] [--host 127.0.0.1]
                                         [--capture FILE] [--speed 1.0] [--mdc-style ngc|manual]
+                                        [--variant NAME] [--page current-alarm] [--no-mtc] [--no-mdc]
   or with Studio:  uv run python gserve.py --sim haas --port 8796 --no-record --no-mic
 
 Formats: haas_proto.py (MDC) and the VF-4 capture [C] for MTConnect (item ids, components,
@@ -13,6 +14,13 @@ agent publishes NO spindle load; neither does this one. Load is read over MDC (#
 Replay: --capture FILE serves a recording from a real control (haas.capture() writes one) for
 every request it holds, byte for byte; anything not in it is simulated. That is how a format
 marked ASSUMED gets checked against John's machine.
+
+Real agents: --variant NAME serves the real /probe and /current of fixtures/haas_mtc/NAME (each
+file names its source), as a static reply, and the MDC side answers with that machine's model,
+serial and software: ngc-vf6-100.21.000.1101 (xyzact), ngc-vf6-100.21.000.1133 (per-axis items),
+ngc-umc500ss-100.22.000.1014 (--page current-alarm: alarm 107), mtconnect-demo-2.8 (several
+devices, UNAVAILABLE). --no-mtc / --no-mdc leave a link off, as a control with MTConnect off or
+Setting 143 = 0; HaasSim.set_services() turns one on or off while it runs.
 
 Binds 127.0.0.1 unless told otherwise. Never 8765.
 """
@@ -39,6 +47,31 @@ SIM_OPTIONS = (("optrigidtap", "RigidTapping", "ON"), ("opttsc", "ThroughSpindle
                ("opthsm", "HighSpeedMachining", "ON"), ("optmacros", "Macros", "ON"),
                ("opttcpockets", "ToolChangerPockets", "20"))
 CAPTURE_FORMAT = "otter-haas-capture/1"
+VARIANTS = Path(__file__).parent / "fixtures" / "haas_mtc"
+
+
+def variants() -> list[str]:
+    return sorted(d.name for d in VARIANTS.iterdir() if (d / "probe.xml").is_file() and (d / "current.xml").is_file())
+
+
+def variant_pages(name: str, page: str = "current") -> dict[str, str]:
+    """{'/probe': xml, '/current': xml} of a real agent's replies (fixtures/haas_mtc/<name>)."""
+    if name not in variants():
+        raise ValueError(f"no MTConnect variant {name!r}: one of {', '.join(variants())}")
+    d = VARIANTS / name
+    cur = d / f"{page}.xml"
+    if not cur.is_file():
+        raise ValueError(f"variant {name} has no page {page!r}")
+    return {"/probe": (d / "probe.xml").read_text(), "/current": cur.read_text()}
+
+
+def variant_spec(name: str, base: MachineSpec | None = None) -> MachineSpec:
+    """The MDC side's identity from the variant's own /probe, so both links describe one machine."""
+    from dataclasses import replace
+    from controllers import haas_mtc as M
+    p = M.parse_probe(variant_pages(name)["/probe"])
+    b = base or MachineSpec()
+    return replace(b, model=p.model or b.model, serial=p.serial or b.serial, software=p.software or b.software)
 
 
 # ---------------------------------------------------------------- the demo program
@@ -256,6 +289,8 @@ def _mtc_handler(sim: "HaasSim"):
             sim.http_log.append(("GET", self.path))
             path = self.path.split("?", 1)[0].rstrip("/") or "/"
             rec = sim.capture.get("mtconnect", {}).get(path)
+            if rec is None and sim.pages:
+                rec = sim.pages.get("/current" if path in ("/sample", "/") else path)
             if rec is not None:
                 body = rec
             elif path == "/probe":
@@ -288,13 +323,16 @@ class HaasSim:
     def __init__(self, machine: HaasMachine | None = None, *, host: str = "127.0.0.1",
                  mtc_port: int = HP.MTC_DEFAULT_PORT, mdc_port: int = HP.MDC_DEFAULT_PORT, mtc: bool = True,
                  mdc: bool = True, capture: dict | None = None, mdc_style: str = "ngc", classic: bool = False,
-                 program: tuple[str, list] | None = None, max_clients: int = 2) -> None:
+                 program: tuple[str, list] | None = None, max_clients: int = 2, variant: str | None = None,
+                 page: str = "current") -> None:
         for p in (mtc_port, mdc_port):
             if p in FORBIDDEN_PORTS:
                 raise ValueError(f"port {p} is the live app's; pick another")
         if capture and capture.get("format") != CAPTURE_FORMAT:
             raise ValueError(f"not a Haas capture (format {capture.get('format')!r})")
-        self.machine = machine or HaasMachine()
+        self.pages = variant_pages(variant, page) if variant else {}
+        self.variant = variant
+        self.machine = machine or (HaasMachine(variant_spec(variant)) if variant else HaasMachine())
         self.capture = capture or {}
         self.mdc_style, self.classic, self.max_clients = mdc_style, classic, max_clients
         self.seq = _Seq()
@@ -307,13 +345,39 @@ class HaasSim:
         self.machine.cycle_start()
         self._mtc = self._mdc = None
         self._threads: list[threading.Thread] = []
+        self.host = host
+        self._ports = {"mtc": mtc_port, "mdc": mdc_port}
         if mtc:
-            self._mtc = ThreadingHTTPServer((host, mtc_port), _mtc_handler(self))
-            self._spawn(lambda: self._mtc.serve_forever(poll_interval=0.05))
+            self._start("mtc")
         if mdc:
-            self._mdc = _TCP((host, mdc_port), _MdcHandler)
-            self._mdc.sim = self  # type: ignore[attr-defined]
-            self._spawn(lambda: self._mdc.serve_forever(poll_interval=0.05))
+            self._start("mdc")
+
+    def _start(self, which: str) -> None:
+        port = self._ports[which]
+        if which == "mtc":
+            srv = self._mtc = ThreadingHTTPServer((self.host, port), _mtc_handler(self))
+        else:
+            srv = self._mdc = _TCP((self.host, port), _MdcHandler)
+            srv.sim = self  # type: ignore[attr-defined]
+        self._ports[which] = srv.server_address[1]  # port 0 -> the one bound, kept for a restart
+        self._spawn(lambda: srv.serve_forever(poll_interval=0.05))
+
+    def set_services(self, mtc: bool | None = None, mdc: bool | None = None) -> None:
+        """Turn MTConnect or MDC on or off while running, on the same ports: what a machinist does at
+        the control (MTConnect on, Setting 143), for the guide's Check again."""
+        for which, want in (("mtc", mtc), ("mdc", mdc)):
+            if want is None:
+                continue
+            srv = self._mtc if which == "mtc" else self._mdc
+            if want and srv is None:
+                self._start(which)
+            elif not want and srv is not None:
+                srv.shutdown()
+                srv.server_close()
+                if which == "mtc":
+                    self._mtc = None
+                else:
+                    self._mdc = None
 
     def _spawn(self, fn) -> None:
         t = threading.Thread(target=fn, daemon=True)
@@ -355,6 +419,7 @@ class HaasSim:
             if srv is not None:
                 srv.shutdown()
                 srv.server_close()
+        self._mtc = self._mdc = None
 
 
 def load_capture(path: str | Path) -> dict:
@@ -370,8 +435,11 @@ def _opt(argv: list[str], name: str, default: str | None = None) -> str | None:
 
 def from_argv(argv: list[str], prefix: str = "--") -> HaasSim:
     cap = _opt(argv, f"{prefix}capture")
-    spec = MachineSpec()
+    var = _opt(argv, f"{prefix}variant")
+    spec = variant_spec(var) if var else MachineSpec()
     return HaasSim(HaasMachine(spec, speed=float(_opt(argv, f"{prefix}speed", "1.0"))),
+                   variant=var, page=_opt(argv, f"{prefix}page", "current"),
+                   mtc=f"{prefix}no-mtc" not in argv, mdc=f"{prefix}no-mdc" not in argv,
                    host=_opt(argv, f"{prefix}host", "127.0.0.1"),
                    mtc_port=int(_opt(argv, f"{prefix}mtc-port", str(HP.MTC_DEFAULT_PORT))),
                    mdc_port=int(_opt(argv, f"{prefix}mdc-port", str(HP.MDC_DEFAULT_PORT))),
@@ -380,8 +448,10 @@ def from_argv(argv: list[str], prefix: str = "--") -> HaasSim:
 
 def main(argv: list[str]) -> None:
     sim = from_argv(argv)
-    print(f"Simulated Haas {sim.machine.spec.model}: MTConnect http://127.0.0.1:{sim.mtc_port}/current, "
-          f"MDC 127.0.0.1:{sim.mdc_port}", flush=True)
+    mt = f"http://127.0.0.1:{sim.mtc_port}/current" if sim.mtc_port else "off"
+    md = f"127.0.0.1:{sim.mdc_port}" if sim.mdc_port else "off"
+    print(f"Simulated Haas {sim.machine.spec.model}{f' ({sim.variant}, real agent replies)' if sim.variant else ''}: "
+          f"MTConnect {mt}, MDC {md}", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

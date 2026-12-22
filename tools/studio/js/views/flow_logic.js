@@ -112,7 +112,7 @@ export function cutPlan(job) {
 /** why the written program is not the job on screen, or null: {step to redo, why} */
 export function programStale(doc) {
   const st = stepStates(doc);
-  if (st.plan === 'stale') return { step: 'plan', why: 'The part changed since this program was written: plan it and write it again' };
+  if (st.plan === 'stale') return { step: 'plan', why: (doc.job.setup || {}).job_id ? 'The part or its setup changed since this program was written: plan it and write it again' : 'The part or its setup changed since this plan was made: plan it again' };
   if (st.setup === 'stale' || (st.plan === 'done' && writtenForOtherPlan(doc.job) && (doc.job.setup || {}).job_id)) return { step: 'setup', why: 'The plan changed since this program was written: write it again in Setup' };
   return null;
 }
@@ -248,8 +248,11 @@ export function planWords(result, doc, unit = tolUnit()) {
       ? ` ${misses ? 'MISSES' : 'Holds'} ±${fmtTol(tol, unit)} (predicted ${fmtTol(c.pred_error_mm, unit)})` : '';
     const bound = c.binding ? `${holds ? ';' : ''} feed set by ${bindWord(c.binding).split(' (')[0]}` : '';
     const tail = holds || bound ? `${holds}${holds ? bound : ` ${bound.trim().replace(/^f/, 'F')}`}.` : '';
-    return { fid, name: f.name, ok: !misses,
-      text: `${f.name}: ${toolName(c.tool)}, ${passWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${tail}` };
+    // what the cut does at the stock bottom and why (the server's line for each through-feature: tools/intent/stack.py)
+    const bottom = ((result.stack || {}).lines || {})[fid];
+    const bt = bottom ? ` ${bottom[0].toUpperCase()}${bottom.slice(1)}.` : '';
+    return { fid, name: f.name, ok: !misses, bottom: bottom || null,
+      text: `${f.name}: ${toolName(c.tool)}, ${passWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${tail}${bt}` };
   });
 }
 
@@ -263,6 +266,7 @@ export function paramWord(p) {
 
 export const SETUP_ITEMS = [
   ['material', 'Material', 'Put the stock on the bed and measure it.'],
+  ['stack', 'Under and around', 'What the stock sits on and what holds it. The plan cuts to match: into a sacrificial sheet, clear of parallels and clamps.'],
   ['space', 'Space', 'The stock must sit inside the machine\'s reach, clear of the keep-out zones.'],
   ['stock', 'Stock position', 'Check where the stock sits in the 3D view against the real bed.'],
   ['clamps', 'Clamps', 'Clamp it outside the cut. A clamp the camera sees inside the toolpath sends you back to the plan.'],
@@ -273,6 +277,7 @@ export const SETUP_ITEMS = [
 /** a Haas: the machinist jogs, loads tools and sets offsets at the control; OtterCNC writes the program */
 export const HAAS_SETUP_ITEMS = [
   ['material', 'Material', 'Put the stock in the vise or on the table and measure it.'],
+  ['stack', 'Under and around', 'What the stock sits on and what holds it. The plan keeps every cut off the parallels and the jaws.'],
   ['space', 'Space', 'The stock and its workholding must sit inside the travels, clear of the tool changer.'],
   ['clamps', 'Workholding', 'Vise jaws, parallels and clamps clear of every cut, including where the profile breaks through.'],
   ['tool', 'Tools', 'Load the plan\'s tools at the control with their length offsets set.'],

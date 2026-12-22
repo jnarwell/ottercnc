@@ -115,6 +115,9 @@ class JobSpec(_Strict):
     single_tool: bool = True
     lost_motion_comp: bool = True
     deflection_comp: bool = True
+    stack: dict | None = Field(None, description="what is under and around the stock (tools/intent/stack.py: "
+                               "version 1, under auto|spoilboard|sheet|plate|parallels|open, hold, through, ...); "
+                               "omit it and the job plans as before the stack existed")
 
 
 def spec_json(spec: JobSpec) -> dict:

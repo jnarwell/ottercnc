@@ -38,9 +38,23 @@ MM_PER_INCH = 25.4
 MDC_GAP_S = 0.02  # between Q600 reads: many back-to-back reads have made controls drop the socket [L]
 
 ENABLE_HELP = {
-    "mdc": "set Setting 143 (Machine Data Collect) to 5051 and press WRITE/ENTER",
-    "mtconnect": "Settings > Network > MTConnect: on, port 8082",
+    "mdc": "set Setting 143 (Machine Data Collection Port) to 5051",
+    "mtconnect": "turn MTConnect on (SETTING > Network > MTConnect, port 8082)",
 }
+# Where each step comes from (machine_guide.py cites the same pages in full).
+ENABLE_SOURCE = {
+    "mdc": "Haas, Machine Data Collection - NGC (haascnc.com): 'Set Setting 143 Machine Data Collect port to 5051'",
+    "mtconnect": "MachineMetrics, Haas Next Gen Control guide: Network > MTConnect, MTConnect ON, port 8082. "
+                 "Haas's own pages give the port (8082) but not the menu: unverified on John's control",
+}
+# What each link gives that the other does not, as read from the real agents (haas_mtc [V1][V2][U]) and
+# the MDC queries this adapter sends (haas_proto). Said when only one answers, so nothing is lost silently.
+ONLY_FROM = {
+    "mtconnect": ("travel limits", "the maximum spindle speed", "the options list (rigid tapping, coolant and more)",
+                  "alarm numbers and text", "the machine position while it moves", "probe and tool setter use in the tool table"),
+    "mdc": ("spindle load, which OtterCNC uses to learn cutting force from your own jobs (no Haas agent publishes it)",),
+}
+MTC_OTHER_PORTS = (5000,)  # the MTConnect C++ agent's default Port (github.com/mtconnect/cppagent README), for an agent in front of the control
 
 
 def _no_such_host(err: str) -> bool:
@@ -163,6 +177,13 @@ class Found:
     mdc: bool
     mtc_error: str
     mdc_error: str
+    mtc_port: int | None = None  # where MTConnect answered, when not on the port asked for
+
+    def missing(self) -> dict:
+        """{service: [what is lost without it]} for each service that does not answer while the other does."""
+        if not self.ok:
+            return {}
+        return {k: list(ONLY_FROM[k]) for k, on in (("mtconnect", self.mtconnect), ("mdc", self.mdc)) if not on}
 
     @property
     def ok(self) -> bool:
@@ -175,7 +196,9 @@ class Found:
             return "MTConnect and MDC answer"
         if self.ok:
             missing = "mdc" if self.mtconnect else "mtconnect"
-            return f"{'MTConnect' if self.mtconnect else 'MDC'} answers. For more, on the Haas: {ENABLE_HELP[missing]}."
+            lost = "; ".join(ONLY_FROM[missing])
+            return (f"Only {'MTConnect' if self.mtconnect else 'MDC'} answers, so OtterCNC cannot read: {lost}. "
+                    f"To read them, on the Haas {ENABLE_HELP[missing]}.")
         errs = (self.mtc_error, self.mdc_error)
         if any(_no_such_host(e) for e in errs):
             return f"{host} is not an address this computer can find. Type the IP shown on the Haas (Settings > Network)."
@@ -194,7 +217,9 @@ class Found:
 
     def public(self, host: str) -> dict:
         return {"ok": self.ok, "mtconnect": self.mtconnect, "mdc": self.mdc, "message": self.message(host),
-                "errors": {"mtconnect": self.mtc_error, "mdc": self.mdc_error}}
+                "errors": {"mtconnect": self.mtc_error, "mdc": self.mdc_error}, "missing": self.missing(),
+                "enable": {k: {"step": ENABLE_HELP[k], "source": ENABLE_SOURCE[k]} for k in self.missing()},
+                "mtc_port": self.mtc_port}
 
 
 class HaasReader:
@@ -208,23 +233,36 @@ class HaasReader:
         self.found: Found | None = None
         self.known = False  # set by a watch on a machine already added: silence means offline
         self._units: str | None = None
+        self.units_source = ""
+        self.mtc_probe: M.Probe | None = None  # the agent's /probe, so /current reads the right device
+        self.errors: dict[str, str] = {}  # the last read's failures per source (a failure on one link keeps the other's data)
 
     # ---- discovery: MTConnect first, then MDC
     def probe(self) -> Found:
+        """Which links answer. MTConnect first: it is the primary source. When the agent does not answer
+        on the port asked for, the C++ agent's default port is tried (GET /probe only), and kept if it answers."""
         mt_err = md_err = ""
         mt = md = False
-        try:
-            parse_probe(self._get("/probe"))
-            mt = True
-        except (OSError, HaasError, ET.ParseError) as exc:
-            mt_err = str(exc) or type(exc).__name__
+        moved = None
+        others = MTC_OTHER_PORTS if self.mtc_port == HP.MTC_DEFAULT_PORT else ()  # a port the person chose is kept
+        for port in (self.mtc_port, *[p for p in others if p != self.mtc_port]):
+            try:
+                self.mtc_probe = parse_probe(_http_get(self.host, port, "/probe", self.timeout))
+                mt = True
+                if port != self.mtc_port:
+                    moved, self.mtc_port = port, port
+                break
+            except (OSError, HaasError, ET.ParseError) as exc:
+                mt_err = mt_err or (str(exc) or type(exc).__name__)
+        if mt:
+            mt_err = ""
         try:
             md = self.mdc.ask(100).ok
             if not md:
                 md_err = "MDC answered but not Q100"
         except (OSError, HaasError) as exc:
             md_err = str(exc) or type(exc).__name__
-        self.found = Found(mt, md, mt_err, md_err)
+        self.found = Found(mt, md, mt_err, md_err, moved)
         return self.found
 
     def _need(self) -> Found:
@@ -247,7 +285,12 @@ class HaasReader:
         return self.mdc.ask_raw(q, var)
 
     def _current(self) -> M.Current:
-        return M.Current(self._get("/current"))
+        if self.mtc_probe is None:
+            try:
+                self.mtc_probe = parse_probe(self._get("/probe"))
+            except (OSError, HaasError, ET.ParseError):
+                pass
+        return M.Current(self._get("/current"), self.mtc_probe)
 
     def _list(self, cur: M.Current, id_: str) -> list[float | None]:
         return M.floats(cur.text(id_, ids=(id_,), names=(id_,)))[0]
@@ -265,25 +308,38 @@ class HaasReader:
                 "formats": d["formats"]}
 
     def units(self) -> str:
-        """What MDC variables are in: 'inch' or 'mm'. Cross-checked against MTConnect (always mm)
-        when both answer; else Setting 9 (#20009, coding ASSUMED 0 = inch)."""
+        """The control's units, 'inch' or 'mm' (MDC variables are in them; MTConnect is always mm).
+        In order: MDC against MTConnect on the same work offset (measured), MTConnect's Dimensioning
+        (Setting 9), MDC's #20009 (Setting 9). Setting 9's coding (0 = inch) is UNVERIFIED in both."""
         if self._units:
             return self._units
         f = self._need()
-        if not f.mdc:
-            self._units = "mm"
-            return self._units
+        cur = None
         if f.mtconnect:
-            cur = self._current()
+            try:
+                cur = self._current()
+            except (OSError, HaasError, ET.ParseError) as exc:
+                self.errors["mtconnect"] = str(exc)
+        if f.mdc and cur is not None:
             for g in HP.WORK_OFFSETS:
                 mt = self._list(cur, g.lower())
                 if mt and mt[0] and abs(mt[0]) > 1.0:
                     md = self._var(HP.work_offset_vars(g)[0])
                     if md:
                         self._units = "inch" if abs(md * MM_PER_INCH - mt[0]) < abs(md - mt[0]) else "mm"
+                        self.units_source = f"MDC {g} X against MTConnect {g} X (measured)"
                         return self._units
-        s9 = self._var(HP.SETTING_BASE + HP.SETTING_UNITS)
-        self._units = "inch" if s9 == 0 else "mm"
+        if cur is not None:
+            u, how = M.control_units(cur)
+            if u:
+                self._units, self.units_source = u, f"MTConnect {how}"
+                return self._units
+        if f.mdc:
+            s9 = self._var(HP.SETTING_BASE + HP.SETTING_UNITS)
+            self._units = "inch" if s9 == 0 else "mm"
+            self.units_source = f"MDC #{HP.SETTING_BASE + HP.SETTING_UNITS} = {s9} (Setting 9; 0 = inch, unverified)"
+            return self._units
+        self._units, self.units_source = "mm", "not published by the control: millimetres assumed"
         return self._units
 
     def _mm(self, v: float | None) -> float | None:
@@ -296,8 +352,16 @@ class HaasReader:
         f = self._need()
         out = {"t": time.time(), "execution": None, "state": "Idle", "program": None, "parts": None, "alarms": [],
                "mode": None, "machine_mm": None, "rpm": None, "load_pct": None, "tool": None, "source": {}}
+        self.errors = {}
+        cur = None
         if f.mtconnect:
-            cur = self._current()
+            try:
+                cur = self._current()
+            except (OSError, HaasError, ET.ParseError) as exc:  # MDC below still reads (and vice versa)
+                self.errors["mtconnect"] = str(exc) or type(exc).__name__
+                if not f.mdc:
+                    raise HaasError(f"MTConnect {self.host}:{self.mtc_port}: {exc}") from exc
+        if cur is not None:
             pockets = self._list(cur, "pocket")
             rpm = M.floats(M.item(cur, "rpm"))[0]
             out.update(execution=M.item(cur, "execution"), program=M.item(cur, "program"), mode=M.item(cur, "mode"),
@@ -311,34 +375,46 @@ class HaasReader:
                 out["tool"] = pockets.index(0.0) + 1
             out["source"]["position"] = "mtconnect"
         if f.mdc:
-            st = HP.parse_status(self.mdc.ask(500))
-            out["execution"] = out["execution"] or st.get("status")
-            out["program"] = out["program"] or st.get("program")
-            if out["parts"] is None:
-                out["parts"] = st.get("parts")
-            if out["mode"] is None:
-                out["mode"] = HP.parse_mode(self.mdc.ask(104))
-            out["load_pct"] = self._var(HP.SPINDLE_LOAD)
-            out["source"]["load"] = "mdc #1098"
-            if out["tool"] is None:
-                t = self._var(HP.TOOL_IN_SPINDLE)
-                out["tool"] = int(t) if t else None
-            if out["rpm"] is None:
-                out["rpm"] = self._var(HP.SPINDLE_RPM)
-            if out["machine_mm"] is None:
-                xyz = [self._mm(self._var(v)) for v in HP.POS_MACHINE]  # None while moving [M]
-                out["machine_mm"] = tuple(xyz) if None not in xyz else None
-                out["source"]["position"] = "mdc"
+            try:
+                self._snapshot_mdc(out)
+            except (OSError, HaasError) as exc:
+                self.errors["mdc"] = str(exc) or type(exc).__name__
+                if cur is None:
+                    raise
+        out["errors"] = dict(self.errors)
         exe = (out["execution"] or "").upper()
         out["state"] = "Alarm" if out["alarms"] else STATE.get(exe, "Idle")
         return out
+
+    def _snapshot_mdc(self, out: dict) -> None:
+        """The MDC part of a snapshot: load (#1098), and whatever MTConnect did not give."""
+        st = HP.parse_status(self.mdc.ask(500))
+        out["execution"] = out["execution"] or st.get("status")
+        out["program"] = out["program"] or st.get("program")
+        if out["parts"] is None:
+            out["parts"] = st.get("parts")
+        if out["mode"] is None:
+            out["mode"] = HP.parse_mode(self.mdc.ask(104))
+        out["load_pct"] = self._var(HP.SPINDLE_LOAD)
+        out["source"]["load"] = "mdc #1098"
+        if out["tool"] is None:
+            t = self._var(HP.TOOL_IN_SPINDLE)
+            out["tool"] = int(t) if t else None
+        if out["rpm"] is None:
+            out["rpm"] = self._var(HP.SPINDLE_RPM)
+        if out["machine_mm"] is None:
+            xyz = [self._mm(self._var(v)) for v in HP.POS_MACHINE]  # None while moving [M]
+            out["machine_mm"] = tuple(xyz) if None not in xyz else None
+            out["source"]["position"] = "mdc"
 
     def travel_mm(self) -> dict | None:
         f = self._need()
         if not f.mtconnect:
             return None
-        cur = self._current()
-        hi, lo = M.floats(M.item(cur, "pos_limit"))[0], M.floats(M.item(cur, "neg_limit"))[0]
+        got = M.limits(self._current())
+        if got is None:
+            return None
+        hi, lo, _ = got
         out = {}
         for i, a in enumerate("xyz"):
             if i < len(hi) and i < len(lo) and hi[i] is not None and lo[i] is not None:

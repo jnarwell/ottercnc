@@ -83,6 +83,21 @@ def optimize(job_spec: dict, root: Path | None = None, progress=None) -> dict:
     return rep
 
 
+def stack_get(machine: str, y, root: Path | None = None) -> dict:
+    """GET /api/intent/stack?machine=&y=: the machine's kind, its default stack for a stock y mm
+    deep, and the rule each case follows with its source (intent.stack.RULES)."""
+    from intent import stack as STK
+    kind = P.load(machine, root or P.MACHINES).kind
+    try:
+        yy = float(y) if y is not None else 100.0
+    except ValueError:
+        raise ValueError("y must be the stock's depth in mm") from None
+    if not 0 < yy <= 5000:
+        raise ValueError("y must be the stock's depth in mm, more than 0")
+    return {"machine": machine, "machine_kind": kind, "version": STK.VERSION,
+            "default": STK.to_dict(STK.default_for(kind, {"y": yy})), "rules": STK.RULES}
+
+
 def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
     return {
         "job_spec": SP.to_dict(plan.spec), "machine": plan.profile.id, "profile_fingerprint": _fingerprint(plan.profile),
@@ -93,6 +108,8 @@ def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
         "optimize": {"tried": plan.report["tried"], "wall_s": plan.report["wall_s"]},
         "search": _search(plan.report),
         "predicted_time_s": plan.report.get("predicted_time_s"),
+        # what is under and around the part, and per through-feature one line: what its bottom does and why
+        "stack": plan.stack,
         # the order the features are cut in (inside features first, the cut-out last), then the unplanned
         "cut_order": list(dict.fromkeys([q.feature.id for tj in plan.jobs for q in tj.ops]
                                         + [f.id for f in plan.spec.features])),
@@ -292,6 +309,8 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     try:
         if method == "GET" and route == "profile":
             return 200, profile_get(q.get("machine") or _default_machine(app), root)
+        if method == "GET" and route == "stack":
+            return 200, stack_get(q.get("machine") or _default_machine(app), q.get("y"), root)
         if method == "GET" and route.startswith("plans/"):
             try:
                 return 200, kept_plan(app, route[len("plans/"):])

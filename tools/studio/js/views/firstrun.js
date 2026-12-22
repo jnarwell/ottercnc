@@ -95,7 +95,10 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       [text('Your answer', problemDraft ?? i().problem, v => t.save({ problem: v }).then(paintActions), { area: true, placeholder: 'One line is enough', onInput: v => { problemDraft = v; paintActions(); } })]],
     sharing: sharingPage,
     connect: connectPage,
-    done: () => ['You\'re set up', s().machines && s().machines.length ? `${s().machines.length > 1 ? 'Your machines are' : 'Your machine is'} added. Learn runs short tests to measure ${s().machines.length > 1 ? 'each one' : 'it'}; start there when you\'re at the machine.` : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.', null],
+    done: () => ['You\'re set up', s().machines && s().machines.length ? `${s().machines.length > 1 ? 'Your machines are' : 'Your machine is'} added. Learn runs short tests to measure ${s().machines.length > 1 ? 'each one' : 'it'}; start there when you\'re at the machine.` : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.',
+      (s().machines || []).length ? [h('div', { class: 'setup-list' }, s().machines.map(m => h('div', { class: 'setup-found' },
+        h('div', { class: 'grow' }, h('b', {}, m.name || m.id), h('div', { class: 'setup-note' }, 'See what this controller offers and what is turned off')),
+        button('Get more from this machine', { onClick: () => app.openGetMore({ machine: m.id }) }))))] : null],
   };
   let problemDraft = null;   // what is typed in the problem box, before it is saved
   let instruments = null;    // the measuring kit as ticked here (the saves catch up in order)
@@ -246,7 +249,8 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     if (sim && !haas.host) Object.assign(haas, { host: sim.host, mtc: sim.mtc_port, mdc: sim.mdc_port });
     const host = h('input', { class: 'setup-in', type: 'text', placeholder: 'IP address (Settings > Network on the control)', value: haas.host, 'aria-label': 'Haas IP address', 'data-enter': 'own' });
     const res = haas.res;
-    const has = mine.some(m => m.connection.kind === 'haas' && m.connection.host === haas.host);
+    const hasM = mine.find(m => m.connection.kind === 'haas' && m.connection.host === haas.host);
+    const has = !!hasM;
     const addIt = async () => {
       haas.adding = true; paint();
       const r = await app.post('/api/haas/add', { host: haas.host, mtc_port: haas.mtc, mdc_port: haas.mdc });
@@ -264,7 +268,8 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       haas.busy = false; haas.res = r.ok ? r.data : { ok: false, message: r.error }; paint();
     };
     const check = button(haas.busy ? 'Checking…' : 'Check', { kind: res && res.ok ? '' : 'primary', disabled: haas.host ? (haas.busy || haas.adding ? 'Checking' : '') : 'Enter the IP address', onClick: checkIt });
-    const out = res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, res.mtconnect && res.mdc ? 'Found: read only' : `Found over ${res.mtconnect ? 'MTConnect' : 'MDC'} only: ${res.mtconnect ? 'MDC' : 'MTConnect'} on port ${res.mtconnect ? haas.mdc : haas.mtc} does not answer. Read only`)),
+    const out = res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, res.mtconnect && res.mdc ? 'Found: read only' : `Found over ${res.mtconnect ? 'MTConnect' : 'MDC'} only: ${res.mtconnect ? 'MDC' : 'MTConnect'} on port ${res.mtconnect ? haas.mdc : haas.mtc} does not answer. Read only`),
+      hasM ? h('button', { class: 'setup-skip', type: 'button', style: { padding: '4px 0', color: 'var(--accent)' }, 'data-tip': 'What this Haas offers, what is turned off, and how to turn it on', onclick: () => app.openGetMore({ machine: hasM.id }) }, 'Get more from this machine') : null),
       has ? h('span', { class: 'row' }, h('span', { class: 'badge ok' }, 'added'), button(haas.adding ? 'Saving…' : 'Use these ports', { disabled: haas.adding ? 'Saving' : '', tip: 'Keep this address and these ports for the Haas already added', onClick: addIt }))
         : button(haas.adding ? 'Adding…' : 'Add', { kind: 'primary', disabled: haas.adding ? 'Adding' : '', onClick: addIt }))
       : res ? h('div', { class: 'setup-note bad' }, res.message) : null;

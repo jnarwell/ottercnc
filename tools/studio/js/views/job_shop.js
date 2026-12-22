@@ -4,7 +4,7 @@
 // override, abort) beside the live twin; Check measures only the features marked fit / tolerance
 // and sends the result against the prediction to the machine's profile history.
 import { h, icon, fmt } from '../core/dom.js';
-import { button, field } from '../ui/components.js';
+import { button, field, picker } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import * as C from '../core/commands.js';
 import { runTask, taskBar } from '../ws/tasks.js';
@@ -17,6 +17,7 @@ import { emptyState } from '../ws/mfg_sim.js';
 import { isHaas } from '../ws/control_haas.js';
 import { haasCut } from './job_haas.js';
 import { plainError } from '../core/humane.js';
+import { UNDER, HOLD, THROUGH, SHEETS, SHEET_INTO, PARALLEL_W, PARALLEL_H, STACK_VERSION, stackOf, stackWords, stackBoxes } from '../ws/stack.js';
 
 const fmtLenU = (mm, u) => (u === 'in' ? (mm / 25.4).toFixed(4) : fmt(mm, 2));
 
@@ -43,6 +44,100 @@ export function setupStep(app, job) {
     return haasCtl.data;
   }
 
+  // ---------------------------------------------------------------- what is under and around the stock
+  let kindInfo = null;   // GET /api/intent/stack for the job's machine: {machine, machine_kind, rules}
+  function machineKind() {
+    const mid = job.doc().machine;
+    if (!kindInfo || kindInfo.machine !== mid) {
+      kindInfo = { machine: mid, machine_kind: onHaas() ? 'mill' : null, rules: {} };
+      if (!app.mock) app.get(`/api/intent/stack?machine=${encodeURIComponent(mid)}`).then(r => { if (r.ok && kindInfo.machine === mid) { kindInfo = r.data; job.paint(); placeStock(); } });
+    }
+    return kindInfo.machine_kind || 'router';
+  }
+  const frame0 = () => stockFrame(job.doc().setups[0]);
+  const curStack = () => stackOf(job.doc().setups[0], machineKind(), frame0());
+  function setStack(label, fn) {
+    const { stack } = curStack();
+    const { legacy: _l, ...base } = stack;
+    const next = { ...fn(JSON.parse(JSON.stringify(base))), version: STACK_VERSION };
+    job.edit(`stack: ${label}`, d => Object.freeze({ ...d, setups: d.setups.map((s, i) => (i ? s : { ...s, stack: next })) }));
+    // the plan was made for the stack it had: plan again (Setup says so at the top)
+    if (job.doc().job.plan) job.stale('part');
+    job.paint();
+    placeStock();
+  }
+  /** the 3D view turned to the stock and what is under and around it */
+  function lookAtStack() {
+    const at = stockAt();
+    if (!at || !app.scene.frameBox || onHaas()) return;
+    const { fr, z, boxes } = at;
+    const xs = [0, fr.x, ...boxes.flatMap(b => [b.x0, b.x1])], ys = [0, fr.y, ...boxes.flatMap(b => [b.y0, b.y1])], zz = [0, -fr.z, ...boxes.flatMap(b => [b.z0, b.z1])];
+    app.scene.frameBox([z[0] + Math.min(...xs), z[1] + Math.min(...ys), z[2] + Math.min(...zz)], [z[0] + Math.max(...xs), z[1] + Math.max(...ys), z[2] + Math.max(...zz)], [0.5, -1.2, 1.3]);
+  }
+  const num = (v, label, onChange, opt = {}) => lenStepper(app, { value: v, step: opt.step || 0.5, min: opt.min ?? 0, max: opt.max ?? 500, digits: 2, label, width: opt.width || '96px', onChange });
+  function stackBody() {
+    const kind = machineKind();
+    const { stack: s, legacy, auto } = curStack();
+    const fr = frame0();
+    const items = arr => arr.map(([value, label, sub]) => ({ value, label, sub }));
+    const rows = [];
+    rows.push(h('div', { class: 'stackrow' },
+      field('Under the stock', picker({ items: items(UNDER), value: s.under, label: 'Under the stock', width: '190px', onChange: v => setStack(`under ${v}`, x => {
+        const y = { ...x, under: v };
+        if (v === 'parallels' && !(y.parallels || []).length) { const w = Math.min(PARALLEL_W, fr.y / 4); y.parallels = [{ y0: 0, y1: +w.toFixed(3), height_mm: PARALLEL_H }, { y0: +(fr.y - w).toFixed(3), y1: +fr.y.toFixed(3), height_mm: PARALLEL_H }]; }
+        if (v === 'sheet') y.layer = { material: 'mdf', thickness_mm: (x.layer && x.layer.thickness_mm) || null, ...(x.under === 'sheet' ? x.layer : {}) };
+        if (v === 'parallels' && x.hold === 'clamps') y.hold = 'vise';
+        return y;
+      }) })),
+      field('Held by', picker({ items: items(HOLD), value: s.hold, label: 'Held by', width: '130px', onChange: v => setStack(`held by ${v}`, x => ({ ...x, hold: v, above_jaws_mm: x.above_jaws_mm ?? 0 })) }))));
+    const lay = s.layer || {};
+    if (s.under === 'sheet') {
+      rows.push(h('div', { class: 'stackrow' },
+        field('Sheet', picker({ items: items(SHEETS), value: lay.material || 'mdf', label: 'Sheet material', width: '120px', onChange: v => setStack('sheet material', x => ({ ...x, layer: { ...(x.layer || {}), material: v } })) })),
+        field('Sheet thickness', num(lay.thickness_mm ?? null, 'Sheet thickness', v => setStack('sheet thickness', x => ({ ...x, layer: { ...(x.layer || {}), thickness_mm: v } })), { min: 0.5 })),
+        field('Cut into it', num(s.into_mm ?? SHEET_INTO, 'Cut into the sheet', v => setStack('cut into the sheet', x => ({ ...x, into_mm: v })), { step: 0.1, min: 0.05, max: 25 }))));
+      if (!lay.thickness_mm) rows.push(h('div', { class: 'note bad' }, "Give the sheet's thickness: the plan needs it to keep the cut inside the sheet."));
+    }
+    if (s.under === 'spoilboard') {
+      rows.push(h('div', { class: 'stackrow' },
+        field('Through-cuts', picker({ items: items(THROUGH), value: s.through || 'skin', label: 'Through-cuts', width: '150px', onChange: v => setStack(`through-cuts ${v}`, x => ({ ...x, through: v })) })),
+        field('Spoilboard', num(lay.thickness_mm ?? null, 'Spoilboard thickness', v => setStack('spoilboard thickness', x => ({ ...x, layer: { ...(x.layer || {}), thickness_mm: v } })), { min: 0.5 }))));
+    }
+    if (s.under === 'plate') rows.push(h('div', { class: 'stackrow' }, field('Plate thickness', num(lay.thickness_mm ?? null, 'Plate thickness', v => setStack('plate thickness', x => ({ ...x, layer: { ...(x.layer || {}), thickness_mm: v } })), { min: 0.5 }))));
+    if (s.under === 'parallels') {
+      (s.parallels || []).forEach((p, i) => rows.push(h('div', { class: 'stackrow', 'data-par': i },
+        h('span', { class: 'fl' }, `Parallel ${i + 1}`),
+        field('Y from', num(p.y0, `Parallel ${i + 1} Y from`, v => setStack('parallel', x => ({ ...x, parallels: x.parallels.map((q, j) => (j === i ? { ...q, y0: v, y1: Math.max(q.y1, v + 0.5) } : q)) })), { min: -50, max: fr.y + 50, width: '84px' })),
+        field('to', num(p.y1, `Parallel ${i + 1} Y to`, v => setStack('parallel', x => ({ ...x, parallels: x.parallels.map((q, j) => (j === i ? { ...q, y1: v } : q)) })), { min: -50, max: fr.y + 50, width: '84px' })),
+        field('Height', num(p.height_mm, `Parallel ${i + 1} height`, v => setStack('parallel', x => ({ ...x, parallels: x.parallels.map((q, j) => (j === i ? { ...q, height_mm: v } : q)) })), { min: 1, max: 300, width: '84px' })),
+        (s.parallels || []).length > 1 ? h('button', { class: 'linkbtn', type: 'button', onclick: () => setStack('parallel removed', x => ({ ...x, parallels: x.parallels.filter((_, j) => j !== i) })) }, 'remove') : null)));
+      rows.push(h('div', { class: 'row' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => setStack('parallel added', x => ({ ...x, parallels: [...(x.parallels || []), { y0: +(fr.y / 2 - PARALLEL_W / 2).toFixed(2), y1: +(fr.y / 2 + PARALLEL_W / 2).toFixed(2), height_mm: PARALLEL_H }] })) }, '+ parallel'),
+        h('span', { class: 'note' }, "Y from the stock's front face; each runs the stock's length.")));
+    }
+    if (s.hold === 'vise') rows.push(h('div', { class: 'stackrow' }, field('Stock above the jaws', num(s.above_jaws_mm ?? 0, 'Stock above the jaws', v => setStack('stock above the jaws', x => ({ ...x, above_jaws_mm: v })), { min: 0, max: Math.max(1, fr.z) })),
+      h('span', { class: 'note' }, 'Jaws on the front and back faces. 0 means the jaws reach the stock top: nothing may cut past those faces.')));
+    // clamps and screws on or beside the stock: the plan keeps every move off them
+    (s.around || []).forEach((a, i) => rows.push(h('div', { class: 'stackrow', 'data-around': i }, h('span', { class: 'fl' }, `${a.kind === 'screw' ? 'Screw' : 'Clamp'} ${s.around.slice(0, i + 1).filter(q => q.kind === a.kind).length}`),
+      ...['X from', 'Y from', 'X to', 'Y to'].map((lab, k) => field(lab, num(a.rect[k], `${a.kind} ${i + 1} ${lab}`, v => setStack(`${a.kind} moved`, x => ({ ...x, around: x.around.map((q, j) => (j === i ? { ...q, rect: q.rect.map((r, kk) => (kk === k ? v : r)) } : q)) })), { min: -500, max: 2000, width: '78px' }))),
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => setStack(`${a.kind} removed`, x => ({ ...x, around: x.around.filter((_, j) => j !== i) })) }, 'remove'))));
+    const addAround = k => setStack(`${k} added`, x => ({ ...x, around: [...(x.around || []), { kind: k, rect: nextAround(k, (x.around || []).filter(q => q.kind === k).length) }] }));
+    // a new clamp or screw does not land on the last one: clamps go left, right, front, back of the stock; screws at its corners
+    function nextAround(k, n) {
+      const r = k === 'screw'
+        ? [[-8, -8, -2, -2], [fr.x + 2, -8, fr.x + 8, -2], [-8, fr.y + 2, -2, fr.y + 8], [fr.x + 2, fr.y + 2, fr.x + 8, fr.y + 8]][n % 4]
+        : [[-30, fr.y / 2 - 10, -2, fr.y / 2 + 10], [fr.x + 2, fr.y / 2 - 10, fr.x + 30, fr.y / 2 + 10], [fr.x / 2 - 10, -30, fr.x / 2 + 10, -2], [fr.x / 2 - 10, fr.y + 2, fr.x / 2 + 10, fr.y + 30]][n % 4];
+      return r.map(v => +v.toFixed(1));
+    }
+    rows.push(h('div', { class: 'row' }, h('button', { class: 'linkbtn', type: 'button', onclick: () => addAround('clamp') }, '+ clamp'), h('button', { class: 'linkbtn', type: 'button', onclick: () => addAround('screw') }, '+ screw'),
+      h('span', { class: 'note' }, "From the stock's front-left corner. No move of the plan crosses one.")));
+    const said = legacy && kind === 'mill' ? 'Not described yet: the plan cuts 0.25 mm below the stock everywhere and does not check parallels. Change anything here to plan with this stack.'
+      : legacy ? 'Read as a bare spoilboard, the default for a router.' : auto ? `The default for a ${kind}. Change anything to make it yours.` : '';
+    return h('div', { class: 'col stackform', style: { gap: '6px' } },
+      h('div', { class: 'note' }, h('b', {}, stackWords(s)), said ? ` · ${said}` : ''),
+      ...rows,
+      h('div', { class: 'row wrap' }, onHaas() ? null : button('Show it in 3D', { icon: 'layers', onClick: () => lookAtStack() }), button('This is my setup', { icon: 'check', onClick: () => tick('stack') })));
+  }
+
   function haasBody(k) {
     const p = job.doc().job.plan;
     const res = p && app.views.job.planResults()[p.alt];
@@ -60,6 +155,7 @@ export function setupStep(app, job) {
         button('Work offset is set', { icon: 'check', onClick: () => tick('zero') }));
     }
     if (k === 'post') return postBody(res, false);
+    if (k === 'stack') return stackBody();
     const label = { material: 'My blank is at least this', space: 'It fits', clamps: 'Clear of every cut' }[k];
     // the blank to measure against, in the person's units (haas m16)
     const fr = k === 'material' ? stockFrame(job.doc().setups[0]) : null;
@@ -89,6 +185,7 @@ export function setupStep(app, job) {
           onChange: v => { job.edit('stock margin', d => Object.freeze({ ...d, setups: d.setups.map((s, i) => (i ? s : { ...s, stock: { ...s.stock, sides: v } })) })); job.stale('part'); } })) : null,
         button('My blank is at least this', { icon: 'check', onClick: () => tick('material') }));
     }
+    if (k === 'stack') return stackBody();
     if (k === 'space') return h('div', { class: 'row wrap' }, button('Jog in Control', { icon: 'control', onClick: () => app.setTab('control') }), button('It fits', { icon: 'check', onClick: () => tick('space') }));
     if (k === 'stock') return h('div', { class: 'row wrap' }, h('span', { class: 'note' }, tw().work_zero && tw().work_zero.every(v => v != null) ? 'Drawn at your work zero.' : 'Drawn at the bed centre until work zero is set.'), button('Looks right', { icon: 'check', onClick: () => tick('stock') }));
     if (k === 'clamps') {
@@ -190,12 +287,20 @@ export function setupStep(app, job) {
     const depth = Math.max(0, ...doc.setups[0].features.map(f => +f.depth || 0));
     return reachProblems(tw().work_zero, fr, tw().box, depth || fr.z, app.units());
   }
-  function placeStock() {
-    if (!job.doc()) return;
-    const st = stockFrame(job.doc().setups[0]);
+  /** where the stock is drawn: {fr (stock frame), z (machine mm of its top front-left corner), boxes (stack)} */
+  function stockAt() {
+    if (!job.doc()) return null;
+    const fr = stockFrame(job.doc().setups[0]);
     const wz = tw().work_zero;
-    const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - st.x / 2, -app.travel.Y / 2 - st.y / 2, -app.travel.Z + 20];
-    app.scene.setStock({ x: st.x, y: st.y, z: st.z }, z);
+    const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, -app.travel.Z + 20];
+    const { stack } = stackOf(job.doc().setups[0], machineKind(), fr);
+    return { fr, z, boxes: stackBoxes(stack, fr) };
+  }
+  function placeStock() {
+    if (onHaas()) return;   // Studio draws no stock in the Haas scene: its table frame moves with the axes
+    const at = stockAt();
+    if (!at) return;
+    app.scene.setStock({ x: at.fr.x, y: at.fr.y, z: at.fr.z, layers: at.boxes }, at.z);
   }
 }
 

@@ -132,8 +132,9 @@ def _rapid_in_material(op) -> int:
     return n
 
 
-def check(job, progress=None) -> Report:
-    """progress(fraction): the ramp check (the slow part) reports as it goes."""
+def check(job, progress=None, below_mm: float = 0.3, under: str = "the spoilboard") -> Report:
+    """progress(fraction): the ramp check (the slow part) reports as it goes. below_mm: how far a
+    through-cut may go under the stock (what is under it, `under`, says so: intent.stack)."""
     r = Report(job.name)
     st = job.stock
     model = _model()
@@ -158,10 +159,10 @@ def check(job, progress=None) -> Report:
             r.warnings.append(f"{op.name}: the cutter runs past the stock edge (clamps?)")
         if -zmin > op.tool.flute_len:
             r.err(f"{op.name}: depth {-zmin:.2f} mm deeper than the flutes ({op.tool.flute_len} mm)")
-        if -zmin > st.z + 0.3:
-            r.err(f"{op.name}: depth {-zmin:.2f} mm cuts more than 0.3 mm into the spoilboard")
+        if -zmin > st.z + below_mm + 1e-6:
+            r.err(f"{op.name}: depth {-zmin:.2f} mm cuts more than {below_mm:g} mm into {under}")
         elif -zmin > st.z:
-            r.warnings.append(f"{op.name}: cuts {(-zmin - st.z):.2f} mm into the spoilboard (through-cut)")
+            r.warnings.append(f"{op.name}: cuts {(-zmin - st.z):.2f} mm into {under} (through-cut)")
         g = gouges(op)
         if g:
             r.err(f"{op.name}: {g} cutting samples outside the allowed region (gouge)")

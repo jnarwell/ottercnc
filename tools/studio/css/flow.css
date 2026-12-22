@@ -162,6 +162,10 @@ table.caps td.n, table.caps td.conf { white-space: nowrap; }
 .fld { display: inline-flex; flex-direction: column; gap: 2px; }
 .fld .fl { font-size: var(--fs-label); color: var(--text-2); }
 .fld > .tin { flex: none; } /* flex: 1 in this column squashed text fields to 16 px */
+/* the Under and around form: fields side by side, a row's name lined up with its inputs */
+.stackrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; }
+.stackrow > .fl { min-width: 64px; padding-bottom: 6px; font-size: var(--fs-label); color: var(--text-2); }
+.stackrow > .linkbtn { padding-bottom: 6px; }
 #toolbar { overflow: hidden; }
 .jobtitle { flex: 1 1 160px; min-width: 140px; max-width: 280px; }
 .setupview h3, .cutview h3, .checkview h3 { margin: 0; }
@@ -272,3 +276,19 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .setup-check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .setup-more .setup-sub { margin-top: 22px; }
 .setup-more[open] > summary { margin-bottom: 4px; }
+
+/* Get more from this machine (getmore.js): the setup wizard's page, one thing per page */
+.getmore .gm-row { text-align: left; font: inherit; color: var(--text); cursor: pointer; width: 100%; }
+.getmore .gm-row:hover { border-color: var(--text-3); }
+.getmore .gm-badge { height: 20px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+.getmore .gm-p { margin: 6px 0 0; line-height: 1.5; color: var(--text-2); }
+.getmore .gm-steps { margin: 8px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+.getmore .gm-unverified { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
+.getmore .gm-unverified b { color: var(--warn); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.getmore .gm-result { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.getmore .gm-result.ok { color: var(--ok); }
+.getmore .gm-sources { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.getmore .gm-sum { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.getmore .gm-sum li { display: flex; gap: 8px; align-items: flex-start; }
+.getmore .gm-sum li svg { flex: 0 0 auto; margin-top: 3px; color: var(--text-3); }
+.getmore .gm-sum.ok li svg { color: var(--ok); }

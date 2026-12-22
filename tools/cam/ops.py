@@ -97,14 +97,15 @@ class _Path:
             self.to(self.pos[0], self.pos[1], z, RAPID_Z)
 
     def travel(self, x, y, z_clear=SAFE_Z):
-        """Go to above (x, y) at z_clear (retracting first if needed). Below the top face
-        the link runs at cutting feed, never at the rapid rate."""
+        """Go to above (x, y) at z_clear (retracting first if needed). Below the clearance
+        plane (SAFE_Z) the link runs at cutting feed, never at the rapid rate: a rapid moves
+        sideways only at or above it (a stock top higher than measured is not hit at speed)."""
         if self.pos is None:
             self.to(x, y, SAFE_Z, RAPID_XY)
             return
         self.retract(z_clear)
         z = max(z_clear, self.pos[2])
-        self.to(x, y, z, RAPID_XY if z >= 0 else self.t.feed)
+        self.to(x, y, z, RAPID_XY if z >= SAFE_Z - 1e-9 else self.t.feed)
 
     def down(self, z):
         """Vertical move down, only ever into air (caller's responsibility)."""
@@ -402,13 +403,18 @@ def _vee_level(p: _Path, todo, prev: float, allowed: _Allowed) -> tuple[int, int
 # ---------------------------------------------------------------- profile with tabs
 
 def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
-            tab_h: float = 0.6, tab_w: float = 4.0, inside: bool = False, climb: bool = True) -> Op:
+            tab_h: float = 0.6, tab_w: float = 4.0, inside: bool = False, climb: bool = True,
+            start: float = 0.0) -> Op:
     """Cut each part in `parts` free (outside profile, climb), leaving `tabs` bridges
     tab_h tall per part. Above the tab tops: full laps, each ramped in from the lap
     above. Below: the gaps between tabs only; each gap is entered by running forward
     over the floor of the pass above, ramping back down to the gap start, then cutting
     the gap, so no wedge is left after a tab. The bit crosses tabs LINK_CLEAR above
-    their top, inside the slot."""
+    their top, inside the slot.
+
+    start > 0: the slot is already cut to `start` deep (a final pass that frees the part
+    after the rest of the job): one pass to `depth` (and the tab top, if it falls between),
+    entered down the open slot to LINK_CLEAR above its floor."""
     shape = unary_union(parts) if isinstance(parts, (list, tuple)) else parts
     if inside:  # cut a hole out: the tool runs inside each outline, the material around it stays
         keep = shape.buffer(tool.dia + 1.0).difference(shape)
@@ -418,7 +424,14 @@ def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
                 meta={"kind": "profile", "part": shape, "side": "outside"})
     p = _Path(tool)
     z_tab = -depth + tab_h if tabs else -depth
-    levels = sorted(set(_levels(depth, tool.doc) + ([round(z_tab, 6)] if tabs else [])), reverse=True)
+    if start > 0:
+        if not 0 < start < depth:
+            raise ValueError(f"{name}: a final pass starts above its depth ({start:g} of {depth:g} mm)")
+        levels = sorted({round(-depth, 6)} | ({round(z_tab, 6)} if tabs and -depth < z_tab < -start else set()),
+                        reverse=True)
+    else:
+        levels = sorted(set(_levels(depth, tool.doc) + ([round(z_tab, 6)] if tabs else [])), reverse=True)
+    top = LINK_CLEAR if start <= 0 else -start + LINK_CLEAR
     half = (tab_w + tool.dia) / 2  # along the tool-centre path
     for part in polys(shape):
         g = Polygon(part.exterior).buffer(-tool.r if inside else tool.r, quad_segs=16)
@@ -435,11 +448,12 @@ def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
                                  f"need {lr + 1:.1f})")
         x, y = ring.at(0.0)
         p.travel(x, y)
-        zprev, s = None, 0.0
-        for z in levels:
+        zprev, s = (None if start <= 0 else -start), 0.0
+        for k, z in enumerate(levels):
             if z >= z_tab - 1e-9:  # full lap
-                p.ramp_loop(ring, s, LINK_CLEAR if zprev is None else zprev, z)
-                s += (((LINK_CLEAR if zprev is None else zprev) - z) / SLOPE)
+                z0 = top if k == 0 else zprev
+                p.ramp_loop(ring, s, z0, z)
+                s += (z0 - z) / SLOPE
             else:
                 s = _gaps(p, ring, s, centres, half, zprev, z, z_tab)
             zprev = z

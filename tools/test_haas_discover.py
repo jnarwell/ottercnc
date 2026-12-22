@@ -144,7 +144,7 @@ CURRENT_LINEAR = """<MTConnectStreams xmlns="urn:mtconnect.org:MTConnectStreams:
 def test_probe_variants_v2_device_serial_and_description_text():
     p = M.parse_probe(PROBE_V2)
     assert (p.model, p.serial, p.software, p.manufacturer) == ("VF-2SS", "9988776", "100.21.000.1050", "HAAS")
-    assert p.formats == {"manufacturer": "Description@manufacturer", "serial": "Device@serialNumber",
+    assert p.formats == {"device": "only device", "manufacturer": "Description@manufacturer", "serial": "Device@serialNumber",
                          "model": "Description text", "software": "Description text"}
     assert [(i.id, i.component) for i in p.items] == [("Xact", "X")]
 

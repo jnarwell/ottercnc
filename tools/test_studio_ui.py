@@ -462,10 +462,10 @@ def test_job_part_plan_setup_cut_check(live):
     assert re.search(r"\d+ pass(es)? of \d+\.\d+ mm", hole1), f"Hole1's passes in words: {words}"
     assert live.ev("document.querySelector('details.hood').open") is False
     assert live.ev("document.querySelector('.stepbox[data-step=plan]').className").count("done")
-    # setup: seven items, the job item writes and loads the job
+    # setup: eight items (the stack is one), the job item writes and loads the job
     live.pg.click("button:has-text('Set it up')")
     live.pg.wait_for_selector(".setuplist li", timeout=3000)
-    assert live.pg.locator(".setuplist li").count() == 7
+    assert live.pg.locator(".setuplist li").count() == 8
     live.pg.click(".setuplist li[data-item=post] button:has-text('Write and load the job')")
     live.pg.wait_for_function("(__studio.getState().jobStatus || {}).loaded", timeout=60000)
     # cut: the runner's gates and controls

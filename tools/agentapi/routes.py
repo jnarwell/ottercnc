@@ -68,7 +68,7 @@ HUMAN_ONLY = {
 }
 NAMESPACES = {"learn": "learn.api", "intent": "intent.api", "cam": "intent.camdocs", "tools": "intent.toolsapi",
               "materials": "intent.materialsapi", "linuxcnc": "controllers.lcnc_api",
-              "haas": "controllers.haas_api"}
+              "haas": "controllers.haas_api", "getmore": "controllers.machine_guide"}
 
 
 def agent_name(handler) -> str | None:

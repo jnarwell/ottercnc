@@ -257,6 +257,8 @@ class Shell(NSObject):
             if it.action == "app:toggle_update_check":
                 mi.setState_(1 if self.settings.update_check else 0)
                 self.update_item = mi
+            if it.action == "app:check_updates":
+                self.check_item = mi
         if it.key:
             mi.setKeyEquivalentModifierMask_(it.mods)
         return mi
@@ -331,8 +333,19 @@ class Shell(NSObject):
         if self.update_item is not None:
             self.update_item.setState_(1 if self.settings.update_check else 0)
 
+    def validateMenuItem_(self, item):
+        # the app menu's update item says what the chip says: a waiting build installs from here too
+        if item is getattr(self, "check_item", None):
+            title, enabled = menus.update_item_title(self.ctl.updater.state, self.ctl.updater.label())
+            item.setTitle_(title)
+            return enabled
+        return True
+
     @objc.python_method
     def do_check_updates(self):
+        if self.ctl.updater.state in ("offer", "error"):
+            self.ctl.updater.on_action("install")
+            return
         threading.Thread(target=self.ctl.check_for_update, kwargs={"manual": True}, name="update-check",
                          daemon=True).start()
 

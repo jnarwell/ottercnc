@@ -375,3 +375,12 @@ def test_help_and_unknown_options_never_start_the_app(tmp_path, monkeypatch, cap
     assert "unknown option: --version-please" in str(e.value.code)
     assert touched == [] and not (tmp_path / "never").exists()
     assert M._unknown_options(["--machine", "simulator", "--data-root", "/x", "--smoke-test", "part.dxf"]) == []
+
+
+def test_the_app_menu_update_item_follows_the_updater():
+    from studio_desktop import menus
+    assert menus.update_item_title("none", "") == ("Check for Updates…", True)
+    assert menus.update_item_title("offer", "0.1.0 (build 19)") == ("Update to 0.1.0 (build 19)…", True)
+    assert menus.update_item_title("error", "0.1.0 (build 19)")[0].startswith("Update to")
+    for busy in ("downloading", "verifying", "waiting", "installing"):
+        assert menus.update_item_title(busy, "0.1.0 (build 19)") == ("Updating…", False)

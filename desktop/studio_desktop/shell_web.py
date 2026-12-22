@@ -257,6 +257,9 @@ class WebShell:
                    if on else "OtterCNC will not check for updates at launch.")
 
     def do_check_updates(self) -> None:
+        if self.ctl.updater.state in ("offer", "error"):
+            self.ctl.updater.on_action("install")
+            return
         self.ctl.check_for_update(manual=True)
 
     def do_restart(self) -> None:

@@ -516,6 +516,12 @@ def make_handler(app: App):
 
         def _host_ok(self) -> bool:
             if self.headers.get("Host") not in ALLOWED_HOSTS:
+                # read a small body first so the refusal arrives as a 403, not a reset connection
+                n = self.headers.get("Content-Length") or "0"
+                n = int(n) if n.isdigit() else 0
+                if 0 < n <= 1_000_000:
+                    self.rfile.read(n)
+                self.close_connection = True
                 self._json(403, {"error": "bad host"})
                 return False
             return True

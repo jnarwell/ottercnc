@@ -177,6 +177,15 @@ def portable_menubar() -> list[tuple[str, list]]:
     return out
 
 
+def update_item_title(state: str, label: str) -> tuple[str, bool]:
+    """The app menu's update item, from the updater's state: (title, enabled)."""
+    if state in ("offer", "error") and label:
+        return f"Update to {label}…", True
+    if state in ("downloading", "verifying", "waiting", "installing"):
+        return "Updating…", False
+    return "Check for Updates…", True
+
+
 def portable_actions() -> list[str]:
     out = []
     for _title, items in portable_menubar():

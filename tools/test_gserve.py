@@ -44,8 +44,15 @@ def req(port, method, path, body=None, host=None, ctype="application/json"):
 
 
 def test_bad_host_refused(server):
+    """A web page that points its own name at this computer (DNS rebinding) is refused
+    on every method, even at the app's own port."""
     port, _ = server
-    assert req(port, "GET", "/api/status", host="evil.example:80")[0] == 403
+    for host in ("evil.example:80", f"evil.example:{port}", f"127.0.0.1.evil.example:{port}"):
+        assert req(port, "GET", "/api/status", host=host)[0] == 403
+        assert req(port, "GET", "/", host=host)[0] == 403
+        assert req(port, "POST", "/api/stop", {}, host=host)[0] == 403
+        assert req(port, "PUT", "/api/cam/doc/x", {}, host=host)[0] == 403
+        assert req(port, "DELETE", "/api/cam/doc/x", host=host)[0] == 403
 
 
 def test_form_post_refused(server):

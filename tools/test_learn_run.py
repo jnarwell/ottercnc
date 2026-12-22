@@ -1,6 +1,7 @@
 """Learn wizard completion (audit 1, A1/C10): live observations, session/run through the executor
 with real progress and auto-submit, retry after failure, agent refusals."""
 import json
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -69,6 +70,13 @@ def fake_app(tmp_path, ex, sim=False, homed=True, peak=0.42):
                           gauge=SimpleNamespace(n_at=None), jobs=SimpleNamespace(running=lambda: False),
                           audio_status=lambda: {"available": True, "peak": peak, "clipping": False},
                           _suite_thread=None, prompt=None, machines_root=tmp_path)
+    stops = []
+
+    def stop():  # gserve.App.stop: the executor flag, the prompt released, feed hold + reset
+        stops.append(time.monotonic())
+        st["tripped"] = "operator STOP"
+        ex.stop()
+    app.stop, app.stops = stop, stops
     if sim:
         app.jobs_post_prefix = "sim-"
     return app, st
@@ -146,7 +154,8 @@ def test_real_run_progress_eta_and_auto_submit(router, tmp_path):
     assert t.state == "done", t.to_dict()
     ps = [p for p, _, _ in seen]
     assert ps == sorted(ps) and max(ps) > 0.3
-    assert any("M2-reversal" in st and "step" in st for _, _, st in seen)
+    assert any(re.search(r"step \d+ of \d+", st) for _, _, st in seen)
+    assert not any("M2-reversal" in st for _, _, st in seen)  # words, not suite keys (hunt2 learn polish 2)
     etas = [e for _, e, _ in seen if e is not None]
     assert etas and etas[0] <= t.meta["planned_s"] + 1 and etas[-1] < etas[0]
     s = t.result["session"]
@@ -206,3 +215,4 @@ def test_cancel_stops_the_executor(router, tmp_path):
     store.cancel(t.id)
     t = _wait(store, t.id)
     assert t.state == "cancelled" and ex.stopped.is_set()
+    assert len(app.stops) == 1  # a run that moves the machine is stopped the STOP way (hunt2 learn M1)

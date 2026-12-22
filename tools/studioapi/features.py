@@ -4,12 +4,12 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
 
     {"op": "add", "kind": "hole",    "x", "y", "dia", "depth"}
     {"op": "add", "kind": "pocket",  "rect": [x0, y0, x1, y1] | "polygon": [[x, y], ...], "depth"}
-    {"op": "add", "kind": "slot",    "a": [x, y], "b": [x, y], "depth"}        (the tool's width)
+    {"op": "add", "kind": "slot",    "a": [x, y], "b": [x, y], "depth", "width"?} (no width: the tool's)
     {"op": "add", "kind": "profile", "rect" | "polygon", "side": "outside"|"inside", "depth"?}
     {"op": "add", "kind": "text",    "text", "x", "y", "height", "depth"?, "style": "engrave"|"vcarve"}
     (any add: "matters"? fit|tolerance|cosmetic|dontcare; without it a hole is a fit, a pocket, slot or
      profile a tolerance, text cosmetic)
-    {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, text, height, side}
+    {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, width, text, height, side}
     {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "finish"?, "ra_um"?}
     {"op": "remove", "id"}
     {"op": "job",    "quantity"?, "deadline"? (YYYY-MM-DD), "priority"?}
@@ -21,6 +21,7 @@ marks the later steps stale.
 from __future__ import annotations
 
 import copy
+import math
 import datetime as dt
 
 from .draft import DraftError, _num, _poly, _pt, feature, off_part, plannable
@@ -99,7 +100,9 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
     if kind == "slot":
         g = {"a": _pt(b.get("a"), "slot.a"), "b": _pt(b.get("b"), "slot.b")}
         if g["a"] == g["b"]:
-            raise DraftError("slot: a and b must differ")
+            raise DraftError("slot: the start and end must differ")
+        if b.get("width") is not None:
+            g["width"] = _num(b["width"], "slot width", 0, 500, True)
         return feature("slot", name or _next_name(doc, "Slot"), g, _depth(doc, b.get("depth")),
                        plannable("tolerance", floor_mm), by)
     if kind == "profile":
@@ -164,6 +167,15 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
             raise DraftError(f"{f['name']} is not a slot")
         g["a"] = _pt(b.get("a", g["a"]), "a")
         g["b"] = _pt(b.get("b", g["b"]), "b")
+        if g["a"] == g["b"]:
+            raise DraftError(f"{f['name']}: the start and end must differ: a slot needs a length")
+    if "width" in b:
+        if "a" not in g:
+            raise DraftError(f"{f['name']} is not a slot")
+        if b["width"] is None:
+            g.pop("width", None)  # the tool's own width
+        else:
+            g["width"] = _num(b["width"], "slot width", 0, 500, True)
     if "side" in b:
         if f["kind"] != "profile" or b["side"] not in ("outside", "inside"):
             raise DraftError("side: outside or inside, on a profile")
@@ -172,11 +184,23 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
     return out
 
 
-def _marked(f: dict, b: dict) -> dict:
+def class_tolerance(m: str, floor_mm: float | None) -> float:
+    """The tolerance a "what matters" class starts at on this machine. "Tolerance" (a size that
+    matters) opens to twice the machine floor when ±0.05 mm is inside it, so marking a size plans on
+    a machine that holds ±0.05 mm only with no margin (round 2: X-Carve Pro floor ±0.052 mm). "Fit"
+    keeps its ±0.02 mm: a mating size the machine cannot hold is refused and the plan says what it holds."""
+    from .draft import FLOOR_SHARE
+    tol = MATTERS[m][0]
+    if m == "tolerance" and floor_mm and tol * FLOOR_SHARE < floor_mm:
+        tol = math.ceil(floor_mm / FLOOR_SHARE * 100.0 - 1e-9) / 100.0
+    return tol
+
+
+def _marked(f: dict, b: dict, floor_mm: float | None = None) -> dict:
     m = b.get("matters", f.get("matters") or "dontcare")
     if m not in MATTERS:
         raise DraftError(f"matters: one of {', '.join(MATTERS)}")
-    tol, fin = MATTERS[m]
+    tol, fin = class_tolerance(m, floor_mm), MATTERS[m][1]
     it = {**(f.get("intent") or {}), "tolerance_mm": tol, "finish": fin}
     it.pop("ra_um", None)
     if b.get("tolerance_mm") is not None:
@@ -242,7 +266,7 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                 f = cur
                 s0["features"] = [x for x in fs if x is not cur]
             else:
-                f = _updated(out, cur, b) if op == "update" else _marked(cur, b)
+                f = _updated(out, cur, b) if op == "update" else _marked(cur, b, floor_mm)
                 rest = [x for x in fs if x is not cur]
                 if op == "update":
                     # the edited feature against the outline, and when the outline itself moved, the rest against it

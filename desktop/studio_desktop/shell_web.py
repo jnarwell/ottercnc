@@ -4,7 +4,7 @@ around the same embedded server and the same page bridge as the macOS shell.
 Same behaviours as shell_mac where pywebview allows:
   - native menu bar (pywebview menus; no key equivalents there, the page's own Ctrl shortcuts
     apply: keys.js treats Ctrl as Cmd)
-  - first run asks Simulator or Shapeoko, in the window itself
+  - first run asks Simulator or USB machine, in the window itself
   - files from the command line (double-click, Open With) and from a second launch (InstanceGate)
   - quit mid-motion asks first; Stop and Quit STOPs the machine (same rule as macOS and portd)
   - page storage mirrored to <data>/ui/localstorage.json (the port, so the origin, changes)
@@ -46,7 +46,7 @@ font:13px 'Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justif
 <button autofocus onclick="window.__studioChoice='simulator';this.parentNode.textContent='Starting…'"
  style="padding:8px 16px">Simulator</button>
 <button onclick="window.__studioChoice='usb';this.parentNode.textContent='Starting…'"
- style="padding:8px 16px">Shapeoko (USB)</button></div>
+ style="padding:8px 16px">USB machine</button></div>
 </div></body></html>"""
 
 

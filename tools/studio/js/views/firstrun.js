@@ -90,11 +90,12 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       select('Tightest tolerance you hold', [...OPTIONS.tolerance, ...(beginner() || i().tolerance_unsure ? [['unsure', 'Not sure yet']] : [])], i().tolerance_mm ?? (i().tolerance_unsure ? 'unsure' : ''),
         v => save({ tolerance_mm: v && v !== 'unsure' ? +v : null, tolerance_unsure: v === 'unsure' }))]],
     measure: measurePage,
-    problem: () => ['What goes wrong today?', 'When a part comes out wrong, what is usually the cause?',
+    problem: () => [beginner() ? 'What worries you most?' : 'What goes wrong today?',   // a beginner may not have cut a part yet
+      beginner() ? 'About cutting your first parts, or about the machine.' : 'When a part comes out wrong, what is usually the cause?',
       [text('Your answer', problemDraft ?? i().problem, v => t.save({ problem: v }).then(paintActions), { area: true, placeholder: 'One line is enough', onInput: v => { problemDraft = v; paintActions(); } })]],
     sharing: sharingPage,
     connect: connectPage,
-    done: () => ['You\'re set up', s().machines && s().machines.length ? 'Your machine is added. Learn runs short tests to measure it; start there when you\'re at the machine.' : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.', null],
+    done: () => ['You\'re set up', s().machines && s().machines.length ? `${s().machines.length > 1 ? 'Your machines are' : 'Your machine is'} added. Learn runs short tests to measure ${s().machines.length > 1 ? 'each one' : 'it'}; start there when you\'re at the machine.` : 'OtterCNC opens on the Simulator so you can try everything. Add your machine any time from Machines.', null],
   };
   let problemDraft = null;   // what is typed in the problem box, before it is saved
   let instruments = null;    // the measuring kit as ticked here (the saves catch up in order)
@@ -176,7 +177,7 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
     return ['Help improve OtterCNC?', 'Share anonymous usage and calibration data. It is tied to a random install id, never your name or email. Change it any time in Settings.', [
       h('div', { class: 'setup-choices' },
         choice('Share', 'Machine measurements, app usage and your answers here', chosen && sh.on, () => pick(true)),
-        choice('Don\'t share', 'Everything stays on this computer', chosen && !sh.on, () => pick(false))),
+        choice('Don\'t share', 'Your data stays on this computer', chosen && !sh.on, () => pick(false))),
       h('details', { class: 'setup-more' }, h('summary', {}, 'What exactly is sent'), dataLists(), noticeLink())]];
   }
 
@@ -252,7 +253,8 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       haas.adding = false;
       if (!r.ok) { toast(r.error, 'bad', { title: 'Add Haas' }); paint(); return; }
       await app.reloadSettings();
-      toast(`Added ${r.data.name}: read ${r.data.tools} tools from the control`, 'ok');
+      const f = r.data.found || {};
+      toast(`${r.data.updated ? `Updated ${r.data.name}` : `Added ${r.data.name}`}: read ${r.data.tools} tools from the control${f.mtconnect ? '' : '. MTConnect does not answer, so position and program are not shown'}`, f.mtconnect ? 'ok' : 'warn');
       paint();
     };
     const checkIt = async () => {
@@ -262,15 +264,17 @@ export function openFirstRun(app, { step = 'welcome' } = {}) {
       haas.busy = false; haas.res = r.ok ? r.data : { ok: false, message: r.error }; paint();
     };
     const check = button(haas.busy ? 'Checking…' : 'Check', { kind: res && res.ok ? '' : 'primary', disabled: haas.host ? (haas.busy || haas.adding ? 'Checking' : '') : 'Enter the IP address', onClick: checkIt });
-    const out = res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, 'Found: read only')),
-      has ? h('span', { class: 'badge ok' }, 'added') : button(haas.adding ? 'Adding…' : 'Add', { kind: 'primary', disabled: haas.adding ? 'Adding' : '', onClick: addIt }))
+    const out = res && res.ok ? h('div', { class: 'setup-found' }, icon('machine', 18), h('div', { class: 'grow' }, h('b', {}, `Haas ${(res.identity || {}).model || ''}`), h('div', { class: 'setup-note' }, res.mtconnect && res.mdc ? 'Found: read only' : `Found over ${res.mtconnect ? 'MTConnect' : 'MDC'} only: ${res.mtconnect ? 'MDC' : 'MTConnect'} on port ${res.mtconnect ? haas.mdc : haas.mtc} does not answer. Read only`)),
+      has ? h('span', { class: 'row' }, h('span', { class: 'badge ok' }, 'added'), button(haas.adding ? 'Saving…' : 'Use these ports', { disabled: haas.adding ? 'Saving' : '', tip: 'Keep this address and these ports for the Haas already added', onClick: addIt }))
+        : button(haas.adding ? 'Adding…' : 'Add', { kind: 'primary', disabled: haas.adding ? 'Adding' : '', onClick: addIt }))
       : res ? h('div', { class: 'setup-note bad' }, res.message) : null;
     // typing changes only the button and drops the old answer; no repaint, so the box keeps focus
     host.addEventListener('input', () => { haas.host = host.value.trim(); haas.res = null; setDisabled(check, haas.host ? '' : 'Enter the IP address'); if (out) out.remove(); });
     host.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); checkIt(); } });
     const port = (k, label, tip) => {
-      const el = h('input', { class: 'setup-in', type: 'text', inputmode: 'numeric', value: String(haas[k]), maxlength: '5', 'aria-label': `${label} port`, style: { width: '80px' } });
-      el.addEventListener('input', () => { const v = Number(el.value); if (Number.isInteger(v) && v > 0 && v < 65536) { haas[k] = v; haas.res = null; } });
+      const el = h('input', { class: 'setup-in', type: 'text', inputmode: 'numeric', value: String(haas[k]), maxlength: '5', 'aria-label': label, style: { width: '80px' } });
+      // a changed port drops the old answer and its Add: the new port must be checked (haas N4)
+      el.addEventListener('input', () => { const v = Number(el.value); if (Number.isInteger(v) && v > 0 && v < 65536 && v !== haas[k]) { haas[k] = v; haas.res = null; if (out) out.remove(); check.classList.add('primary'); } });
       return h('label', { class: 'setup-note', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', whiteSpace: 'nowrap' }, 'data-tip': tip }, label, el);
     };
     return [head ? h('h3', { class: 'setup-sub' }, 'Haas') : null,

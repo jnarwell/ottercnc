@@ -364,12 +364,13 @@ class App:
         self._suite_thread.start()
         return {"started": name, "setup": setup, "tests": [t.key for t in tests]}
 
-    def stop(self) -> None:
+    def stop(self, reason: str = "operator STOP") -> None:
+        """reason names who pressed it: the watchdog and the person's Re-arm message carry it."""
         self.ex.stop()
         self._answered.set()
         if self.jobs.running():
-            self.jobs.abort("operator STOP")
-        self.svc.stop()
+            self.jobs.abort(reason)
+        self.svc.stop(reason)
 
     def file(self, rel: str) -> tuple[bytes, str]:
         p = (self.runs / rel).resolve()
@@ -407,7 +408,13 @@ def _line(v) -> int | None:
     return int(v)
 
 
-def job_post(app: App, what: str, body: dict) -> None:
+def stop_reason(by: str | None, person: str = "operator STOP") -> str:
+    """The reason a STOP carries into the watchdog log and the Re-arm message: an agent's
+    (or an unidentified local program's) STOP must not read as the operator's."""
+    return f"STOP sent by {by}" if by else person
+
+
+def job_post(app: App, what: str, body: dict, by: str | None = None) -> None:
     """Job section of the page. Every action is the operator's button press."""
     jobs, svc = app.jobs, app.svc
     if what == "load":
@@ -454,7 +461,7 @@ def job_post(app: App, what: str, body: dict) -> None:
     elif what == "continue":
         jobs.continue_()
     elif what == "abort":
-        jobs.abort()
+        jobs.abort(stop_reason(by, "operator abort (job)"))
     else:
         raise KeyError(f"unknown job action {what!r}")
 
@@ -698,9 +705,14 @@ def make_handler(app: App):
                 return
             svc, p = app.svc, self.path
             from twin import POSTS, handle_post
+            by = self.headers.get("X-Studio-Agent") or None  # set by studio.gate for unidentified programs
             if p in POSTS:
                 try:
-                    code, obj = handle_post(app.twin, p, body)
+                    if p == "/api/motion/abort" and isinstance(body, dict):
+                        app.twin.abort(stop_reason(by, "operator abort (motion)"))
+                        code, obj = 200, app.twin.state()
+                    else:
+                        code, obj = handle_post(app.twin, p, body)
                 except Exception as exc:
                     svc.note(f"error: {exc!r}")
                     code, obj = 500, {"error": repr(exc), "trace": traceback.format_exc()[-800:]}
@@ -710,7 +722,7 @@ def make_handler(app: App):
                     src = (body or {}).get("source") if isinstance(body, dict) else None
                     svc.note(f"STOP request from {src or 'unknown control'} on "
                              f"{self.headers.get('Referer', 'no page')} ({self.headers.get('User-Agent', '')[:40]})")
-                    app.stop()
+                    app.stop(stop_reason(by))
                 elif p == "/api/camera/restart":
                     app.cam.stop()
                     app.cam.start(app.cam.record_dir)
@@ -754,7 +766,7 @@ def make_handler(app: App):
                 elif p == "/api/prompt":
                     app.answer(body)
                 elif p.startswith("/api/job/"):
-                    job_post(app, p[len("/api/job/"):], body)
+                    job_post(app, p[len("/api/job/"):], body, by)
                 else:
                     return self._json(404, {"error": "not found"})
                 self._json(200, app.status())

@@ -21,7 +21,13 @@ def ask(port, action, params=None, **kw):
 MOTION_ROUTES = [("/api/home", {}), ("/api/unlock", {}), ("/api/jog", {"axis": "X", "dist": -1, "feed": 500}),
                  ("/api/move/step", {"axis": "X", "dist": -1}), ("/api/move/run", {"plan_id": "x"}),
                  ("/api/job/run", {"mode": "air"}), ("/api/job/continue", {}), ("/api/job/resume", {}),
-                 ("/api/motion/resume", {})]
+                 ("/api/motion/resume", {}), ("/api/workzero/set", {"axes": "xyz"}), ("/api/job/zero", {"axes": "XYZ"})]
+# hunt 2 blocker: a stored macro ran from an agent with no approval. Every machine route that is not
+# explicitly open to agents is refused, including ones nobody listed.
+NOT_FOR_AGENTS = [("/api/job/macro", {"name": "probe"}), ("/api/disconnect", {}), ("/api/workzero/restore", {}),
+                  ("/api/speed/limit", {"mm_min": 5000}), ("/api/job/feed", {"op": "+10"}),
+                  ("/api/job/heightmap", {"map": None}), ("/api/motion/feed", {"pct": 150}),
+                  ("/api/dial/zero", {}), ("/api/some/route/added/later", {})]
 HUMAN_ONLY = [("/api/jog/hold", {"axis": "X", "dir": 1, "feed": 100}), ("/api/rearm", {}),
               ("/api/suite/run", {"suite": "x", "setup": "Y-"}), ("/api/gauge/run", {}), ("/api/prompt", {"value": 1})]
 
@@ -33,15 +39,51 @@ def test_agent_motion_routes_refused_without_approval(server):
     for path, body in MOTION_ROUTES:
         code, out = req(port, "POST", path, body, agent=AGENT)
         assert code == 403 and out["needs_approval"], (path, out)
-    for path, body in HUMAN_ONLY:
+    for path, body in HUMAN_ONLY + NOT_FOR_AGENTS:
         code, out = req(port, "POST", path, body, agent=AGENT)
         assert code == 403 and out["human_only"], (path, out)
     assert not app.jobs.running() and list(app.svc.link.status.mpos) == before
+    assert app.svc.link is not None, "an agent cannot disconnect the controller"
     # read, plan and stop stay open to agents
     assert req(port, "GET", "/api/twin/state", agent=AGENT)[0] == 200
     code, plan = req(port, "POST", "/api/move/plan", {"target": {"x": -50}}, agent=AGENT)
     assert code == 200 and plan["ok"]
     assert req(port, "POST", "/api/stop", {"source": "test"}, agent=AGENT)[0] == 200
+
+
+def test_work_zero_from_an_agent_waits_for_a_person(server):
+    """No motion, but every later cut is placed from it: an agent asks, a person approves."""
+    port, app = server
+    ready_machine(port, app)
+    before = dict(app.svc.work_zero)
+    code, card = ask(port, "workzero.set", {"axes": "xy"}, reason="zero on the stock corner")
+    assert code == 201 and card["status"] == "pending" and card["title"] == "Set work zero (xy)"
+    assert any(s.startswith("after: ") for s in card["summary"])
+    assert dict(app.svc.work_zero) == before, "nothing changes until a person approves"
+    code, done = req(port, "POST", f"/api/approvals/{card['id']}/approve", {"by": "jamie"})
+    assert code == 200 and done["status"] == "executed"
+    mp = list(app.svc.link.status.mpos)
+    assert app.svc.work_zero["X"] == pytest.approx(mp[0], abs=0.01) and app.svc.work_zero["Y"] == pytest.approx(mp[1], abs=0.01)
+
+
+@pytest.mark.parametrize("path", ["/api/stop", "/api/motion/abort", "/api/job/abort"])
+def test_agent_stop_is_logged_as_the_agents(server, path):
+    """hunt 2 minor 4: an agent may always STOP (the safe direction), but the trip and the person's
+    Re-arm message name the agent, not "operator STOP"."""
+    port, app = server
+    ready_machine(port, app)
+    assert req(port, "POST", path, {}, agent=AGENT)[0] == 200
+    assert wait_for(lambda: app.svc.wd.tripped, 5)
+    assert app.svc.wd.tripped == f"STOP sent by {AGENT}"
+    code, out = req(port, "POST", "/api/home", {})  # the person's next Home says who stopped it
+    assert code == 409 and f"STOP sent by {AGENT}" in out["error"] and "Re-arm" in out["error"]
+
+
+def test_person_stop_still_reads_operator(server):
+    port, app = server
+    ready_machine(port, app)
+    assert req(port, "POST", "/api/stop", {"source": "STOP button"})[0] == 200
+    assert app.svc.wd.tripped == "operator STOP"
 
 
 def test_ui_calls_unchanged(server):

@@ -29,6 +29,10 @@ ALLOWANCES = (0.0, 0.1, 0.2)  # 0 = single strategy
 # share of the tolerance: "balanced" its BALANCED_MARGIN, "accuracy" wider steps.
 BUDGET_SHARES = {"balanced": (1.0, 1.0 - BALANCED_MARGIN), "accuracy": (1.0, 0.75, 0.5, 0.25)}
 SAFEST_BAND = 0.05  # "accuracy": plans within this share of the tolerance of the least error count as equal
+# chatter risk = step-down / onset at that immersion; the gate itself is CHATTER_SF (0.8). Balanced
+# keeps a quarter of that gate unused (the same BALANCED_MARGIN it keeps on the tolerance), Safest half.
+BALANCED_RISK = (1.0 - BALANCED_MARGIN) * M.CHATTER_SF
+SAFEST_RISK = 0.5 * M.CHATTER_SF
 LOST_AREA_MAX = 0.02          # a tool that leaves more than this share of a pocket uncut is out
 
 
@@ -93,8 +97,14 @@ def _default_onset_ap(onset: dict, conf: str, sf: float) -> tuple[float, ...]:
     maps keep the grid as it is."""
     if conf != "default" or not onset:
         return ()
-    ap = math.floor(sf * min(onset.values()) / 0.005) * 0.005
-    return (round(ap, 3),) if 0.0 < ap < AP_GRID[0] - 1e-9 else ()
+    # the gate's own step-down, and the ones Balanced and Safest aim for (BALANCED_RISK, SAFEST_RISK of
+    # the onset), so the three priorities have different cuts to choose between even here
+    out = []
+    for share in (sf, BALANCED_RISK, SAFEST_RISK):
+        ap = round(math.floor(min(sf, share) * min(onset.values()) / 0.005) * 0.005, 3)
+        if 0.0 < ap < AP_GRID[0] - 1e-9 and ap not in out:
+            out.append(ap)
+    return tuple(out)
 
 
 def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = None) -> dict:
@@ -274,27 +284,38 @@ def pareto(obj: np.ndarray) -> np.ndarray:
 def choose(g: dict, priority: str, mask: np.ndarray | None = None, tol: float | None = None) -> int | None:
     """The candidate the priority picks among the feasible ones (and the mask).
     time: fastest; balanced: among plans at most BALANCED_TIME_CAP x the fastest, the fastest
-    that leaves >= BALANCED_MARGIN of the tolerance unused, else the one with the most margin
-    (when the machine floor eats the tolerance, 25 % may cost 4-10x the time); accuracy: the
-    fastest within SAFEST_BAND of the tolerance of the least predicted error; tool_life: least wear, then fastest."""
+    that leaves >= BALANCED_MARGIN of the tolerance unused AND keeps its step-down at most
+    BALANCED_RISK of the chatter onset, else the one with the most margin (when the machine floor
+    eats the tolerance, 25 % may cost 4-10x the time); accuracy: within SAFEST_BAND of the tolerance
+    of the least predicted error, the fastest whose step-down is at most SAFEST_RISK of the onset,
+    else the least chatter risk; tool_life: least wear, then fastest.
+
+    Why the chatter margin (round 2: the three gave one plan on most jobs): with a loose tolerance
+    every plan holds the size, so tolerance alone cannot tell Fastest from Balanced or Safest. The
+    step-down against the onset is the other real risk (the onset is estimated or assumed on most
+    machines), and it is what a machinist means by a gentler cut."""
     ok = g["ok"] & (mask if mask is not None else True)
     idx = np.flatnonzero(ok)
     if not len(idx):
         return None
     t, e, w = g["time"][idx], g["err"][idx], g["wear"][idx]
+    risk = np.nan_to_num(np.asarray(g["risk"][idx], float), nan=0.0) if "risk" in g else np.zeros(len(idx))
     if priority == "balanced" and tol is not None:
-        # never more than BALANCED_TIME_CAP x the fastest plan; inside that, the fastest with
-        # the margin, else the most margin there is (a tolerance near the machine floor)
         near = np.flatnonzero(t <= BALANCED_TIME_CAP * t.min() + 1e-9)
         roomy = near[e[near] <= (1.0 - BALANCED_MARGIN) * tol + 1e-12]
-        if len(roomy):
-            return int(idx[roomy[np.lexsort((e[roomy], np.round(t[roomy], 1)))[0]]])
+        calm = roomy[risk[roomy] <= BALANCED_RISK + 1e-9]
+        for pool in (calm, roomy):
+            if len(pool):
+                return int(idx[pool[np.lexsort((e[pool], np.round(t[pool], 1)))[0]]])
         return int(idx[near[np.lexsort((t[near], np.round(e[near] * 1e6)))[0]]])
     if priority == "accuracy" and tol is not None:
         # the most margin, but errors a few microns apart are the same to the person (and inside the
-        # model's own uncertainty): the fastest plan within SAFEST_BAND of the tolerance of the best
+        # model's own uncertainty): within SAFEST_BAND of the tolerance of the best, the gentlest cut
         band = np.flatnonzero(e <= e.min() + max(SAFEST_BAND * tol, 1e-3) + 1e-12)
-        return int(idx[band[np.lexsort((e[band], np.round(t[band], 1)))[0]]])
+        calm = band[risk[band] <= SAFEST_RISK + 1e-9]
+        if len(calm):
+            return int(idx[calm[np.lexsort((e[calm], np.round(t[calm], 1)))[0]]])
+        return int(idx[band[np.lexsort((np.round(t[band], 1), np.round(risk[band], 3)))[0]]])
     if priority == "accuracy" or priority == "balanced":
         key = np.lexsort((t, np.round(e * 1e6)))  # best error to the micron, then fastest
     elif priority == "tool_life":
@@ -430,7 +451,10 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
         mk = masks[f.id] & (extra if extra is not None else True)
         return choose(grids[f.id], f.intent.priority, mk, f.intent.tolerance_mm)
 
-    if spec.single_tool:
+    # one tool for the whole job where it can (a router changes tools by hand and re-zeros Z); a mill
+    # with a tool changer writes every tool into one program, so each feature takes its own best tool
+    # (round 2: on a Haas, "Fastest" was the single-tool plan, slower than its own fastest outline)
+    if spec.single_tool and not m.continuous:
         best = None
         for tk in tools:
             sel = {f.id: pick_one(f, grids[f.id]["tool"] == tk) for f in spec.features}
@@ -470,6 +494,8 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
         fx["open_theses"] = list(OPEN_THESES)
         fx["assembly"] = {tk: assembly(m, tk) for tk in dict.fromkeys(str(t) for t in g["tool"]) if tk in TOOLS}
         if not fx["feasible"]:
+            from intent import refusal
+            fx["refusal"] = refusal.explain(f, spec, g)
             hint = stickout_hint(f, spec, m, g)
             if hint:
                 fx["stickout_hint"] = hint
@@ -508,11 +534,12 @@ OPEN_THESES = (
 )
 
 STICKOUT_STEP_MM = 0.5
-DEFLECTION_WHY = ("tolerance: predicted size error", "min chip / deflection budget")
+# a tool held far out bends and chatters (the onset scales with the stiffness as held): shortening helps both
+DEFLECTION_WHY = ("tolerance: predicted size error", "min chip / deflection budget", "chatter:")
 
 
 def stickout_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | None:
-    """A feature no plan holds, refused on deflection: the longest stick-out (0.5 mm steps, no
+    """A feature no plan holds, refused on deflection or chatter: the longest stick-out (0.5 mm steps, no
     shorter than the flutes) at which some plan holds, per tool held in the library; the first
     tool that has one. Feasibility only grows as the tool shortens, so bisect."""
     from dataclasses import replace
@@ -535,8 +562,8 @@ def stickout_hint(f: Feature, spec: JobSpec, m: M.Machine, g: dict) -> dict | No
         need = math.floor(a / STICKOUT_STEP_MM) * STICKOUT_STEP_MM
         need = max(need, lo)
         return {"tool": tk, "stickout_mm": L0, "needed_mm": round(need, 1),
-                "text": f"Shorten T{tk}'s stick-out from {L0:g} to {need:g} mm to hold "
-                        f"+/-{f.intent.tolerance_mm:g} mm (estimated: cantilever bend scales with stick-out cubed)"}
+                "text": f"Set T{tk} {need:g} mm out of the collet instead of {L0:g} mm to hold "
+                        f"±{f.intent.tolerance_mm:g} mm (estimated: the bend grows with the stick-out cubed)"}
     return None
 
 

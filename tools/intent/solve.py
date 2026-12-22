@@ -449,9 +449,22 @@ def _travel_errors(spec: JobSpec, profile: Profile, jobs: list | None = None) ->
                 if span > need:
                     need, what = span, "The toolpath spans"
         if need > lim + 1e-6:
-            errs.append(f"{what} {need:.1f} mm {names[ax]}, more than this machine's {lim:.0f} mm of travel: "
-                        f"make the part smaller or move every feature onto the part")
+            # the blank itself too big: a smaller part or a bigger machine; the toolpath past the
+            # blank: something reaches off the part (round 2, p-e)
+            fix = ("this part does not fit this machine: cut it on a bigger one, or split it"
+                   if what == "The blank is" else "a feature reaches past the part: move it onto the part")
+            errs.append(f"{what} {need:.1f} mm {names[ax]}, more than this machine's {lim:.0f} mm of travel: {fix}")
     return errs
+
+
+def cut_rank(f: Feature) -> int:
+    """When a feature is cut: 0 facing (the top is made first), 2 an outside profile (it frees the
+    part from the blank), 1 everything inside the part."""
+    if f.kind == "face":
+        return 0
+    if f.kind == "profile" and (f.options or {}).get("side", "outside") != "inside":
+        return 2
+    return 1
 
 
 # A mill cuts a part free on parallels or in a vise: a profile cut to exactly the stock's thickness
@@ -534,8 +547,16 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         if progress:
             progress(0.1 + 0.9 * min(1.0, done[0] / total),
                      f"engagement {done[0]:,}/{total:,} moves")
+    # the part stays part of the blank until the end: facing first, the outside profile (the cut that
+    # frees it) last, within each tool's program and across programs (round 2: a Haas bracket was cut
+    # free on its tabs, then its holes and pocket were machined)
+    for tk in sorted(by_tool, key=lambda k: (max(cut_rank(q.feature) for q in by_tool[k]),
+                                             min(cut_rank(q.feature) for q in by_tool[k]))):
+        plans = by_tool.pop(tk)
+        by_tool[tk] = plans
     for tk, plans in by_tool.items():
-        plans = sorted(plans, key=lambda q: q.dial)  # stable: spec order within a dial; fewest dial changes
+        # stable: spec order within a rank and dial; fewest dial changes inside each rank
+        plans = sorted(plans, key=lambda q: (cut_rank(q.feature), q.dial))
         name = f"{spec.name}-{tk}" if multi else spec.name
         tj = ToolJob(name, replace(TOOLS[tk], router_dial=plans[0].op.tool.router_dial), plans)
         _segments(tj, spec, m, seg_prog)
@@ -581,10 +602,14 @@ def _no_plan(f: Feature, fr: dict, rep: dict) -> dict:
     if fr.get("pin") and fr["pin"].get("refused"):
         return {"feature": f.id, "reason": "pins", "message": f"{f.id}: pins refused: {fr['pin']['refused']}",
                 "rejected": fr["rejected"], "next_test": None}
-    top = list(fr["rejected"].items())[:3]
-    return {"feature": f.id, "reason": "infeasible",
-            "message": f"{f.id}: no plan meets the intent; most common reasons: "
-                       + "; ".join(f"{k} ({v})" for k, v in top),
+    # one plain sentence (intent.refusal); the solver's raw reasons and counts stay in "rejected"
+    ref = fr.get("refusal") or {"text": "no plan holds what was asked", "add": None, "tools": {}}
+    hint = fr.get("stickout_hint")
+    th = fr.get("tolerance_hint")
+    tail = (f" {ref['add']}" if ref.get("add") else
+            f" It holds ±{th['tolerance_mm']:g} mm here." if th else f" {hint['text']}." if hint else "")
+    return {"feature": f.id, "reason": "infeasible", "message": f"{f.id}: {ref['text']}.{tail}",
+            "plain": ref["text"], "add_tool": ref.get("add"), "per_tool": ref.get("tools"),
             "rejected": fr["rejected"], "tried": fr.get("tried"), "next_test": rep.get("next_test") or None}
 
 

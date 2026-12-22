@@ -37,7 +37,29 @@ export const lenDigits = (unit, mmDigits = 2) => (unit === 'in' ? Math.min(4, mm
 export const fmtLen = (mm, unit = 'mm', mmDigits = 2) => (mm == null || !Number.isFinite(+mm) ? '-' : (+mm / (LEN_SCALE[unit] || 1)).toFixed(lenDigits(unit, mmDigits)));
 /** the same with its unit: "1.000 in" */
 export const lenText = (mm, unit = 'mm', mmDigits = 2) => `${fmtLen(mm, unit, mmDigits)} ${unit}`;
+/** the starting plate (width, depth, thickness in mm) in round stock sizes of each unit */
+export const PLATE_DEFAULT = { mm: [80, 50, 6], in: [76.2, 50.8, 6.35] };
 /** a few lengths as "W × D × T unit" */
 export const sizeText = (mms, unit = 'mm', mmDigits = 1) => `${mms.map(v => fmtLen(v, unit, mmDigits)).join(' × ')} ${unit}`;
 /** an arrow-key step in the unit shown, from the step in mm */
 export const lenStep = (unit, mmStep) => (unit === 'in' ? (mmStep >= 1 ? 0.1 : mmStep >= 0.5 ? 0.02 : mmStep >= 0.1 ? 0.005 : 0.001) : mmStep);
+
+// ---- jog chips (Control): round values in the person's units, mm to the server (settings.md 5)
+const STEP_CHIPS = [0.01, 0.1, 1, 10];
+const HOLD_FEEDS = [100, 300, 1000, 2500];
+const STEP_FEEDS = [300, 1000, 2500, 5000, 10000];
+// in inch units the chips are round inch values (the server still gets mm): settings.md 5
+export const STEP_CHIPS_IN = [0.001, 0.01, 0.1, 1].map(v => +(v * 25.4).toFixed(6));
+const HOLD_FEEDS_IN = [4, 12, 40, 100].map(v => +(v * 25.4).toFixed(4));
+const STEP_FEEDS_IN = [12, 40, 100, 200, 400].map(v => +(v * 25.4).toFixed(4));
+/** a jog length or feed in the person's units: lenWord(25.4, 'in') = "1", feedWord(1016, 'in') = "40" */
+export const lenWord = (mm, u) => (u === 'in' ? String(+(mm / 25.4).toFixed(4)) : String(+(+mm).toFixed(3)));
+export const feedWord = (mm, u) => (u === 'in' ? String(+(mm / 25.4).toFixed(mm / 25.4 < 10 ? 1 : 0)) : String(Math.round(mm)));
+export const FEED_U = u => (u === 'in' ? 'in/min' : 'mm/min');
+/** the step chips for the unit, under the server's step cap */
+export function stepChips(u, capMm) { return (u === 'in' ? STEP_CHIPS_IN : STEP_CHIPS).filter(v => v <= capMm + 1e-9); }
+/** the feed chips for the unit and mode, under the cap, with the cap itself last */
+export function feedChips(u, cont, capMm) {
+  const base = u === 'in' ? (cont ? HOLD_FEEDS_IN : STEP_FEEDS_IN) : (cont ? HOLD_FEEDS : STEP_FEEDS);
+  return [...new Set([...base.filter(v => v < capMm), capMm])].filter(v => v > 0);
+}

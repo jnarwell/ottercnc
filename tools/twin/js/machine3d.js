@@ -175,16 +175,9 @@ export function buildMachine(dims) {
     mesh.computeVertexNormals();
     addMesh(parent, mesh, mat, 0, 0, 0);
   }
-  function decal(parent, label, x, y, z, w, h, bg, fg) {
-    const { tx, g } = canvasTex(1024, 128);
-    g.fillStyle = bg;
-    g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = fg;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = "bold 90px Arial, sans-serif";
-    g.fillText(label, 512, 69, 958);
-    addMesh(parent, new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tx }), x, y, z).rotation.x = Math.PI / 2;
+  // a plain label plate: the model stands for any router, so it carries no maker's name
+  function plaque(parent, x, y, z, w, h, bg) {
+    addMesh(parent, new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: bg }), x, y, z).rotation.x = Math.PI / 2;
   }
   // Crossmembers, front and rear lips, ten longitudinal MDF infills and their T-slots.
   for (const y of [front + 25, cy - 150, cy + 150, rear - 25]) box(base, dark, cx, y, -145, 1080, 49, 31);
@@ -313,7 +306,7 @@ export function buildMachine(dims) {
     box(gantry, powder, cx + side * 527, beam - 6, 129, 42, 20, 4);
     fasten(gantry, cx + side * 514, beam - 6, 132);
   }
-  decal(gantry, "S H A P E O K O", cx - 357, 98.1, 92, 225, 21, "#bcc3cc", "#252d35");
+  plaque(gantry, cx - 357, 98.1, 92, 225, 21, "#bcc3cc");
   // Belt path, carrier plate, lead screw and moving clamp.
   box(carriage, dark, 0, 87, 88, 158, 10, 192);
   box(carriage, dark, 0, 87, 185, 106, 10, 28);
@@ -360,7 +353,7 @@ export function buildMachine(dims) {
     box(router, powder, 35 * Math.cos(angle), 35 * Math.sin(angle), 215, 3, 4, 18).rotation.z = angle;
   }
   box(router, red, 0, -35, 198, 18, 4, 11);
-  decal(router, "C A R B I D E", 0, -32.8, 155, 43, 11, "#20252d", "#ffffff");
+  plaque(router, 0, -32.8, 155, 43, 11, "#20252d");
   router.add(taper(32, 20, 17, raw, 0, 0, 54, 36));
   cyl(router, black, 0, 0, 43, 14, 10, "z", 24);
   cyl(router, inset, 0, 0, 34, 12, 14, "z", 6);

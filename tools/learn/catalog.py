@@ -94,21 +94,26 @@ def _s(text: str, ill: str, check: C.Check | None = None) -> SetupStep:
 
 
 PATH_CLEAR = "Nothing in the machine's path"
+KEEP_OUT_TEXT = "The tool outside the keep-out zones"
 _POWER = (_s("Machine connected and Idle", "machine.connected", C.IDLE),)
 _HOME = (_s("Home the machine", "machine.home",
             C.HOMED),)
 
 
-def _dial_setup(axis: str) -> tuple[SetupStep, ...]:
+def _dial_setup(axis: str, block: bool = False) -> tuple[SetupStep, ...]:
     side = "in front of the pin (pin moves -Y into the tip)" if axis == "Y" else "to the right of the pin (pin moves +X into it)"
     return (*_POWER, *_HOME,
             _s("1/4 in pin gauge in the collet", "collet.pin", C.PIN_IN_COLLET),
             _s(f"Dial base on the table, indicator {side}, out of the machine's path", f"dial.mount.{axis.lower()}",
                C.DIAL_PLACED),
-            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
+            _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT),
             _s(f"Plunger along {axis} only: square to the pin face, no side or Z load on the stylus", "dial.plunger_axis",
                C.PLUNGER_AXIS),
-            _s("Jog the pin to about 1 mm from the tip, the tip at the middle of the pin", "dial.approach"),
+            # with a block, the pin touches the block, not the tip: the step says so (hunt2 learn minor 7)
+            *((_s(f"1-2-3 block between pin and tip, 1 in side along {axis}, square", "block.short_side"),
+               _s("Jog the pin to within about 4 mm of the block, the block at the middle of the pin", "dial.approach"))
+              if block else (_s("Jog the pin to about 1 mm from the tip, the tip at the middle of the pin", "dial.approach"),)),
             _s("Camera on the dial face, reading the needle", "camera.dial", C.DIAL_LOCK),
             _s("Clear travel behind the pin for the test", "machine.clear_travel", C.CLEAR_TRAVEL))
 
@@ -119,7 +124,8 @@ def _gauge_setup(axis: str) -> tuple[SetupStep, ...]:
             _s("1/4 in pin gauge in the collet", "collet.pin", C.PIN_IN_COLLET),
             _s(f"Force gauge clamped on the table, its tip facing the pin along {axis} (pin pushes {d}), out of "
                "the machine's path", f"gauge.mount.{axis.lower()}", C.GAUGE_PLACED),
-            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
+            _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT),
             _s(f"Gauge axis along {axis}: the pin must load the gauge tip along its own axis only",
                "gauge.axis", C.GAUGE_AXIS),
             _s("Camera on the gauge display, reading the number", "camera.gauge", C.GAUGE_READABLE),
@@ -130,20 +136,21 @@ def _sound_setup(extra: tuple[SetupStep, ...] = ()) -> tuple[SetupStep, ...]:
     return (_s("Microphone on the machine frame near the spindle, cable clear of the gantry", "mic.mount"),
             _s("Set the microphone gain at the fastest spindle speed you will use, so it does not clip",
                "mic.gain", C.MIC_GAIN_SET),
-            _s("The microphone does not clip", "mic.level", C.MIC_NOT_CLIPPING),
+            _s("The microphone does not clip with the router running", "mic.level", C.MIC_NOT_CLIPPING),
             *extra)
 
 
 def _cut_setup(tool: str, plate: str) -> tuple[SetupStep, ...]:
     return (*_POWER, *_HOME,
-            _s(f"{plate} clamped flat; clamps outside the cut area shown in the preview", "stock.clamp", C.STOCK_CLAMPED),
+            _s(f"{plate} clamped flat; clamps clear of the area the test cuts", "stock.clamp", C.STOCK_CLAMPED),
             _s("Measure the plate thickness in three places; enter the thinnest", "stock.calipers",
                C.PLATE_THICKNESS),
             _s(f"Tool {tool} in the collet", "collet.tool", C.TOOL_IN_COLLET),
             _s("Work zero at the plate's lower-left corner, Z on its top face", "stock.work_zero", C.WORK_ZERO),
-            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
+            _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT),
             _s("Ear protection on", "operator.ears", C.EAR_PROTECTION),
-            _s("Air cut first with Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST))
+            _s("You will air cut the job in Control first, Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST))
 
 
 def _mark_setup() -> tuple[SetupStep, ...]:
@@ -151,15 +158,17 @@ def _mark_setup() -> tuple[SetupStep, ...]:
             _s("Scrap sheet clamped flat over the marked area", "stock.scrap", C.SCRAP_SHEET),
             _s("V-bit (or pen) in the collet", "collet.tool", C.TOOL_IN_COLLET),
             _s("Work zero at the first mark, Z on the sheet's top face", "stock.work_zero", C.WORK_ZERO),
-            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
-            _s("Air cut first with Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST))
+            _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT),
+            _s("You will air cut the job in Control first, Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST))
 
 
 def _probe_setup(extra: tuple[SetupStep, ...] = ()) -> tuple[SetupStep, ...]:
     return (*_POWER, *_HOME,
             _s("Probe set up for this machine", "probe.configured", C.PROBE_CONFIGURED),
             *extra,
-            _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT))
+            _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT))
 
 
 ALL_AXES = tuple(k for k in KEYS if k.startswith(("max_rate", "accel")))
@@ -227,7 +236,7 @@ TESTS: tuple[LearnTest, ...] = (
         ("steps_per_mm_y",),
         "Every size on a part scales with this: 0.1 % off is 0.05 mm over 50 mm.",
         ("dial_indicator", "pin_quarter", "camera", "block_123"),
-        (*_dial_setup("Y"), _s("1-2-3 block between pin and tip, 1 in side along Y, square", "block.short_side")),
+        _dial_setup("Y", block=True),
         20, "low", False, True, ("lost-motion-y",), "suites.scale_block (S1-block-scale)", "scale_y",
         stale_days=365),
     LearnTest(
@@ -235,7 +244,7 @@ TESTS: tuple[LearnTest, ...] = (
         ("steps_per_mm_x",),
         "Every size on a part scales with this: 0.1 % off is 0.05 mm over 50 mm.",
         ("dial_indicator", "pin_quarter", "camera", "block_123"),
-        (*_dial_setup("X"), _s("1-2-3 block between pin and tip, 1 in side along X, square", "block.short_side")),
+        _dial_setup("X", block=True),
         20, "low", False, True, ("lost-motion-x",), "suites.scale_block on X+ (S1-block-scale-X+)", "scale_x",
         stale_days=365),
     LearnTest(
@@ -329,7 +338,8 @@ TESTS: tuple[LearnTest, ...] = (
         (*_POWER, *_HOME, _s("Spindle off; dial on the tram arm at a measured radius", "tram.arm", C.ROUTER_OFF),
          _s("Plunger vertical, on the table only: no side load on the stylus while the arm is turned by hand",
             "dial.plunger_axis", C.PLUNGER_AXIS),
-         _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT)),
+         _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT)),
         15, "low", False, False, ("travel-check",), "operator sweep: dial read at 0 / 90 / 180 / 270 deg", "spindle_tram",
         kinds=("router", "mill"), stale_days=180),
     LearnTest(
@@ -339,9 +349,10 @@ TESTS: tuple[LearnTest, ...] = (
         ("surfacing_bit", "calipers", "clamps", "ear_protection"),
         (*_POWER, *_HOME, _s("Surfacing bit in the collet", "collet.tool", C.TOOL_IN_COLLET),
          _s("Work zero at the board's corner, Z on its highest point", "stock.work_zero", C.WORK_ZERO),
-         _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT),
+         _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT),
          _s("Ear protection on", "operator.ears", C.EAR_PROTECTION),
-         _s("Air cut first with Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST)),
+         _s("You will air cut the job in Control first, Z raised, and watch it end to end", "job.air_cut", C.AIR_CUT_FIRST)),
         30, "medium", False, False, ("spindle-tram",), "facing job checked by prior_art.joblint.lint",
         "surfacing_pass", kinds=("router", "mill")),
     LearnTest(
@@ -353,7 +364,8 @@ TESTS: tuple[LearnTest, ...] = (
         (*_POWER, *_HOME, _s("300 mm rule taped along X", "rule.along_x", C.RULE_ALIGNED),
          _s("Microscope on the spindle mount, graduations in focus", "microscope.focus", C.MICROSCOPE_FOCUS),
          _s("Clear travel along X for the whole run", "machine.clear_travel", C.CLEAR_TRAVEL),
-         _s(PATH_CLEAR, "machine.keep_out", C.KEEP_OUT)),
+         _s(PATH_CLEAR, "machine.path", C.PATH_CLEAR),
+            _s(KEEP_OUT_TEXT, "machine.keep_out", C.KEEP_OUT)),
         25, "low", False, False, ("lost-motion-x",), "axiscomp.mapping.plan_targets + plan_moves (ISO 230-2 style)",
         "axis_error_map_x", kinds=("router", "mill"), stale_days=180),
 )
@@ -406,7 +418,8 @@ TESTS = TESTS + (
 # Haas VMCs (controllers/haas.py, learn/haas_learn.py, learn/haas_passive.py). Studio only reads a
 # Haas, so its tests are reads: what the control reports, and spindle load during the
 # machinist's own programs. Nothing here moves the machine.
-_HAAS_ON = (_s("Haas on the network: Setting 143 set to 5051, or MTConnect on", "haas.network", C.HAAS_ANSWERING),)
+_HAAS_ON = (_s("Haas on the network: MTConnect on, or Setting 143 (MDC) at the port you gave OtterCNC",
+               "haas.network", C.HAAS_ANSWERING),)
 TESTS = TESTS + (
     LearnTest(
         "haas-control", "Read the Haas control",
@@ -454,9 +467,10 @@ def for_kind(kind: str, controller: str | None = None) -> list[LearnTest]:
 
 
 def step_text(s: SetupStep, zone_names: tuple[str, ...] = ()) -> str:
-    """A keep-out step names the machine's zones when it has any; else it reads PATH_CLEAR."""
-    if s.check is C.KEEP_OUT and zone_names:
-        return f"{s.text}, and nothing in its keep-out zones ({', '.join(zone_names)})"
+    """A keep-out step names the machine's zones, or says it has none."""
+    if s.check is C.KEEP_OUT:
+        return f"The tool outside the keep-out zones ({', '.join(zone_names)})" if zone_names else \
+            "The tool outside the keep-out zones (this machine has none set)"
     return s.text
 
 

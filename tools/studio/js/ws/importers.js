@@ -1,6 +1,6 @@
 // SVG and DXF import into sketch entities (work mm, Y up). Supported: SVG rect, circle, ellipse
-// (as polygon), line, polyline, polygon, path (M L H V C S Q T A Z, curves flattened); DXF ASCII
-// LINE, LWPOLYLINE, POLYLINE/VERTEX, CIRCLE, ARC. Anything else is counted and reported.
+// (as polygon), line, polyline, polygon, path (M L H V C S Q T A Z, curves flattened), use; DXF ASCII
+// LINE, LWPOLYLINE, POLYLINE/VERTEX, CIRCLE, ARC, INSERT of a block. Anything else is counted and reported.
 
 let n = 0;
 const id = () => `k${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -13,30 +13,54 @@ export function parseSVG(text) {
   if (!svg || docx.querySelector('parsererror')) throw new Error('not an SVG file');
   const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   const wAttr = svg.getAttribute('width') || '';
-  let scale = 1, note = '1 SVG unit = 1 mm (no physical size in the file)';
+  let scale = 1, note = 'no size in the file: 1 drawing unit read as 1 mm';
   const m = /^([\d.]+)\s*(mm|cm|in|px|pt)?$/.exec(wAttr.trim());
   if (m && vb.length === 4 && vb[2] > 0) {
     const mm = { mm: 1, cm: 10, in: 25.4, px: 25.4 / 96, pt: 25.4 / 72, undefined: 25.4 / 96 }[m[2]];
     scale = (Number(m[1]) * mm) / vb[2];
-    note = `width ${wAttr} over viewBox ${vb[2]}: ${scale.toFixed(4)} mm per unit`;
+    note = Math.abs(scale - 1) < 1e-9 ? '' : `sized from the file's width, ${wAttr}`;
   }
   const H = vb.length === 4 ? vb[1] + vb[3] : Number(svg.getAttribute('height')) || 0;
   const tf = p => [round(p[0] * scale), round((H - p[1]) * scale)];
   const out = [], skipped = {};
   const num = (el, a) => Number(el.getAttribute(a) || 0);
-  for (const el of svg.querySelectorAll('rect, circle, ellipse, line, polyline, polygon, path, text')) {
+  const SHAPES = 'rect, circle, ellipse, line, polyline, polygon, path, text';
+  const bad = tag => { const k = `${tag} with a transform OtterCNC cannot read`; skipped[k] = (skipped[k] || 0) + 1; };
+  // the transform from `el` up to (not including) `stop`: its own and every enclosing group's
+  const chainTo = (el, stop) => { let M = IDENT; const ch = []; for (let a = el; a && a !== stop; a = a.parentElement) if (a.getAttribute && a.getAttribute('transform')) ch.unshift(a.getAttribute('transform')); for (const t of ch) M = mul(M, parseTransform(t)); return M; };
+  // every shape to read with its full transform: drawn shapes, and shapes placed by <use> (round 2, n1)
+  const items = [];
+  for (const el of svg.querySelectorAll(`${SHAPES}, use`)) {
     const tag = el.tagName.toLowerCase();
     if (el.closest('defs, clipPath, mask, symbol')) continue;
-    // the element's own transform and every enclosing group's, outermost first
-    const chain = [];
-    for (let a = el; a && a !== svg; a = a.parentElement) if (a.getAttribute && a.getAttribute('transform')) chain.unshift(a.getAttribute('transform'));
-    let M = IDENT;
-    try { for (const t of chain) M = mul(M, parseTransform(t)); } catch (e) { skipped[`${tag} with a transform OtterCNC cannot read`] = (skipped[`${tag} with a transform OtterCNC cannot read`] || 0) + 1; continue; }
+    let M;
+    try { M = chainTo(el, svg); } catch (e) { bad(tag); continue; }
+    if (tag !== 'use') { items.push([el, M]); continue; }
+    const ref = (el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '').replace(/^#/, '');
+    const tgt = ref && docx.getElementById(ref);
+    if (!tgt) { skipped['use of a missing shape'] = (skipped['use of a missing shape'] || 0) + 1; continue; }
+    const U = mul(M, [1, 0, 0, 1, num(el, 'x'), num(el, 'y')]);
+    const inner = tgt.matches(SHAPES) ? [tgt] : [...tgt.querySelectorAll(SHAPES)];
+    for (const t of inner) {
+      try { items.push([t, mul(U, t === tgt ? chainTo(t, t.parentElement) : chainTo(t, tgt.parentElement))]); } catch (e) { bad(t.tagName.toLowerCase()); }
+    }
+  }
+  for (const [el, M] of items) {
+    const tag = el.tagName.toLowerCase();
     const T = p => tf(apply(M, p));
     const sim = similarity(M); // {s} when M keeps circles circles and rects axis-aligned rects
     if (tag === 'rect') {
       const x = num(el, 'x'), y = num(el, 'y'), w = num(el, 'width'), hh = num(el, 'height');
-      if (sim && sim.axis) {
+      // rounded corners (rx, ry; one given means both, each at most half the side): an outline of arcs
+      let rx = el.hasAttribute('rx') ? num(el, 'rx') : null, ry = el.hasAttribute('ry') ? num(el, 'ry') : null;
+      if (rx == null) rx = ry; if (ry == null) ry = rx;
+      rx = Math.min(Math.max(rx || 0, 0), w / 2); ry = Math.min(Math.max(ry || 0, 0), hh / 2);
+      if (rx > 0 && ry > 0) {
+        const pts = [];
+        const q = (cx, cy, a0) => { for (let i = 0; i <= SEG; i++) { const a = a0 + (i / SEG) * (Math.PI / 2); pts.push(T([cx + rx * Math.cos(a), cy + ry * Math.sin(a)])); } };
+        q(x + w - rx, y + ry, -Math.PI / 2); q(x + w - rx, y + hh - ry, 0); q(x + rx, y + hh - ry, Math.PI / 2); q(x + rx, y + ry, Math.PI);
+        out.push({ id: id(), kind: 'poly', closed: true, pts });
+      } else if (sim && sim.axis) {
         const a = T([x, y]), b = T([x + w, y + hh]);
         out.push({ id: id(), kind: 'rect', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: round(Math.abs(b[0] - a[0])), h: round(Math.abs(b[1] - a[1])) });
       } else out.push({ id: id(), kind: 'poly', closed: true, pts: [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]].map(T) });
@@ -188,34 +212,96 @@ function arcPoints(p0, p1, rx, ry, large, sweep) {
   return Array.from({ length: SEG }, (_, k) => { const a = a0 + ((a1 - a0) * (k + 1)) / SEG; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
 }
 
-/** ASCII DXF → {entities, skipped, note}. Units from $INSUNITS (4 = mm, 1 = in), default mm. */
+// DXF $INSUNITS codes (AutoCAD DXF reference, HEADER section): mm per drawing unit. 0 is "unitless".
+const DXF_UNITS = { 1: [25.4, 'inches'], 2: [304.8, 'feet'], 4: [1, 'mm'], 5: [10, 'cm'], 6: [1000, 'metres'],
+  8: [25.4e-6, 'microinches'], 9: [0.0254, 'mils'], 10: [914.4, 'yards'], 13: [0.001, 'microns'], 14: [100, 'decimetres'] };
+// group codes that carry a number (coordinates, sizes, angles, flags, counts)
+const DXF_NUMERIC = c => (c >= 10 && c <= 59) || (c >= 60 && c <= 99) || (c >= 140 && c <= 147) || (c >= 210 && c <= 239);
+
+/** ASCII DXF → {entities, skipped, note}. Units from $INSUNITS; a file with none (or 0, unitless) is
+ *  read as mm and the note says so. Blocks placed with INSERT come in at their place, scale and turn.
+ *  A damaged file (text where a number belongs, a section that never ends) is refused, not guessed. */
 export function parseDXF(text) {
   const L = text.split(/\r?\n/);
+  if (L.length && L[L.length - 1].trim() === '') L.pop();
   const pairs = [];
-  for (let i = 0; i + 1 < L.length; i += 2) pairs.push([Number(L[i].trim()), L[i + 1].trim()]);
+  for (let i = 0; i + 1 < L.length; i += 2) {
+    const c = Number(L[i].trim());
+    if (!Number.isInteger(c)) throw new Error(`this DXF is damaged: line ${i + 1} should be a group code and reads "${L[i].trim().slice(0, 20)}"`);
+    pairs.push([c, L[i + 1].trim(), i + 2]);
+  }
   if (!pairs.some(([c, v]) => c === 0 && v === 'SECTION')) throw new Error('not an ASCII DXF file');
-  let scale = 1, note = 'DXF units: mm (no $INSUNITS)';
+  for (const [c, v, ln] of pairs) {
+    if (DXF_NUMERIC(c) && (v === '' || !Number.isFinite(Number(v)))) throw new Error(`this DXF is damaged: line ${ln} should be a number and reads "${v.slice(0, 20)}"`);
+  }
+  const ends = pairs.filter(([c, v]) => c === 0 && v === 'ENDSEC').length, starts = pairs.filter(([c, v]) => c === 0 && v === 'SECTION').length;
+  if (ends < starts) throw new Error('this DXF is cut short: a section never ends. Save it again from the drawing program');
+  let scale = 1, note = 'no units in the file: read as mm';
   const iu = pairs.findIndex(([c, v]) => c === 9 && v === '$INSUNITS');
-  if (iu >= 0 && pairs[iu + 1]) { const u = Number(pairs[iu + 1][1]); scale = { 1: 25.4, 4: 1, 5: 10, 6: 1000 }[u] || 1; note = `DXF units code ${u}: ${scale} mm per unit`; }
-  const out = [], skipped = {};
+  if (iu >= 0 && pairs[iu + 1]) {
+    const u = Number(pairs[iu + 1][1]);
+    if (u !== 0) {
+      if (!DXF_UNITS[u]) throw new Error(`this DXF is drawn in units OtterCNC does not know (code ${u}). Save it in mm or inches`);
+      [scale] = DXF_UNITS[u];
+      note = u === 4 ? '' : `read in ${DXF_UNITS[u][1]}`;
+    }
+  }
+  const skipped = {};
+  const s = v => round(v * scale);
+  // BLOCKS: name -> raw entities (drawing units, block coordinates)
+  const blocks = {};
+  let b = pairs.findIndex(([c, v]) => c === 2 && v === 'BLOCKS');
+  if (b >= 0) {
+    let cur = null;
+    for (let k = b + 1; k < pairs.length; k++) {
+      const [c, v] = pairs[k];
+      if (c === 0 && v === 'ENDSEC') break;
+      if (c === 0 && v === 'BLOCK') {
+        let j = k + 1; const props = [];
+        for (; j < pairs.length && pairs[j][0] !== 0; j++) props.push(pairs[j]);
+        const nm = (props.find(q => q[0] === 2) || [0, ''])[1];
+        const base = [Number((props.find(q => q[0] === 10) || [0, 0])[1]), Number((props.find(q => q[0] === 20) || [0, 0])[1])];
+        const end = pairs.findIndex((q, qi) => qi > k && q[0] === 0 && q[1] === 'ENDBLK');
+        if (end < 0) throw new Error('this DXF is cut short: a block never ends');
+        cur = { base, items: rawEntities(pairs, j, end, skipped, blocks, scale) };
+        blocks[nm] = cur;
+        k = end;
+      }
+    }
+  }
+  const out = [];
   let k = pairs.findIndex(([c, v]) => c === 2 && v === 'ENTITIES');
   if (k < 0) return { entities: out, skipped, note };
-  const s = v => round(v * scale);
-  while (++k < pairs.length) {
+  const endE = pairs.findIndex((q, qi) => qi > k && q[0] === 0 && q[1] === 'ENDSEC');
+  const top = rawEntities(pairs, k + 1, endE, skipped, blocks, scale);
+  for (const e of top) {
+    if (e.kind === 'circle') out.push({ id: id(), kind: 'circle', cx: s(e.cx), cy: s(e.cy), r: s(e.r) });
+    else if (e.kind === 'arc') out.push({ id: id(), kind: 'poly', closed: false, pts: arcPts(e.cx, e.cy, e.r, e.a0, e.a1, scale).map(p => [s(p[0]), s(p[1])]) });
+    else out.push({ id: id(), kind: 'poly', closed: e.closed, pts: e.pts.map(p => [s(p[0]), s(p[1])]) });
+  }
+  return { entities: out.filter(e => e.kind !== 'poly' || e.pts.length >= 2), skipped, note };
+}
+
+/** the entities between pairs[from] and pairs[to] in drawing units: {kind circle|arc|poly}; INSERTs
+ *  of a block defined earlier in BLOCKS are expanded (place, scale, turn); k0: mm per unit */
+function rawEntities(pairs, from, to, skipped, blocks = {}, k0 = 1) {
+  const out = [];
+  for (let k = from; k < to; k++) {
     const [c, v] = pairs[k];
-    if (c === 0 && v === 'ENDSEC') break;
     if (c !== 0) continue;
     const props = [];
     let j = k + 1;
-    for (; j < pairs.length && pairs[j][0] !== 0; j++) props.push(pairs[j]);
-    const get = code => { const p = props.find(q => q[0] === code); return p ? Number(p[1]) : 0; };
-    if (v === 'LINE') out.push({ id: id(), kind: 'poly', closed: false, pts: [[s(get(10)), s(get(20))], [s(get(11)), s(get(21))]] });
-    else if (v === 'CIRCLE') out.push({ id: id(), kind: 'circle', cx: s(get(10)), cy: s(get(20)), r: s(get(40)) });
-    else if (v === 'ARC') {
-      const cx = get(10), cy = get(20), r = get(40);
+    for (; j < to && pairs[j][0] !== 0; j++) props.push(pairs[j]);
+    const get = (code, dflt = 0) => { const p = props.find(q => q[0] === code); return p ? Number(p[1]) : dflt; };
+    if (v === 'LINE') out.push({ kind: 'poly', closed: false, pts: [[get(10), get(20)], [get(11), get(21)]] });
+    else if (v === 'CIRCLE') {
+      if (!(get(40) > 0)) throw new Error(`this DXF is damaged: a circle has radius ${get(40)} (line ${pairs[k][2]})`);
+      out.push({ kind: 'circle', cx: get(10), cy: get(20), r: get(40) });
+    } else if (v === 'ARC') {
+      if (!(get(40) > 0)) throw new Error(`this DXF is damaged: an arc has radius ${get(40)} (line ${pairs[k][2]})`);
       let a0 = (get(50) * Math.PI) / 180, a1 = (get(51) * Math.PI) / 180;
       if (a1 < a0) a1 += 2 * Math.PI;
-      out.push({ id: id(), kind: 'poly', closed: false, pts: arcPts(cx, cy, r, a0, a1, scale).map(p => [s(p[0]), s(p[1])]) });
+      out.push({ kind: 'arc', cx: get(10), cy: get(20), r: get(40), a0, a1 });
     } else if (v === 'LWPOLYLINE') {
       // vertices in order: 10 starts one, 20 its y, 42 its bulge (the arc to the next vertex)
       const verts = [];
@@ -225,22 +311,37 @@ export function parseDXF(text) {
         else if (pc === 42 && verts.length) verts[verts.length - 1][2] = Number(pv);
       }
       const closed = (get(70) & 1) === 1;
-      out.push({ id: id(), kind: 'poly', closed, pts: bulgePts(verts, closed, scale).map(p => [s(p[0]), s(p[1])]) });
+      out.push({ kind: 'poly', closed, pts: bulgePts(verts, closed, k0) });
     } else if (v === 'POLYLINE') {
       const closed = (get(70) & 1) === 1, verts = [];
       let q = j;
-      while (q < pairs.length && !(pairs[q][0] === 0 && pairs[q][1] === 'SEQEND')) {
+      while (q < to && !(pairs[q][0] === 0 && pairs[q][1] === 'SEQEND')) {
         if (pairs[q][0] === 0 && pairs[q][1] === 'VERTEX') {
-          let x = 0, y = 0, b = 0;
-          for (let r = q + 1; r < pairs.length && pairs[r][0] !== 0; r++) { if (pairs[r][0] === 10) x = Number(pairs[r][1]); if (pairs[r][0] === 20) y = Number(pairs[r][1]); if (pairs[r][0] === 42) b = Number(pairs[r][1]); }
-          verts.push([x, y, b]);
+          let x = 0, y = 0, bb = 0;
+          for (let r = q + 1; r < to && pairs[r][0] !== 0; r++) { if (pairs[r][0] === 10) x = Number(pairs[r][1]); if (pairs[r][0] === 20) y = Number(pairs[r][1]); if (pairs[r][0] === 42) bb = Number(pairs[r][1]); }
+          verts.push([x, y, bb]);
         }
         q++;
       }
-      out.push({ id: id(), kind: 'poly', closed, pts: bulgePts(verts, closed, scale).map(p => [s(p[0]), s(p[1])]) });
+      out.push({ kind: 'poly', closed, pts: bulgePts(verts, closed, k0) });
       j = q;
-    } else if (!['SEQEND', 'VERTEX'].includes(v)) skipped[v] = (skipped[v] || 0) + 1;
+    } else if (v === 'INSERT') {
+      const nm = (props.find(q => q[0] === 2) || [0, ''])[1];
+      const blk = blocks[nm];
+      if (!blk) { skipped['block with no drawing'] = (skipped['block with no drawing'] || 0) + 1; k = j - 1; continue; }
+      const sx = get(41, 1), sy = get(42, 1), th = (get(50) * Math.PI) / 180, ix = get(10), iy = get(20);
+      const cs = Math.cos(th), sn = Math.sin(th);
+      const T = ([x, y]) => { const u = (x - blk.base[0]) * sx, w = (y - blk.base[1]) * sy; return [ix + u * cs - w * sn, iy + u * sn + w * cs]; };
+      const uniform = Math.abs(Math.abs(sx) - Math.abs(sy)) < 1e-9;
+      for (const e of blk.items) {
+        if (e.kind === 'circle' && uniform) { const [x, y] = T([e.cx, e.cy]); out.push({ kind: 'circle', cx: x, cy: y, r: e.r * Math.abs(sx) }); }
+        else if (e.kind === 'circle' || e.kind === 'arc') {
+          const pts = e.kind === 'circle' ? arcPts(e.cx, e.cy, e.r, 0, 2 * Math.PI, k0 * Math.abs(sx)) : arcPts(e.cx, e.cy, e.r, e.a0, e.a1, k0 * Math.abs(sx));
+          out.push({ kind: 'poly', closed: e.kind === 'circle', pts: (e.kind === 'circle' ? pts.slice(0, -1) : pts).map(T) });
+        } else out.push({ kind: 'poly', closed: e.closed, pts: e.pts.map(T) });
+      }
+    } else if (!['SEQEND', 'VERTEX', 'ENDBLK', 'BLOCK'].includes(v)) skipped[v] = (skipped[v] || 0) + 1;
     k = j - 1;
   }
-  return { entities: out.filter(e => e.kind !== 'poly' || e.pts.length >= 2), skipped, note };
+  return out;
 }

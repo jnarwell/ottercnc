@@ -6,7 +6,7 @@
 import { h, icon, fmt } from '../core/dom.js';
 import { button } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
-import { planWords, paramWord, plannedChoices, worstError, planErrors, loosenTargets } from './flow_logic.js';
+import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary } from './flow_logic.js';
 import { toast } from '../ui/overlay.js';
 import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
@@ -91,21 +91,33 @@ export function planStep(app, job) {
     const r = mine();
     const res = r.results[(job.doc().job.plan || {}).alt] || r.results.balanced || Object.values(r.results)[0];
     if (!res) return;
-    for (const e of planErrors(res, job.doc())) job.card({ key: `plan:err:${e}`, kind: 'bad', title: 'The plan cannot hold this', text: e,
-      actions: [{ label: 'Loosen what matters', run: () => loosen() }, { label: 'Try Safest', run: () => choose('accurate') }] });
+    // one card per reason, the features that share it named together, and only the actions that can help
+    const canLoosen = loosenTargets(r.results, job.doc()).length > 0;
+    const cur = (job.doc().job.plan || {}).alt;
+    const safer = r.results.accurate && cur !== 'accurate' && plannedChoices(r.results.accurate).length > plannedChoices(res).length;
+    for (const g of refusalGroups(res, job.doc())) {
+      const acts = [];
+      if (g.add || /Tool library|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open the tool library', kind: 'primary', run: openTools });
+      if (canLoosen && /tighter than this machine|bends more/.test(g.text)) acts.push({ label: 'Loosen what matters', run: () => loosen() });
+      if (safer) acts.push({ label: 'Try Safest', run: () => choose('accurate') });
+      if (g.fids.length) acts.push({ label: 'Back to the part', run: () => job.go('part') });
+      job.card({ key: `plan:err:${g.text}|${g.add || ''}`, kind: 'bad', title: g.fids.length > 1 ? `${g.fids.length} features cannot be planned` : 'This cannot be planned', text: refusalText(g), actions: acts });
+    }
     const off = res.not_in_library || [];
     if (off.length) job.card({ key: 'plan:offlib', kind: 'warn', title: `Not in your tool library: ${off.map(k => (/^\d+$/.test(String(k)) ? `T${k}` : k)).join(', ')}`,
       text: 'This plan uses a cutter your library does not list (or has none left of). Add it to the library if you have it, or plan again so the planner picks from what you own.',
-      actions: [{ label: 'Open the tool library', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
+      actions: [{ label: 'Open the tool library', run: openTools }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
     // a plan from typical values: one chip on the plan, not a card (the server's sentence is its tooltip)
     for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
     const nt = res.next_test;
     if (nt && nt.test && nt.share_of_variance > 0.2) {
       const testId = String(nt.test).split(':')[1];
-      job.card({ key: 'plan:learn', title: 'One test would tighten this plan', text: `Your machine's ${paramWord(nt.param)} is ${nt.confidence} and makes up ${Math.round(nt.share_of_variance * 100)} % of this plan's uncertainty. A Learn test on your machine would tighten the plan (and every plan after it).`,
+      job.card({ key: 'plan:learn', title: 'One test would tighten this plan', text: `Your machine's ${paramWord(nt.param)} is ${({ default: 'a default value', estimated: 'an estimate', assumed: 'assumed' })[nt.confidence] || nt.confidence} and makes up ${Math.round(nt.share_of_variance * 100)} % of this plan's uncertainty. A Learn test on your machine would tighten the plan (and every plan after it).`,
         actions: [{ label: 'Run the test', kind: 'primary', icon: 'wizard', run: () => { app.setTab('machines'); app.views.machines.select(job.doc().machine); setTimeout(() => app.views.machines.startTest(testId), 400); } }, { label: 'Not now', run: () => job.clearCards('plan:learn') }] });
     }
   }
+
+  function openTools() { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); }
 
   function render() {
     const doc = job.doc();
@@ -136,18 +148,27 @@ export function planStep(app, job) {
         b.addEventListener('click', () => { choose(a); job.clearCards('plan:'); questions(); job.paint(); });
         return b;
       })));
+      // say it when two of them came out as one plan, so the cards do not look broken
+      const sig = a => JSON.stringify(Object.entries(r.results[a].choices || {}).map(([k, c]) => [k, c && c.pins]));
+      const same = [];
+      for (let i = 1; i < have.length; i++) for (let k = 0; k < i; k++) if (sig(have[i][0]) === sig(have[k][0]) && plannedChoices(r.results[have[i][0]]).length) { same.push(`${have[i][1]} is the same plan as ${have[k][1]}`); break; }
+      if (same.length && !busy.length) parts.push(h('div', { class: 'note' }, `${same.join('; ')}: the planner found no gentler cut that differs on this job.`));
     }
     // no alternative planned anything: say why, in the server's words, where the plan would be
     if (have.length && !busy.length && have.every(([a]) => !plannedChoices(r.results[a]).length)) {
-      // the server's no_plan rows: its message (feature ids as names) and its next test as the one action
+      // the server's no_plan rows, said once over the three strategies, features with one reason together
+      const groups = refusalGroups(have.map(([a]) => r.results[a]), doc);
       const rows = have.flatMap(([a]) => r.results[a].no_plan || []);
-      const why = rows.length ? [...new Set(planErrors({ errors: rows.map(x => x.message) }, doc))] : [...new Set(have.flatMap(([a]) => planErrors(r.results[a], doc)))];
       const nt = (rows.find(x => x.next_test && x.next_test.test) || {}).next_test;
       const toMachines = () => { app.setTab('machines'); app.views.machines.select(doc.machine); };
+      const tools = groups.some(g => g.add || /Tool library|too wide|reaches|wider than/.test(g.text));
+      const canLoosen = loosenTargets(r.results, doc).length > 0;
       parts.push(h('div', { class: 'card bad noplan' }, h('b', {}, `No plan on ${machineName(doc)}`),
-        h('ul', {}, (why.length ? why : ['nothing holds what you asked for']).map(w => h('li', {}, plainError(w)))),
-        h('div', { class: 'row wrap' }, nt ? button(`Measure ${keyWords(nt.param || nt.test).toLowerCase()}`, { icon: 'wizard', kind: 'primary', tip: 'The test that would most help this plan', onClick: toMachines })
-          : button('Loosen what matters', { onClick: () => loosen() }))));
+        h('ul', {}, (groups.length ? groups.map(refusalText) : ['Nothing holds what you asked for.']).map(w => h('li', {}, w))),
+        h('div', { class: 'row wrap' }, tools ? button('Open the tool library', { kind: 'primary', onClick: openTools }) : null,
+          canLoosen ? button('Loosen what matters', { onClick: () => loosen() }) : null,
+          nt && !tools ? button(`Measure ${keyWords(nt.param || nt.test).toLowerCase()}`, { icon: 'wizard', tip: 'The test that would most help this plan', onClick: toMachines }) : null,
+          button('Back to the part', { onClick: () => job.go('part') }))));
     }
     const res = chosen && r.results[chosen.alt];
     if (res && plannedChoices(res).length) {
@@ -156,12 +177,13 @@ export function planStep(app, job) {
       const typ = (res.warnings || []).find(x => /^this plan rests on default values/.test(x));
       parts.push(h('div', { class: 'planwords' }, h('h3', {}, `The plan (${(ALTS.find(x => x[0] === chosen.alt) || [])[1]})`, typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null),
         h('p', {}, `Cut from ${matName}, a blank of at least ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm, ${doc.job.quantity > 1 ? `${doc.job.quantity} parts, ` : ''}about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
-        h('ol', {}, planWords(res, doc).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text))),
+        h('ol', {}, planWords(res, doc).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
+          refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, refusalText(g)))),
         h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: res.ok ? '' : 'The plan cannot hold everything yet', onClick: () => job.go('setup') }))));
       const sv = searchView(res, doc);
       if (sv) parts.push(sv);
       parts.push(hoodEl(res, doc));
-    } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${chosen.alt}, about ${fmtSecs(chosen.time_s)}. Studio keeps a plan's moves only while it is open: plan again to see them and write the job.`));
+    } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${planSummary(chosen)}. The plan's moves are kept only while the job is open: plan again to see them and write the job.`));
     return h('div', { class: 'planview' }, parts);
   }
   function inputsEl(doc) {
@@ -232,6 +254,8 @@ export function planStep(app, job) {
         colorOf: previewColour, dashed: i => (previewTrack.segs[i + 1] || {}).kind === 'air' } };
     },
     results: () => mine().results,
+    /** the header's priority: the three are planned together, so pick that one when it is planned (true) */
+    pick(alt) { if (!mine().results[alt]) return false; choose(alt); job.clearCards('plan:'); questions(); return true; },
     reload,
   };
   /** after a restart: the kept plan from the server, so Setup can write it without planning again */

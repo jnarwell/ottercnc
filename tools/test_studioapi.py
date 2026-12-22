@@ -225,14 +225,18 @@ def test_export_import_roundtrip_and_library(server):
     code, f = req(port, "GET", f"/api/studio/machines/{s['added']}/export")
     assert code == 200 and f["format"] == "studio-machine-profile"
     code, s2 = req(port, "POST", "/api/studio/machines", {"from": "file", "file": f})
-    assert code == 200 and s2["added"] != s["added"] and s2["added"].startswith(s["added"])
+    # the same file again finds the machine instead of adding a copy (round 2, N6)
+    assert code == 200 and s2["added"] == s["added"] and s2["already_here"] == [s["added"]]
     code, e = req(port, "POST", "/api/studio/machines", {"from": "file", "file": {"format": "nope"}})
     assert code == 400
     code, lib = req(port, "GET", "/api/studio/library")
     assert any(x["source"] == "template" for x in lib["profiles"])
     key = next(x["key"] for x in lib["profiles"] if x["key"] == "template-mill")
     code, s3 = req(port, "POST", "/api/studio/machines", {"from": "library", "key": key})
-    assert code == 200 and len(s3["machines"]) == 3
+    assert code == 200 and len(s3["machines"]) == 2
+    # hunt 2 (beginner P5): a preset reads "Started from the stock profile", not "imported"
+    events = lambda mid: [((r.get("evidence") or {}).get("event")) for r in req(port, "GET", f"/api/studio/machines/{mid}/page")[1]["history"]]
+    assert "example" in events(s3["added"]) and "imported" not in events(s3["added"])
 
 
 # ---------------------------------------------------------------- imported G-code

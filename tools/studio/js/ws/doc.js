@@ -263,6 +263,12 @@ export function outline(f) {
   if (g.rect) { const [x0, y0, x1, y1] = g.rect; return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], ...islandRings(g)]; }
   if (g.polygon) return [[...g.polygon, g.polygon[0]], ...islandRings(g)];
   if (g.cx != null) return [Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * Math.PI * 2; return [g.cx + (g.dia / 2) * Math.cos(a), g.cy + (g.dia / 2) * Math.sin(a)]; })];
+  if (g.a && g.b && g.width > 0) {  // a slot of a drawn width: the line widened, round ends
+    const [ax, ay] = g.a, [bx, by] = g.b, r = g.width / 2, t = Math.atan2(by - ay, bx - ax);
+    const arc = (cx, cy, a0) => Array.from({ length: 17 }, (_, i) => { const a = a0 + (i / 16) * Math.PI; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+    const ring = [...arc(bx, by, t - Math.PI / 2), ...arc(ax, ay, t + Math.PI / 2)];
+    return [[...ring, ring[0]]];
+  }
   if (g.a && g.b) return [[g.a, g.b]];
   if (g.paths) return g.paths;
   if (g.text != null) { const w = String(g.text).length * g.cap_height * 0.72, x = g.x, y = g.y, hh = g.cap_height; return [[[x, y], [x + w, y], [x + w, y + hh], [x, y + hh], [x, y]]]; }

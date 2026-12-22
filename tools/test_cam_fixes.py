@@ -189,6 +189,7 @@ def test_a_sphere_step_is_not_a_part():
     # a plate with a hole still comes in
     r = step_to_draft(_step_b64(lambda bd: bd.Box(40, 30, 6) - bd.Cylinder(3, 6)), "plate.step")
     assert r["draft"]["thickness"] == pytest.approx(6) and r["draft"]["holes"]
+    assert "material" not in r["draft"]  # nobody picked one: the job keeps its own (round 2)
 
 
 # ---- strategy numbers a machinist believes
@@ -284,3 +285,14 @@ def test_ramp_check_catches_plunges_after_the_fast_sweep():
     path += [(10, 25, -1, 300), (10, 5, -1, 300), (10, 15, 2, 2000), (10, 15, -1, 100), (10, 15, 2, 2000), (30, 15, 2, 2000), (30, 15, -1, 100)]
     bad, _ = SS.check(path, t, st)
     assert [round(e.x) for e in bad] == [30], bad
+
+
+def test_a_damaged_step_says_so_not_no_thickness():
+    """Round 2, m8: a cut-short STEP file came back as "the part has no thickness"."""
+    import base64
+    from studioapi.stepimport import StepError, step_to_draft
+    b64 = lambda t: base64.b64encode(t).decode()  # noqa: E731
+    with pytest.raises(StepError, match="cut short or damaged"):
+        step_to_draft(b64(b"ISO-10303-21;\nHEADER;\nbroken\n"), "corrupt.step")
+    with pytest.raises(StepError, match="is not a STEP file"):
+        step_to_draft(b64(b"solid x\nendsolid\n"), "x.step")

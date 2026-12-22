@@ -283,6 +283,36 @@ def _resume_execute(app, params: dict, body: dict) -> dict:
     return {"resumed": True, "at": time.time()}
 
 
+# ---------------------------------------------------------------- work zero (no motion, but it moves every later cut)
+def _wz_args(params: dict) -> tuple[str, list | None]:
+    axes = str(params.get("axes", "")).upper()
+    if axes not in ("XY", "Z", "XYZ"):
+        raise ActionRefused("axes: 'xy', 'z' or 'xyz'")
+    mp = params.get("mpos")
+    if mp is not None and (not isinstance(mp, list) or len(mp) != 3):
+        raise ActionRefused("mpos: [x, y, z] in machine mm, or leave it out for the current position")
+    return axes, mp
+
+
+def _wz_preview(app, params: dict) -> Preview:
+    axes, mp = _wz_args(params)
+    _busy_guard(app)
+    at = [round(float(v), 3) for v in mp] if mp is not None else _mpos(app)
+    cur = {a: app.svc.work_zero.get(a) for a in "XYZ"}
+    new = {a: (at["XYZ".index(a)] if a in axes else cur[a]) for a in "XYZ"}
+    fmt = lambda z: ", ".join(f"{a} {'unset' if z[a] is None else f'{z[a]:.3f}'}" for a in "XYZ")
+    return Preview(f"Set work zero ({axes.lower()})",
+                   (f"now: {fmt(cur)}", f"after: {fmt(new)}", "no motion; every later cut is placed from this zero"),
+                   {"axes": axes, "at_mpos": at, "before": cur, "after": new},
+                   digest(["workzero", axes, at, cur]))
+
+
+def _wz_execute(app, params: dict, body: dict) -> dict:
+    axes, mp = _wz_args(params)
+    body = {"axes": axes} if mp is None else {"axes": axes, "mpos": mp}
+    return {"work_zero": app.twin.set_work_zero(body)}
+
+
 register_action(Action("home", "Home the machine ($H). Needs: connected.", _home_preview, _home_execute, {}))
 register_action(Action("unlock", "Clear the controller's alarm lock ($X); no motion.", _unlock_preview,
                        _unlock_execute, {}))
@@ -302,3 +332,6 @@ register_action(Action("job.run", "Run the loaded job: air or real (real needs t
 register_action(Action("job.continue", "Continue a job waiting at an M0 pause.", _continue_preview,
                        _continue_execute, {}))
 register_action(Action("motion.resume", "Resume a held job or move.", _resume_preview, _resume_execute, {}))
+register_action(Action("workzero.set", "Set work zero at the current position or a given MPos. No motion, but every "
+                       "later cut is placed from it, so a person approves it.", _wz_preview, _wz_execute,
+                       {"axes": "xy|z|xyz", "mpos": "[x, y, z] machine mm, optional (default: where the machine is)"}))

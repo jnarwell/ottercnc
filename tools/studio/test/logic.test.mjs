@@ -7,7 +7,7 @@ import { newDoc, toJobSpec, sketchToFeature, addFeature, removeFeature, addSetup
 import { createHeightmap, simulateTo, pathIssues, allowedRegions } from '../js/ws/stocksim.js';
 import { parseDXF, pathToPolys } from '../js/ws/importers.js';
 import * as T from '../js/tabmodel.js';
-import { stepStates, markStale, planWords, paramWord, setupProgress, checkRows, nominal, snippets, SETUP_ITEMS } from '../js/views/flow_logic.js';
+import { stepStates, markStale, planWords, paramWord, setupProgress, checkRows, nominal, snippets, SETUP_ITEMS, fmtSecs } from '../js/views/flow_logic.js';
 import { mattersIntent, asCircle, draftFromPolys, parseSTL, draftFromMesh } from '../js/views/part_import.js';
 
 // a document with the three features the old sample had (pocket, hole, slot): fixtures only live
@@ -274,6 +274,11 @@ test('assistant snippets: the app\'s own launch command, token only when pairing
   assert.match(off[0][2], /-- "C:\\Program Files\\OtterCNC\\OtterCNC.exe" --mcp$/);
   assert.deepEqual(JSON.parse(off[1][2]).ottercnc.env, { STUDIO_AGENT: 'Cursor' });
   assert.ok(!off[3][2].includes('STUDIO_AGENT'));
+  assert.equal(off[3][2], '& "C:\\Program Files\\OtterCNC\\OtterCNC.exe" --mcp');
+  // hunt 2: cmd's `set K=v && ...` stored "v " (trailing space) and the token was refused
+  const win = snippets({ launch: { command: 'C:\\OtterCNC\\OtterCNC.exe', args: ['--mcp'], env: { STUDIO_TOKEN: 'abc' } }, platform: 'win' });
+  assert.equal(win[3][2], `$env:STUDIO_TOKEN='abc'; & "C:\\OtterCNC\\OtterCNC.exe" --mcp`);
+  assert.ok(!/abc\s/.test(win[3][2]), 'no space after the token');
 });
 
 test('imports: what matters maps to tolerance; drawings and meshes become drafts', () => {
@@ -313,4 +318,12 @@ test('job tabs stop at the number the settings keep, so the tab list always save
   assert.equal(T.full(m, 'another'), true, 'one more would be refused');
   assert.equal(T.full(m, 'j3'), false, 'an open job only takes focus');
   assert.equal(T.full(T.closeTab(m, T.jobId('j0')), 'another'), false);
+});
+
+test('hunt 2: durations never read "6 min 60 s"', () => {
+  assert.equal(fmtSecs(419.6), '7 min 00 s');
+  assert.equal(fmtSecs(59.6), '1 min 00 s');
+  assert.equal(fmtSecs(59.4), '59 s');
+  assert.equal(fmtSecs(796), '13 min 16 s');
+  assert.equal(fmtSecs(null), '-');
 });

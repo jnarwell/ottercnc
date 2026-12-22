@@ -85,6 +85,24 @@ VALUE_OPTS = ("--machine", "--data-root")
 FLAG_OPTS = ("--portd", "--ideal", "--debug", "--smoke-test", "--log-file")
 
 
+USAGE = ("usage: OtterCNC [--machine simulator|usb] [--data-root PATH] [--portd] [--ideal] [--debug]\n"
+         "                [--smoke-test] [--log-file] [FILE ...]\n"
+         "       OtterCNC --mcp [--data-root PATH]   the AI assistant's server on stdio")
+
+
+def _unknown_options(args: list[str]) -> list[str]:
+    """Options this app does not know (their values skipped)."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in VALUE_OPTS:
+            skip = True
+        elif a.startswith("-") and a not in FLAG_OPTS and a not in ("--help", "-h"):
+            out.append(a)
+    return out
+
+
 def _files(args: list[str]) -> list[Path]:
     """Positional arguments that are files (skips options and their values)."""
     out, skip = [], False
@@ -129,6 +147,11 @@ def main(argv: list[str] | None = None) -> None:
     if paths.frozen():  # portd and its launcher are this executable again: start them as fresh instances
         os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     args = [a for a in argv[1:] if not a.startswith("-psn_")]  # old Finder process serial number
+    bad = _unknown_options(args)
+    if "--help" in args or "-h" in args or bad:
+        # never start on a guess: an unknown option (or --help) used to open the person's own data
+        print(USAGE, file=sys.stderr if bad else sys.stdout)
+        raise SystemExit(f"unknown option: {' '.join(bad)}" if bad else 0)
     machine = _opt(args, "--machine")
     if machine is not None and machine not in paths.MACHINES:
         raise SystemExit(f"--machine: one of {', '.join(paths.MACHINES)}")

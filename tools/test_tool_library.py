@@ -92,6 +92,9 @@ def test_http_library_and_the_solve_flag(tmp_path):
         assert not by["112"]["in_library"]          # catalog, not on the shelf
         code, out = req(port, "POST", "/api/tools", {"tool": {"name": "1/8 drill", "kind": "drill", "dia_mm": 3.175,
                                                                "flutes": 2, "stickout_mm": 20}})
+        assert code == 400 and "flute length" in out["error"]  # the reach check needs it (round 2, N3)
+        code, out = req(port, "POST", "/api/tools", {"tool": {"name": "1/8 drill", "kind": "drill", "dia_mm": 3.175,
+                                                               "flutes": 2, "stickout_mm": 20, "flute_len_mm": 15}})
         assert code == 200, out
         key = out["tool"]["key"]
         code, out = req(port, "PUT", f"/api/tools/{key}", {"coating": "TiN"})

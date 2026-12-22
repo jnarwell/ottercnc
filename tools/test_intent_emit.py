@@ -173,3 +173,14 @@ def test_end_to_end_nameplate(root, tmp_path):
     ex = json.loads((d / "explain.json").read_text())
     assert ex["features"]["name"]["chosen"]["tool"] == "112"
     assert any(s["kind"] == "cut" for s in ex["segments"])
+
+
+def test_a_refused_write_names_what_changed_in_the_profile(tmp_path):
+    """Round 2: a passive snapshot staled a Haas plan and the refusal did not say why."""
+    from intent import api as A
+    from learn import profile as LP
+    assert A._last_change("m-0123456789ab", tmp_path) == ""
+    LP.append_history("m-0123456789ab", {"key": "cut_force_k_n_per_mm2", "before": 1, "after": 2,
+                                          "evidence": {"event": "passive spindle-load fit"}}, tmp_path)
+    words = A._last_change("m-0123456789ab", tmp_path)
+    assert "passive spindle-load fit at " in words and words.endswith(": cutting force per chip area)")

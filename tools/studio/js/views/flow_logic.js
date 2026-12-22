@@ -8,7 +8,20 @@ import { fmtTol, tolUnit, lenText } from '../ws/units.js';
 export const STEPS = [['part', 'Part'], ['plan', 'Plan'], ['setup', 'Setup'], ['cut', 'Cut'], ['check', 'Check']];
 export const PRIORITY = [['fastest', 'Fastest'], ['balanced', 'Balanced'], ['accurate', 'Safest']];
 
-export const fmtSecs = s => (s == null || !Number.isFinite(+s) ? '-' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`);
+// rounded to the second first: 419.6 s read "6 min 60 s" when minutes and seconds were rounded apart
+export const fmtSecs = s => {
+  if (s == null || !Number.isFinite(+s)) return '-';
+  const t = Math.round(+s);
+  return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min ${String(t % 60).padStart(2, '0')} s`;
+};
+
+/** the job's plan in a line: "Safest, about 8 min 44 s", or "no plan" when nothing could be planned */
+export function planSummary(plan) {
+  if (!plan) return 'not made';
+  const label = (PRIORITY.find(p => p[0] === plan.alt) || [plan.alt, plan.alt])[1];
+  if (!(plan.time_s > 0)) return `${label}: nothing could be planned`;
+  return `${label}, about ${fmtSecs(plan.time_s)}${plan.ok ? '' : ' (not everything)'}`;
+}
 
 /** done | needs | stale | todo for each step, from the document alone */
 export function stepStates(doc) {
@@ -21,12 +34,13 @@ export function stepStates(doc) {
   const begun = !!(j.setup && j.setup.items && Object.values(j.setup.items).some(Boolean));
   st.setup = stale.has('setup') && j.setup && j.setup.done ? 'stale' : j.setup && j.setup.done ? 'done' : st.plan === 'done' || begun ? 'needs' : 'todo';
   const cut = j.cut || {};
-  const cutDone = !!(cut.done || cut.real_done);
+  const cutDone = cutAllDone(j);
   // a cut on this job's program means its setup happened, whatever was ticked (C7)
-  // (a run on the program written since the last change counts even when setup was marked stale)
-  const ranCurrent = (cutDone || cut.air_done) && cut.job_id && j.setup && cut.job_id === j.setup.job_id;
-  if (st.setup !== 'done' && (ranCurrent || ((cutDone || cut.air_done) && st.setup !== 'stale' && !stale.has('setup')))) st.setup = 'done';
-  st.cut = cutDone ? (stale.has('cut') ? 'stale' : 'done') : st.setup === 'done' || cut.air_done ? 'needs' : 'todo';
+  // (a run on the program written since the last change counts even when setup was marked stale;
+  // while the plan itself is stale no program written from it is current: beginner N11)
+  const ranCurrent = (cutDone || cut.real_done || cut.air_done) && cut.job_id && j.setup && cut.job_id === j.setup.job_id && !stale.has('plan') && !writtenForOtherPlan(j);
+  if (st.setup !== 'done' && (ranCurrent || ((cutDone || cut.real_done || cut.air_done) && st.setup !== 'stale' && !stale.has('setup')))) st.setup = 'done';
+  st.cut = cutDone ? (stale.has('cut') ? 'stale' : 'done') : st.setup === 'done' || cut.air_done || cut.real_done ? 'needs' : 'todo';
   st.check = j.check && j.check.submitted ? (stale.has('check') ? 'stale' : 'done') : st.cut === 'done' ? 'needs' : 'todo';
   // a later step that is done means the earlier ones happened: never "later" behind a "done"
   const order = STEPS.map(s => s[0]);
@@ -43,14 +57,64 @@ export function stepStates(doc) {
 export function cutFromRun(job, js, now = new Date().toISOString()) {
   const id = job && job.setup && job.setup.job_id;
   if (!id || !js || !js.loaded || js.id !== id) return null;
-  // a newly written program starts its own record: an older program's air or real cut does not count
-  const cut = job.cut && job.cut.job_id === id ? job.cut : {};
+  // a newly written program starts its own record: an older program's air or real cut does not count;
+  // the programs of this job already cut (done_ids) stay cut while the next tool's program runs
+  const list = programsOf(job);
+  const same = job.cut && job.cut.job_id === id;
+  const cut = same ? job.cut : {};
   const pr = js.progress || {};
+  const doneIds = ((job.cut || {}).done_ids || []).filter(x => list.includes(x));
   const next = { ...cut, job_id: id };
-  let changed = false;
+  if (doneIds.length) next.done_ids = doneIds; else delete next.done_ids;
+  let changed = !same && doneIds.length !== ((cut.done_ids || []).length);
   if ((js.air_done || (pr.mode === 'air' && pr.state === 'done')) && !cut.air_done) { next.air_done = now; changed = true; }
-  if (pr.mode === 'real' && pr.state === 'done' && !cut.real_done) { next.real_done = now; next.air_done = next.air_done || now; changed = true; }
+  if (pr.mode === 'real' && pr.state === 'done' && !cut.real_done) {
+    next.real_done = now; next.air_done = next.air_done || now; changed = true;
+    if (!doneIds.includes(id)) next.done_ids = [...doneIds, id];
+  }
   return changed ? next : null;
+}
+
+/** the programs were written from another plan than the one the job holds now */
+export function writtenForOtherPlan(j) {
+  const a = j && j.setup && j.setup.plan_id, b = j && j.plan && j.plan.plan_id;
+  return !!(a && b && a !== b);
+}
+/** the job's programs in cutting order (one per tool, Setup writes them; an older job has one) */
+export function programsOf(job) {
+  const st = (job && job.setup) || {};
+  const ps = Array.isArray(st.programs) && st.programs.length ? st.programs.map(p => (typeof p === 'string' ? p : p.id)) : [];
+  return ps.length ? ps : st.job_id ? [st.job_id] : [];
+}
+/** the programs whose real cut ran, in order */
+export function programsCut(job) {
+  const list = programsOf(job), cut = (job && job.cut) || {};
+  const ids = new Set(cut.done_ids || []);
+  if (cut.real_done && cut.job_id) ids.add(cut.job_id);
+  return list.filter(x => ids.has(x));
+}
+/** every program of the job has had its real cut (beginner N1: one program cut is not the part) */
+export function cutAllDone(job) {
+  const list = programsOf(job), cut = (job && job.cut) || {};
+  // "Finished" on a one-program job (cut.done) counts, as it always did
+  if (list.length <= 1 && cut.done && (!cut.job_id || !list.length || cut.job_id === list[0])) return true;
+  return !!list.length && programsCut(job).length === list.length;
+}
+/** where the job's cut stands: {list, cut, index of the loaded program, next program to load or null, tools} */
+export function cutPlan(job) {
+  const list = programsOf(job), done = programsCut(job);
+  const cur = job && job.setup && job.setup.job_id;
+  const next = list.find(x => !done.includes(x)) || null;
+  const progs = ((job && job.setup && job.setup.programs) || []).filter(p => p && typeof p === 'object');
+  const info = id => progs.find(p => p.id === id) || { id };
+  return { list, done, index: Math.max(0, list.indexOf(cur)), next, info, all: !!list.length && done.length === list.length };
+}
+/** why the written program is not the job on screen, or null: {step to redo, why} */
+export function programStale(doc) {
+  const st = stepStates(doc);
+  if (st.plan === 'stale') return { step: 'plan', why: 'The part changed since this program was written: plan it and write it again' };
+  if (st.setup === 'stale' || (st.plan === 'done' && writtenForOtherPlan(doc.job) && (doc.job.setup || {}).job_id)) return { step: 'setup', why: 'The plan changed since this program was written: write it again in Setup' };
+  return null;
 }
 
 /** is the program loaded in Control this job's own? */
@@ -116,6 +180,52 @@ export function loosenTargets(results, doc) {
   return [...want.values()].filter(t => { const f = feats.get(t.fid); return f && t.tolerance_mm > ((f.intent || {}).tolerance_mm || 0) + 1e-9; });
 }
 
+/** names for a group of features: "Hole1", "Hole1 and Hole2", "Hole1, Hole2 and Hole3", "900 features (Hole1 to Hole900)" */
+export function nameList(names) {
+  if (names.length <= 3) return names.length < 2 ? (names[0] || '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${names.length} features (${names[0]} to ${names[names.length - 1]})`;
+}
+
+/** The refusals of one or more plans (Fastest, Balanced, Safest), said once: features that share the
+ *  same plain reason are one group. [{fids, names, text, add}] in feature order. Errors that are not a
+ *  feature's (travel, keep-outs) come as their own groups with fids []. */
+export function refusalGroups(results, doc) {
+  const feats = doc ? doc.setups.flatMap(s => s.features) : [];
+  const byId = Object.fromEntries(feats.map(f => [f.id, f.name]));
+  const pos = Object.fromEntries(feats.map((f, i) => [f.id, i]));
+  const groups = new Map();
+  const seen = new Set();
+  const loose = new Set();
+  for (const res of (Array.isArray(results) ? results : [results]).filter(Boolean)) {
+    const rows = res.no_plan || [];
+    const covered = new Set(rows.map(r => r.message));
+    for (const r of rows) {
+      if (seen.has(r.feature)) continue;  // the same feature under another strategy: said once
+      seen.add(r.feature);
+      const text = r.plain || String(r.message || '').replace(/^[A-Za-z0-9_-]+:\s*/, '').replace(/\.$/, '');
+      const key = `${text}|${r.add_tool || ''}`;
+      if (!groups.has(key)) groups.set(key, { fids: [], names: [], text, add: r.add_tool || null });
+      const g = groups.get(key);
+      g.fids.push(r.feature);
+      g.names.push(byId[r.feature] || r.feature);
+    }
+    for (const e of res.errors || []) if (!covered.has(e)) loose.add(planErrors({ errors: [e] }, doc)[0]);
+  }
+  for (const g of groups.values()) {
+    g.fids.sort((a, b) => (pos[a] ?? 1e9) - (pos[b] ?? 1e9));
+    g.names = g.fids.map(f => byId[f] || f);
+  }
+  const out = [...groups.values()].sort((a, b) => (pos[a.fids[0]] ?? 1e9) - (pos[b.fids[0]] ?? 1e9));
+  for (const e of loose) out.push({ fids: [], names: [], text: e, add: null });
+  return out;
+}
+
+/** one group as a sentence: "Hole1 to Hole900 (900 features): <reason>. <what to add>" */
+export function refusalText(g) {
+  const who = g.names.length ? `${nameList(g.names)}: ` : '';
+  return `${who}${g.text.replace(/\.$/, '')}.${g.add ? ` ${g.add}` : ''}`;
+}
+
 export function planErrors(result, doc) {
   const byId = Object.fromEntries((doc ? doc.setups.flatMap(s => s.features) : []).map(f => [f.id, f.name]));
   return ((result && result.errors) || []).map(e => String(e).replace(/^([A-Za-z0-9_-]+):\s*/, (m, id) => (byId[id] ? `${byId[id]}: ` : m)));
@@ -125,7 +235,10 @@ export function planErrors(result, doc) {
  *  or the solver found no plan for it */
 export function planWords(result, doc, unit = tolUnit()) {
   const byId = Object.fromEntries(doc.setups.flatMap(s => s.features).map(f => [f.id, f]));
-  return Object.entries(result.choices || {}).map(([fid, c]) => {
+  const order = result.cut_order || [];
+  const rank = fid => { const i = order.indexOf(fid); return i < 0 ? order.length : i; };
+  // in the order they are cut (the server's cut_order: inside features first, the cut-out last)
+  return Object.entries(result.choices || {}).sort((a, b) => rank(a[0]) - rank(b[0])).map(([fid, c]) => {
     const f = byId[fid] || { name: fid, intent: {} };
     if (!c || typeof c !== 'object') return { fid, name: f.name, ok: false, text: `${f.name}: no plan holds what you asked for on this machine.` };
     const tol = f.intent && f.intent.tolerance_mm;
@@ -140,7 +253,7 @@ export function planWords(result, doc, unit = tolUnit()) {
   });
 }
 
-const PARAM_WORDS = { kn_per_mm2: 'cutting force per chip area', stiffness: 'stiffness', chatter: 'chatter limits', runout: 'runout', lost_motion: 'lost motion' };
+const PARAM_WORDS = { kn_per_mm2: 'cutting force per chip area', stiffness: 'stiffness', chatter: 'chatter limit', runout: 'runout', lost_motion: 'lost motion' };
 /** a profile parameter key in a machinist's words */
 export function paramWord(p) {
   const q = String(p).replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -205,6 +318,7 @@ export function nominal(f) {
   const g = f.geometry || {};
   if (g.dia != null) return { what: 'diameter', mm: g.dia };
   if (g.rect) return { what: 'width', mm: +(g.rect[2] - g.rect[0]).toFixed(4) };
+  if (g.a && g.b && g.width > 0) return { what: 'width', mm: g.width }; // a slot of a drawn width: the size it is held to
   if (g.a && g.b) return { what: 'length', mm: +Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]).toFixed(4) };
   return { what: 'depth', mm: f.depth };
 }
@@ -216,9 +330,13 @@ export function checkBlocked(doc) {
   const cut = j.cut || {};
   const stale = new Set(j.stale || []);
   if (!j.plan || !j.plan.ok) return 'Plan the part first: Check compares the cut part with its plan';
-  if (!(cut.real_done || cut.done)) return 'Cut the part first: Check measures a part this plan made';
+  const older = cut.job_id && j.setup && j.setup.job_id && !programsOf(j).includes(cut.job_id);
+  if (!cutAllDone(j) && !(older && (cut.real_done || cut.done))) {
+    const n = programsOf(j).length, k = programsCut(j).length;
+    return n > 1 && k ? `Cut every tool's program first: ${k} of ${n} are cut` : 'Cut the part first: Check measures a part this plan made';
+  }
   if (stale.has('plan') || stale.has('setup') || stale.has('cut')) return 'The part changed since it was cut: plan, set up and cut it again before checking';
-  if (cut.job_id && j.setup && j.setup.job_id && cut.job_id !== j.setup.job_id) return 'This cut ran an older program: cut the current one before checking';
+  if (older) return 'This cut ran an older program: cut the current one before checking';
   return '';
 }
 
@@ -244,14 +362,16 @@ export function snippets({ launch, platform }) {
   const server = env => (Object.keys(env).length ? { command, args, env } : { command, args });
   const q = s => (platform === 'win' ? `"${s}"` : `'${s}'`);
   const qa = a => (/[\s"']/.test(a) ? q(a) : a);
+  // Windows: a PowerShell line (the default terminal). cmd's `set K=v && ...` kept the space before
+  // && in the value, so the token never matched (hunt 2, settings minor 7).
   const anyEnv = platform === 'win'
-    ? `${Object.entries(base).map(([k, v]) => `set ${k}=${v} && `).join('')}${qa(command)} ${args.map(qa).join(' ')}`
+    ? `${Object.entries(base).map(([k, v]) => `$env:${k}='${v}'; `).join('')}& ${q(command)} ${args.map(qa).join(' ')}`
     : `${Object.entries(base).map(([k, v]) => `${k}=${v} `).join('')}${qa(command)} ${args.map(qa).join(' ')}`;
   return [
     ['Claude Code', 'Run once in a terminal:', `claude mcp add --scope user ottercnc ${Object.entries(named('Claude Code')).map(([k, v]) => `-e ${k}=${q(v)} `).join('')}-- ${qa(command)} ${args.map(qa).join(' ')}`],
     ['Cursor', '~/.cursor/mcp.json, inside "mcpServers":', JSON.stringify({ ottercnc: server(named('Cursor')) }, null, 2)],
     ['VS Code', '.vscode/mcp.json, inside "servers":', JSON.stringify({ ottercnc: { type: 'stdio', ...server(named('VS Code')) } }, null, 2)],
-    ['Other', 'A stdio MCP server: command and environment', anyEnv],
+    ['Other', platform === 'win' ? 'A stdio MCP server: command and environment (as one PowerShell line)' : 'A stdio MCP server: command and environment', anyEnv],
   ];
 }
 
@@ -262,4 +382,16 @@ export function jobTools(res) {
   const fromJobs = ((res && res.jobs) || []).map(j => j.tool).filter(Boolean);
   const fromChoices = Object.values((res && res.choices) || {}).filter(Boolean).map(c => c.tool);
   return [...new Set(fromJobs.length ? fromJobs : fromChoices)];
+}
+
+/** an M0 prompt in the person's words: the feature's name, not its id, and no line number
+ *  ("Set the router to DIAL 4 (~22000 rpm) for Hole1, let it settle, then press Continue.") */
+export function pauseWords(text, doc) {
+  let t = String(text || '').trim();
+  if (!t) return 'The program stopped for you (M0): press Continue when ready.';
+  const feats = doc ? doc.setups.flatMap(s => s.features) : [];
+  for (const f of feats) if (f.id && f.name) t = t.split(f.id).join(f.name);
+  t = t.replace(/\s*\(M0, line \d+\)\s*$/, '').replace(/^M0\/M1 at line \d+: press Continue$/, 'The program stopped for you');
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return /continue/i.test(t) ? `${t.replace(/\.$/, '')}.` : `${t.replace(/\.$/, '')}, then press Continue.`;
 }

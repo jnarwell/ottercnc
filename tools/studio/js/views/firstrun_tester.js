@@ -32,8 +32,9 @@ export const INSTRUMENTS = {
   ],
   learn: ['calipers', 'micrometer', 'dial_indicator', 'pin_gauges', 'block_123', 'steel_rule_300', 'touch_plate', 'tool_sensor', 'camera', 'usb_microscope', 'microphone', 'force_gauge'],
 };
-export const SENT = ['App usage: screens and steps', 'Machine profiles and calibration points', 'Learn results, and where a test stopped', 'Planned vs measured on parts you check', 'Status replies from a networked control', 'Your answers in this setup'];
-export const KEPT = ['Part files and geometry', 'G-code', 'Camera frames', 'Audio'];
+// the same lists as ottercnc.org/data.html; each line is what studioapi/telemetry.py actually sends
+export const SENT = ['App usage: screens and steps', 'Machine profiles, without their names, and calibration values', 'Which Learn tests ran, and where one stopped', 'Planned vs measured error on parts you check', 'Your answers in this setup', 'Install id, app version and operating system'];
+export const KEPT = ['Part files and geometry', 'G-code', 'Job names', 'Camera frames', 'Audio'];
 
 
 /** the tester state for the wizard: GET /api/tester, saved patches, consent */

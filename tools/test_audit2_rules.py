@@ -116,8 +116,12 @@ def test_catalog_keep_out_step_names_the_zones():
     t = next(t for t in CAT.TESTS if any(s.text == CAT.PATH_CLEAR for s in t.setup))
     plain = [s["text"] for s in CAT.to_dict(t)["setup"] if s["check"] and s["check"]["id"] == "keep_out"]
     named = [s["text"] for s in CAT.to_dict(t, ("vise",))["setup"] if s["check"] and s["check"]["id"] == "keep_out"]
-    assert CAT.PATH_CLEAR in plain and not any("keep-out zones (" in x for x in plain)
-    assert any("vise" in x for x in named)
+    # round 2: "Nothing in the machine's path" is the person's own check; the keep-out step only claims
+    # the zones, and says so when the machine has none
+    assert plain == [f"{CAT.KEEP_OUT_TEXT} (this machine has none set)"]
+    assert named == [f"{CAT.KEEP_OUT_TEXT} (vise)"]
+    path = [s for s in CAT.to_dict(t)["setup"] if s["text"] == CAT.PATH_CLEAR]
+    assert path and all(s["check"]["id"] != "keep_out" for s in path)
 
 
 # ---------------------------------------------------------------- on a server: the zones API

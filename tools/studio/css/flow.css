@@ -76,7 +76,7 @@ table.caps tr.on td { background: var(--accent-bg); }
 .gentry.user { align-self: flex-end; background: var(--accent-bg); border-color: #9cc2f0; }
 .gentry.question { border-left: 3px solid var(--accent); }
 .gentry.action { display: flex; gap: 6px; align-items: center; padding: 2px 6px; background: none; border: 0; color: var(--text-3); font-size: 11px; }
-.gentry.approval { display: flex; gap: 8px; border-color: var(--warn); background: #fff8e6; max-width: 100%; }
+.gentry.approval { display: flex; gap: 8px; border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--bg-2)); max-width: 100%; }
 .gentry .row { gap: 6px; margin-top: 6px; }
 .gsend { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line-2); align-items: flex-end; }
 .gin { flex: 1; resize: none; border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; background: var(--bg-2); user-select: text; }

@@ -41,13 +41,13 @@ export function toolLibrary(app, { paint, onBack }) {
     const L = lib();
     const ctl = !!(st.meta && st.meta.from_control);
     const dia = t => (ctl ? `${fmt(t.dia_mm, 3)} mm${/"/.test(fraction(t.dia_mm)) ? ` (${fraction(t.dia_mm)})` : ''}` : `${fraction(t.dia_mm)}`);
-    const head = () => h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Stick-out', 'Coating', 'Count', 'For'].map((x, i) => h('th', { class: i >= 2 && i <= 4 || i === 6 ? 'n' : '' }, x)));
+    const head = () => h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Flute length', 'Stick-out', 'Coating', 'Count', 'For'].map((x, i) => h('th', { class: i >= 2 && i <= 5 || i === 7 ? 'n' : '' }, x)));
     const row = t => {
       const meas = t.measured && t.measured.dia_mm;
       const tr = h('tr', { class: `${st.sel === t.key ? 'on' : ''}${t.in_library ? '' : ' cat'}`, 'data-tool': t.key },
         h('td', {}, h('b', {}, toolTag(t.key)), ` ${String(t.name).replace(new RegExp(`^#${t.key} `), '')}`), h('td', {}, KIND_WORD[t.kind] || t.kind),
         h('td', { class: 'n mono' }, meas ? h('span', { 'data-tip': `nominal ${fmt(t.nominal_dia_mm, 3)} mm, measured ${t.measured.at.slice(0, 10)} by ${t.measured.by}` }, `${fmt(meas, 3)} mm`) : dia(t)),
-        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.stickout_mm != null ? `${fmt(t.stickout_mm, 1)} mm` : '-'),
+        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.flute_len_mm != null && t.kind !== 'vee' && t.kind !== 'chamfer' ? `${fmt(t.flute_len_mm, 1)} mm` : '-'), h('td', { class: 'n mono' }, t.stickout_mm != null ? `${fmt(t.stickout_mm, 1)} mm` : '-'),
         h('td', {}, t.coating || '-'), h('td', { class: `n${t.count === 0 ? ' bad' : ''}` }, t.count ?? '-'),
         h('td', {}, t.materials && t.materials.length ? `${t.materials.join(', ')} only` : t.in_library ? 'any material' : ''));
       tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); });
@@ -82,7 +82,7 @@ export function toolLibrary(app, { paint, onBack }) {
     if (!t) return h('div', { class: 'card' }, h('b', {}, 'Tool library'), h('p', { class: 'note' }, 'Select a tool to edit or measure it.'));
     if (!t.in_library) {
       return h('div', { class: 'card tform' }, h('b', {}, toolLabel(t)), h('p', { class: 'note' }, 'Not on your shelf: plans skip it.'),
-        button('I have this one', { icon: 'plus', kind: 'primary', onClick: () => add({ key: t.key, name: t.name, kind: t.kind, dia_mm: t.dia_mm, flutes: t.flutes, flute_len_mm: t.flute_len_mm, angle_deg: t.angle_deg, stickout_mm: t.flute_len_mm, count: 1 }) }));
+        button('I have this one', { icon: 'plus', kind: 'primary', onClick: () => add({ key: t.key, name: t.name, kind: t.kind, dia_mm: t.dia_mm, flutes: t.flutes, flute_len_mm: t.flute_len_mm, angle_deg: t.angle_deg, stickout_mm: t.flute_len_mm + 2, count: 1 }) }));
     }
     return h('div', { class: 'col', style: { gap: '10px' } }, form(t), measureCard(t));
   }
@@ -91,14 +91,14 @@ export function toolLibrary(app, { paint, onBack }) {
     const dk = t ? t.key : '__new';
     if (!st.draft || st.draft.key !== dk) {
       st.draft = { key: dk, v: t ? { ...t, dia_mm: t.nominal_dia_mm ?? t.dia_mm, angle_deg: t.angle_deg ?? 90 }
-        : { kind: 'flat', dia_mm: 6.35, flutes: 2, stickout_mm: 20, coating: 'uncoated', tool_material: 'carbide', count: 1, materials: null, angle_deg: 90, name: '', key: '' } };
+        : { kind: 'flat', dia_mm: 6.35, flutes: 2, stickout_mm: 20, flute_len_mm: null, coating: 'uncoated', tool_material: 'carbide', count: 1, materials: null, angle_deg: 90, name: '', key: '' } };
     }
     const v = st.draft.v;
     const name = h('input', { class: 'tin', type: 'text', value: v.name || '', maxlength: '80', 'aria-label': 'Tool name' });
     name.addEventListener('input', () => { v.name = name.value; });
     const key = t ? null : h('input', { class: 'tin', type: 'text', value: v.key || '', maxlength: '32', 'aria-label': 'Tool number', style: { width: '90px' } });
     if (key) key.addEventListener('input', () => { v.key = key.value; });
-    const num = (label, val, o) => stepper({ value: val, step: o.step || 0.1, min: o.min || 0.01, max: o.max || 200, unit: o.unit ?? 'mm', digits: o.digits ?? 3, label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
+    const num = (label, val, o) => stepper({ value: val, step: o.step || 0.1, min: o.min ?? 0.01, max: o.max || 200, unit: o.unit ?? 'mm', digits: o.digits ?? 3, label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
     const kindP = picker({ items: KINDS.map(([k, l]) => ({ value: k, label: l })), value: v.kind, label: 'Kind', width: '150px', onChange: k => { v.kind = k; paint(); } });
     const coatP = picker({ items: (st.meta ? st.meta.coatings : ['uncoated']).map(c => ({ value: c, label: c })), value: v.coating, label: 'Coating', width: '120px', onChange: c => { v.coating = c; } });
     const matP = picker({ items: (st.meta ? st.meta.tool_materials : ['carbide']).map(c => ({ value: c, label: c })), value: v.tool_material, label: 'Tool material', width: '120px', onChange: c => { v.tool_material = c; } });
@@ -111,7 +111,9 @@ export function toolLibrary(app, { paint, onBack }) {
     async function saveIt() {
       const hx = helix.value.trim();
       if (hx && !(Number(hx) > 0 && Number(hx) <= 60)) { toast('Helix angle: a number of degrees, up to 60', 'warn', { title: 'Tool' }); return; }
-      const body = { name: name.value.trim(), kind: v.kind, dia_mm: v.dia_mm, flutes: v.flutes, stickout_mm: v.stickout_mm, coating: v.coating, tool_material: v.tool_material,
+      if (!angle && !(v.flute_len_mm > 0)) { toast('Type the flute length: how long the cutting edges are. The plan checks every cut\'s depth against it.', 'warn', { title: 'Tool' }); return; }
+      if (!angle && v.flute_len_mm > v.stickout_mm) { toast('The flutes are longer than the stick-out: the collet would grip the flutes. Set the stick-out to at least the flute length.', 'warn', { title: 'Tool' }); return; }
+      const body = { name: name.value.trim(), kind: v.kind, dia_mm: v.dia_mm, flutes: v.flutes, stickout_mm: v.stickout_mm, ...(angle ? {} : { flute_len_mm: v.flute_len_mm }), coating: v.coating, tool_material: v.tool_material,
         count: v.count, materials: v.materials, holder: v.holder || (t && t.control ? 'other' : 'router-collet'), helix_deg: hx ? Number(hx) : null, ...(angle ? { angle_deg: v.angle_deg } : {}) };
       if (t) { if (await done(await app.put(`/api/tools/${t.key}${q()}`, body), `Saved ${toolTag(t.key)}`)) { st.draft = null; paint(); } return; }
       const k = key.value.trim();
@@ -122,7 +124,7 @@ export function toolLibrary(app, { paint, onBack }) {
         t && t.control ? null : t ? iconButton({ icon: 'trash', label: 'Remove from the library', onClick: () => remove(t) }) : iconButton({ icon: 'close', label: 'Cancel', onClick: () => { st.form = null; paint(); } })),
       h('div', { class: 'row' }, key ? field('Number', key) : null, field('Name', name)),
       h('div', { class: 'row wrap' }, field('Kind', kindP), t && t.control ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, `${fmt(t.dia_mm, 3)} mm`)) : field('Diameter', num('Diameter', v.dia_mm, { k: 'dia_mm', step: 0.1, max: 50 })), field('Flutes', num('Flutes', v.flutes, { k: 'flutes', step: 1, min: 1, max: 8, unit: '', digits: 0, width: '76px' }))),
-      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
+      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, step: 0.5, min: 0.5, max: 200, unit: 'mm', digits: 2, label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
       h('div', { class: 'row wrap' }, field('Helix', h('span', { class: 'row', style: { gap: '4px' } }, helix, h('span', { class: 'muted' }, '°'))),
         field('How many', num('How many', v.count, { k: 'count', step: 1, min: 0, max: 999, unit: '', digits: 0, width: '76px' }))),
       h('small', { class: 'muted' }, 'Helix: recorded, not used yet.'),
@@ -156,7 +158,12 @@ export function toolLibrary(app, { paint, onBack }) {
     const keep = ['name', 'kind', 'dia_mm', 'flutes', 'flute_len_mm', 'stickout_mm', 'coating', 'tool_material', 'count', 'materials', 'holder', 'helix_deg', 'angle_deg'];
     const body = Object.fromEntries(keep.filter(k => rest[k] !== undefined).map(k => [k, rest[k]]));
     body.dia_mm = nominal_dia_mm ?? t.dia_mm;
-    body.name = `${t.name || toolTag(key)} (copy)`.slice(0, 80);
+    // "Name (copy)", then "Name (copy 2)": a copy of a copy never reads "(copy) (copy)" (n13)
+    const stem = String(t.name || toolTag(key)).replace(/ \(copy(?: \d+)?\)$/, '');
+    const names = new Set((st.rows || []).map(x => x.name));
+    let nm = `${stem} (copy)`;
+    for (let i = 2; names.has(nm); i++) nm = `${stem} (copy ${i})`;
+    body.name = nm.slice(0, 80);
     if (body.kind !== 'vee' && body.kind !== 'chamfer') delete body.angle_deg;
     return body;
   }
@@ -165,7 +172,7 @@ export function toolLibrary(app, { paint, onBack }) {
     if (await done(r, r.ok ? `Added ${toolTag(r.data.tool.key)}` : '')) { st.sel = r.data.tool.key; st.form = null; st.draft = null; paint(); }
   }
   async function remove(t) {
-    if (!(await modal({ title: `Remove ${toolTag(t.key)} from your library?`, body: 'Plans stop using it. Studio keeps any cutting data it has for it.', ok: 'Remove', danger: true }))) return;
+    if (!(await modal({ title: `Remove ${toolTag(t.key)} from your library?`, body: 'Plans stop using it. Any cutting data measured with it is kept.', ok: 'Remove', danger: true }))) return;
     if (await done(await app.del(`/api/tools/${t.key}`), `Removed ${toolTag(t.key)}`)) { st.sel = null; paint(); }
   }
 

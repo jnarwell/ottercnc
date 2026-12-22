@@ -142,8 +142,6 @@
 .stepline:last-child { border-bottom: 0; }
 .wizard .promptcard { border: 2px solid var(--warn); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-1, var(--bg-2)); }
 .wizard .promptcard > b { text-transform: uppercase; font-size: 11px; letter-spacing: .04em; color: var(--warn); }
-/* the toasts sit over the bottom right of the centre: while any is up, the wizard's buttons stay left of them */
-body:has(#toasts .toast) .center-pane .wizard { padding-right: 332px; }
 .stepline .sm { font-size: 11px; color: var(--text-2); }
 .strip { display: block; width: 100%; height: 120px; }
 .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--text-2); }

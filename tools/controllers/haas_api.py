@@ -31,7 +31,7 @@ from learn import haas_learn as HL
 from learn import haas_passive as HPV
 from learn import profile as P
 
-PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream"}
+PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link"}
 POLL_S = 0.5  # the twin animates from this; MDC reads stay well under the control's pace
 SAVE_EVERY_S = 30.0
 DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
@@ -171,6 +171,7 @@ def add(app, b: dict) -> dict:
         ident = r.identity()
         serial = str(ident.get("serial") or "")
         mid = _same_haas(root, host, mt, md, serial)
+        updated = bool(mid)
         if mid:  # the same control again: keep its machine, refresh the link, learn again
             label = P.load_profile(mid, root)["name"]
             save_link(mid, {**load_link(mid, root), "host": host, "mtc_port": mt, "mdc_port": md, "serial": serial}, root)
@@ -188,12 +189,42 @@ def add(app, b: dict) -> dict:
         got = HL.learn_on_connect(mid, r, root)
     finally:
         r.close()
+    _drop_watch(app, mid)  # the next read uses the link as saved now, not the reader it had
     sim = getattr(app, "haas_sim", None)
     if sim is not None and host in ("127.0.0.1", "localhost") and mt == sim.mtc_port:
         from controllers.haas_sim import demo_program  # the simulator's program was written by our post
         HPV.save_cut_map(mid, 1234, demo_program()[1], "G54", root, name="simulator side cuts")
     return {"machine": mid, "name": label, "identity": ident, "profile_keys": got["profile_keys"],
-            "tools": len(got["read"]["tool_table"]), "units": got["read"]["units"], "found": f.public(host)}
+            "tools": len(got["read"]["tool_table"]), "units": got["read"]["units"], "found": f.public(host),
+            "updated": updated}
+
+
+def _drop_watch(app, mid: str) -> None:
+    w = watches(app).pop(mid, None)
+    if w is not None:
+        w.close()
+
+
+def relink(app, mid: str, b: dict) -> dict:
+    """A new address or ports for a Haas already added (haas N4): it must answer there, and be the
+    same control (serial) when both say one. Reads nothing into the profile."""
+    root = _root(app)
+    ln = load_link(mid, root)
+    host, mt, md = _ports(b)
+    r = H.HaasReader(host, mt, md)
+    try:
+        f = r.probe()
+        if not f.ok:
+            raise H.HaasError(f.message(host))
+        serial = str(r.identity().get("serial") or "")
+    finally:
+        r.close()
+    if serial and ln.get("serial") and serial != ln["serial"]:
+        raise H.HaasError(f"the Haas at {host} is another machine (serial {serial}, this one is {ln['serial']}): "
+                          "add it as a new machine instead")
+    save_link(mid, {**ln, "host": host, "mtc_port": mt, "mdc_port": md, "serial": serial or ln.get("serial", "")}, root)
+    _drop_watch(app, mid)
+    return {"machine": mid, "host": host, "ports": {"mtconnect": mt, "mdc": md}, "found": f.public(host)}
 
 
 def _same_haas(root, host: str, mt: int, md: int, serial: str) -> str | None:
@@ -240,11 +271,53 @@ def _job_dirs(app, job_id: str) -> list[Path]:
     dirs = sorted(p.parent for p in d.glob("*/job.nc"))
     if not dirs:
         raise H.HaasError("this job has no programs yet: write it in Setup first")
-    return dirs
+    # the plan's cutting order (intent.api writes programs.json), not the folder names' order
+    try:
+        order = json.loads((d / "programs.json").read_text()).get("order") or []
+    except (OSError, ValueError, AttributeError):
+        order = []
+    rank = {n: i for i, n in enumerate(order)}
+    return sorted(dirs, key=lambda p: (rank.get(p.name, len(rank)), p.name))
 
 
 def _units(b: dict, ctl: dict) -> str:
     return b.get("units") or ("inch" if ctl.get("units") == "inch" else "mm")
+
+
+TOOL_DIA_SLACK_MM = 0.1  # a T number the person gave may differ this much from the planned size (wear, a measured tool)
+
+
+def _size(mm: float) -> str:
+    inch = mm / 25.4
+    for den in (2, 4, 8, 16, 32, 64):
+        if abs(inch * den - round(inch * den)) < 1e-3:
+            n = round(inch * den)
+            return f"{n}/{den} in" if n % den else f"{n // den} in"
+    return f"{mm:.3f}".rstrip("0").rstrip(".") + " mm"
+
+
+def check_tools(blocks, table: dict | None) -> None:
+    """Every T the program uses must be the control's own tool: in its tool table, with a length
+    offset (G43 H<n> with no offset drives the spindle nose to the work offset), and the size the
+    path was planned for. Refuses with the change to make (cam.posts.PostError)."""
+    from cam.posts import PostError
+    if table is None:
+        raise PostError("OtterCNC has not read this control's tool table, so it cannot check the T numbers: "
+                        "read the control again on the machine page")
+    for t in blocks:
+        row = table.get(str(t.number)) or table.get(t.number)
+        size, name = _size(t.diameter_mm), str(t.name or t.plan_tool)
+        what = f"the {name} tool" if size.replace(" ", "").lower() in name.replace(" ", "").lower() else f"the {size} tool ({name})"
+        if not row:
+            raise PostError(f"T{t.number} is not in the control's tool table, so it has no length offset there. "
+                            f"Set it up at the control and read the control again, or give {what} another T number")
+        if not row.get("length_mm"):
+            raise PostError(f"T{t.number} has no length offset on the control (G43 H{t.number:02d} would use zero). "
+                            "Touch it off at the control and read the control again, or pick another T number")
+        dia = row.get("diameter_mm")
+        if dia and abs(float(dia) - t.diameter_mm) > TOOL_DIA_SLACK_MM:
+            raise PostError(f"T{t.number} on the control is {_size(float(dia))}, but this path is for {what}. "
+                            "Give the T number of that tool")
 
 
 def build(app, mid: str, b: dict):
@@ -262,6 +335,7 @@ def build(app, mid: str, b: dict):
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
                             stamp=dt.date.today().isoformat())
+    check_tools(prog.tools, ctl.get("tool_table") if ctl else None)
     post = posts.get("haas")
     text = post.write(prog)
     cuts = FJ.cut_map(dirs, {t.plan_tool: t.number for t in prog.tools})
@@ -352,10 +426,17 @@ def learn_run(app, tasks, mid: str, mode: str, root, agent, session: dict, test)
 
     def work(report) -> dict:
         if test.analysis == "haas_control":
+            # a read only: what it finds reaches the profile when the person accepts it at Review, not
+            # before (hunt2 haas N5: relearn() wrote travel and rpm at the read, then Reject said nothing was)
             report(0.1, "reading the control", 5.0)
-            got = relearn(app, mid)
-            result = {"read": HL.load_control(mid, root) or {}}
-            src = f"haas:{mid}:control:{got['read_at']}"
+            ln = load_link(mid, root)
+            r = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
+            try:
+                read = HL.read_control(r)
+            finally:
+                r.close()
+            result = {"read": read}
+            src = f"haas:{mid}:control:{read['read_at']}"
         else:
             report(0.1, "reading the spindle load gathered so far", 1.0)
             w = watch(app, mid)
@@ -413,6 +494,17 @@ def probe_from_intake(app, mid: str) -> dict | None:
     return PB.put(mid, {"kind": kind, "notes": "from your setup answers"}, _root(app))
 
 
+def _relinked(app, mid: str, b: dict) -> dict:
+    """relink, and Studio's machines list shows the new address (the active machine stays as it is)."""
+    from studioapi import settings as S
+    out = relink(app, mid, b)
+    cur = S.load(app)
+    ms = [({**m, "connection": {**(m.get("connection") or {}), "kind": "haas", "host": out["host"]}} if m["id"] == mid else m)
+          for m in cur["machines"]]
+    S.update(app, {"machines": ms})
+    return out
+
+
 # ---------------------------------------------------------------- HTTP
 def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     from cam.posts import PostError
@@ -446,7 +538,8 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 return 403, {"error": "a person does this in Studio"}
             load_link(mid, _root(app))  # a Haas machine of this Studio, or a plain refusal
             fn = {"relearn": lambda: relearn(app, mid), "preview": lambda: preview(app, mid, b), "save": lambda: save(app, mid, b),
-                  "stream": lambda: stream(app, mid, b), "dnc": lambda: set_dnc(app, mid, b)}.get(what)
+                  "stream": lambda: stream(app, mid, b), "dnc": lambda: set_dnc(app, mid, b),
+                  "link": lambda: _relinked(app, mid, b)}.get(what)
             if fn is None:
                 return 404, {"error": f"no haas action {what!r}"}
             return 200, fn()

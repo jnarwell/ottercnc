@@ -56,7 +56,7 @@ AGENT_HEADER = "X-Studio-Agent"
 SESSION_COOKIE = "studio_ui"
 UNIDENTIFIED = "unidentified local process"
 STEP_MISSING = ("STEP import is not included in this copy of Studio (the downloadable app includes it). "
-                "Export the part as DXF or SVG, or install Studio from the download page.")
+                "Export the part as DXF or SVG, or install OtterCNC from the download page.")
 GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester")
 TOKEN_HEADER = "X-Studio-Token"
 LAUNCH_PARAM = "launch"
@@ -165,16 +165,16 @@ class Router:
         st = S.load(self.app)
         a = st["assistant"]
         if not a["enabled"]:
-            h._json(403, {"error": "the AI assistant is off in Studio (a person turns it on in Studio: "
+            h._json(403, {"error": "the AI assistant is off in OtterCNC (a person turns it on there: "
                                    "Help > AI assistant…)", "assistant": "off"})
             return True
         if a["require_token"]:
             sent, want = h.headers.get(TOKEN_HEADER) or "", a.get("token") or ""
             if not want or not secrets.compare_digest(sent.encode(), want.encode()):
-                why = ("Studio needs the pairing token: set STUDIO_TOKEN for the MCP server"
+                why = ("OtterCNC needs the pairing token: set STUDIO_TOKEN for the MCP server"
                        if not sent else "the pairing token is wrong or out of date (a new token was made): "
                                         "copy the setup again")
-                h._json(401, {"error": f"{why} (Studio: Help > AI assistant…)", "assistant": "token"})
+                h._json(401, {"error": f"{why} (in OtterCNC: Help > AI assistant…)", "assistant": "token"})
                 return True
         hint = None
         for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
@@ -492,7 +492,12 @@ class Router:
                 data = b.get("file")
             if isinstance(data, dict) and data.get("format") == PR.BUNDLE:
                 return self._add_bundle(data, st)
-            prof = PR.import_file(data, root)
+            # the same profile file twice finds the machine instead of adding a copy (as a bundle does)
+            have = PR.already_here(data, root) if src != "library" else None
+            if have and have in {m["id"] for m in st["machines"]}:
+                nm = next(m["name"] for m in st["machines"] if m["id"] == have)
+                return {**S.load(self.app), "added": have, "added_all": [], "already_here": [have], "names": {have: nm}}
+            prof = PR.import_file(data, root, event="example" if src == "library" else "imported") if not have else {"id": have, "name": data["profile"]["name"]}
             mid, name = prof["id"], prof["name"]
             conn = {"kind": "profile-only"}
         elif src == "bridge":   # LinuxCNC: pair with studio-bridge (controllers.lcnc_api), then remember it here
@@ -524,7 +529,7 @@ class Router:
                 PR.ensure_equipment(mid, st["equipment"], root)
             except Exception:  # noqa: BLE001 - equipment is a convenience; the machine is added
                 pass
-        return {**out, "added": mid}
+        return {**out, "added": mid, "names": {mid: name}}
 
     def _add_bundle(self, data: dict, st: dict) -> dict:
         """Every machine in a bundle file becomes a machine (profile only), unless the same machine
@@ -535,6 +540,7 @@ class Router:
         if data.get("version") != PR.VERSION or not isinstance(data.get("machines"), list) or not data["machines"]:
             raise PR.ProfileFileError("bundle: version 1 with a machines list")
         added, known, ms = [], [], list(st["machines"])
+        names = {m["id"]: m["name"] for m in ms}
         listed = {m["id"] for m in ms}
         for f in data["machines"][:50]:
             have = PR.already_here(f, self.mroot)
@@ -543,12 +549,14 @@ class Router:
                 continue
             prof = PR.import_file(f, self.mroot) if not have else {"id": have, "name": f["profile"]["name"]}
             added.append(prof["id"])
+            names[prof["id"]] = prof["name"]
             ms = [m for m in ms if m["id"] != prof["id"]] + [{"id": prof["id"], "name": prof["name"],
                                                                "connection": {"kind": "profile-only"}}]
         tools = PR.merge_tools(TL.path_for(self.app), data.get("tools"))
         TL.sync(TL.load(TL.path_for(self.app)))
         out = S.update(self.app, {"machines": ms})
         return {**out, "added": (added or known)[0], "added_all": added, "already_here": known,
+                "names": {k: names.get(k, k) for k in added + known},
                 "tools_added": [b for _, b in tools["added"]], "tools_renumbered": [list(x) for x in tools["added"] if x[0] != x[1]],
                 "tools_same": tools["same"]}
 

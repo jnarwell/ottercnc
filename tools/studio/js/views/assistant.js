@@ -52,7 +52,7 @@ export function openAssistant(app) {
       h('div', { class: 'mb' },
         h('p', { class: 'lead' }, 'Use your own Claude to plan jobs and draft parts with you. It runs on your Claude account; OtterCNC never sees a key, and anything that would move the machine waits for you.'),
         h('div', { class: 'row between switchrow' },
-          h('div', { class: 'note' }, on ? 'Assistant access is on.' : 'Assistant access is off. No assistant can read or plan anything.'),
+          h('div', { class: 'note' }, on ? 'Assistant access is on.' : 'Assistant access is off: OtterCNC refuses every assistant. Other programs on this computer can still read machine status, jobs and the camera.'),
           button(on ? 'Turn off' : 'Turn on', { kind: on ? '' : 'primary', onClick: () => setOn(!on) })),
         connected,
         h('div', { class: 'asst-main' },

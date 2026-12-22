@@ -17,6 +17,7 @@ import { createTools } from './control_tools.js';
 import { createLcnc } from './control_lcnc.js';
 import { createHaas } from './control_haas.js';
 import { createZones } from './control_zones.js';
+import { fmtLen, lenText } from './units.js';
 
 export function controlWorkspace(app) {
   const { getState, set } = app;
@@ -48,7 +49,8 @@ export function controlWorkspace(app) {
     const m = tw().mpos;
     if (!m) { app.refuse('work zero Z below', 'not connected'); return; }
     const mpos = [m[0], m[1], Math.round((m[2] - paper) * 1000) / 1000];
-    app.act('/api/workzero/set', { axes: 'z', mpos }, { what: `work zero Z ${paper} mm below`, okMsg: `Work Z = ${paper} mm below here` });
+    const u = app.units(), pw = lenText(paper, u, 3);
+    app.act('/api/workzero/set', { axes: 'z', mpos }, { what: `work zero Z ${pw} below`, okMsg: `Work Z = ${pw} below here` });
   }
   async function savePosition(name) {
     const n = (name || posName || '').trim();
@@ -63,13 +65,13 @@ export function controlWorkspace(app) {
 
   const W = 'control';
   C.register(
-    { id: 'studio.control.connect', ws: W, palette: true, words: 'connect disconnect port controller', label: 'Connect', icon: 'plug', tip: 'Open or close the controller port (the server owns it)', now: () => (tw().connected ? { label: 'Disconnect', icon: 'plug' } : { label: 'Connect', icon: 'plug' }), enabled: () => linkWhy() || (tw().connected && motionNow() ? 'The machine is moving: Hold or STOP first' : tw().connected && tw().busy ? 'Busy' : ''), run: () => app.act(tw().connected ? '/api/disconnect' : '/api/connect', {}, { what: tw().connected ? 'disconnect' : 'connect' }) },
+    { id: 'studio.control.connect', ws: W, palette: true, words: 'connect disconnect port controller', label: 'Connect', icon: 'plug', tip: 'Connect to the machine, or disconnect from it', now: () => (tw().connected ? { label: 'Disconnect', icon: 'plug' } : { label: 'Connect', icon: 'plug' }), enabled: () => linkWhy() || (tw().connected && motionNow() ? 'The machine is moving: Hold or STOP first' : tw().connected && tw().busy ? 'Busy' : ''), run: () => app.act(tw().connected ? '/api/disconnect' : '/api/connect', {}, { what: tw().connected ? 'disconnect' : 'connect' }) },
     { id: 'studio.control.home', ws: W, palette: true, words: 'home homing machine', label: 'Home', icon: 'home', tip: 'Z up, then X and Y to the back-right corner', enabled: () => connWhy() || (tw().tripped ? 'Stopped: Re-arm first' : '') || (tw().busy ? 'Busy' : ''), run: home },
     { id: 'studio.control.unlock', ws: W, palette: true, words: 'unlock alarm clear $X', label: 'Unlock', icon: 'unlock', tip: '$X: clear the alarm to jog near here (not homed)', enabled: () => connWhy() || (tw().state !== 'Alarm' ? 'No alarm' : '') || (tw().tripped ? 'Stopped: Re-arm first' : ''), run: () => app.act('/api/unlock', {}, { what: 'unlock' }) },
     { id: 'studio.control.rearm', ws: W, palette: true, words: 'rearm re-arm after stop', label: 'Re-arm', icon: 'rearm', tip: 'After a STOP: re-arm, then home again', enabled: () => connWhy() || (!tw().tripped ? 'Nothing to re-arm' : ''), run: () => app.act('/api/rearm', {}, { what: 're-arm', okMsg: 'Re-armed: home before cutting' }) },
     { id: 'studio.control.zeroxy', ws: W, palette: true, words: 'zero work origin set xy', label: 'Zero XY here', short: 'Zero XY', icon: 'zero', enabled: () => idleWhy(), run: () => app.act('/api/workzero/set', { axes: 'xy' }, { what: 'work zero XY', okMsg: 'Work zero XY set here' }) },
     { id: 'studio.control.zeroz', ws: W, palette: true, words: 'zero work origin set z height', label: 'Zero Z here', short: 'Zero Z', icon: 'zeroz', enabled: () => idleWhy(), run: () => app.act('/api/workzero/set', { axes: 'z' }, { what: 'work zero Z', okMsg: 'Work zero Z set here' }) },
-    { id: 'studio.control.zerobelow', ws: W, palette: true, words: 'zero z paper shim below', label: 'Z zero below here by… (paper, shim)', short: 'Z below', icon: 'zeroz', tip: 'Work Z = current Z minus the paper / shim thickness (Machine section)', enabled: () => homedWhy(), run: zeroBelow },
+    { id: 'studio.control.zerobelow', ws: W, palette: true, words: 'zero z paper shim below', label: 'Z zero below here by… (paper, shim)', short: 'Z below', icon: 'zeroz', tip: 'Work Z = current Z minus the paper or shim thickness set under Work zero', enabled: () => homedWhy(), run: zeroBelow },
     { id: 'studio.control.restorezero', ws: W, palette: true, words: 'restore work zero', label: 'Restore last work zero', short: 'Restore', icon: 'history', tip: 'After a STOP/Abort reset and a re-home. Z only holds if the same tool is still in.', enabled: () => homedWhy() || (jobRunning() ? 'Something is running' : ''), run: () => app.act('/api/workzero/restore', { axes: 'xyz' }, { what: 'restore work zero', okMsg: 'Last work zero restored' }) },
     { id: 'studio.control.savepos', ws: W, label: 'Save position here', short: 'Save', icon: 'pin', enabled: () => homedWhy(), run: () => savePosition() },
     { id: 'studio.control.goto', ws: W, palette: true, words: 'go to move position coordinates', label: 'Go to…', icon: 'goto', tip: 'Jog ▸ Go to: coordinates, preview, run', enabled: () => connWhy(), run: () => { if (getState().ws !== W) app.setTab(W); set({ jog: 'goto' }); refresh(); } },
@@ -187,7 +189,7 @@ export function controlWorkspace(app) {
   function detailsSec() {
     const s = getState(), t = s.twin || {};
     const rows = [];
-    if (t.box) ['X', 'Y', 'Z'].forEach((a, i) => rows.push(h('div', { class: 'l' }, `${a} travel`), h('div', { class: 'v mono' }, `${fmt(t.box.lo[i], 1)} to ${fmt(t.box.hi[i], 1)} mm`)));
+    if (t.box) ['X', 'Y', 'Z'].forEach((a, i) => rows.push(h('div', { class: 'l' }, `${a} travel`), h('div', { class: 'v mono' }, `${fmtLen(t.box.lo[i], app.units(), 1)} to ${lenText(t.box.hi[i], app.units(), 1)}`)));
     const verbs = ['studio.control.connect', 'studio.control.unlock'].filter(id => {
       if (id === 'studio.control.connect') return t.connected; // Disconnect lives here; Connect is the top line's
       if (id === 'studio.control.unlock') return t.state === 'Alarm' && !t.tripped;
@@ -204,9 +206,9 @@ export function controlWorkspace(app) {
     const t = tw();
     const wz = t.work_zero || [null, null, null];
     const cb = (id, label) => button(label || C.command(id).short || C.command(id).label, { icon: C.command(id).icon, disabled: C.why(id), onClick: () => C.run(id), tip: C.command(id).tip });
-    const paperSt = stepper({ value: paper, step: 0.01, min: 0, max: 5, unit: 'mm', digits: 3, label: 'Paper / shim thickness', width: '96px', onChange: v => { paper = v; localStorage.setItem('studio.paper', String(v)); } });
+    const paperSt = stepper({ value: paper, step: app.units() === 'in' ? 0.0254 : 0.01, min: 0, max: 5, unit: app.units(), unitScale: app.unitScale(), digits: app.units() === 'in' ? 4 : 3, label: 'Paper / shim thickness', width: '96px', onChange: v => { paper = v; localStorage.setItem('studio.paper', String(v)); } });
     return h('div', {},
-      h('div', { class: 'wzrow mono' }, ['X', 'Y', 'Z'].map((a, i) => h('span', { class: 'wz' }, h('b', { class: `ax-${a.toLowerCase()}` }, a), ` ${wz[i] == null ? 'not set' : fmt(wz[i], 3)}`))),
+      h('div', { class: 'wzrow mono' }, ['X', 'Y', 'Z'].map((a, i) => h('span', { class: 'wz' }, h('b', { class: `ax-${a.toLowerCase()}` }, a), ` ${wz[i] == null ? 'not set' : fmtLen(wz[i], app.units(), 3)}`))),
       h('div', { class: 'row wrap', style: { margin: '6px 0' } }, cb('studio.control.zeroxy', 'Zero XY here'), cb('studio.control.zeroz', 'Zero Z here'), cb('studio.control.restorezero', 'Restore work zero')),
       h('div', { class: 'row', 'data-tip': 'Work Z = the current Z minus the paper or shim under the tool. Needs homing.' }, h('span', { class: 'note' }, 'Paper'), paperSt, cb('studio.control.zerobelow', 'Zero Z on it')));
   }
@@ -246,7 +248,8 @@ export function controlWorkspace(app) {
     liveRefs.rpm.textContent = f.rpm ? `${Math.round(f.rpm).toLocaleString('en-US')} rpm` : a.available ? 'not heard' : 'no audio';
     liveRefs.chatter.textContent = f.chatter_db == null ? '-' : `${fmt(f.chatter_db, 1)} dB${f.chatter_db > 6 ? ' (high)' : ''}`;
     liveRefs.chatter.className = `v mono ${f.chatter_db > 6 ? 'bad' : ''}`;
-    liveRefs.feed.textContent = `${m && app.speed != null ? Math.round(app.speed) : 0} mm/min · ovr ${tw().feed_override ?? 100}%`;
+    const sp = m && app.speed != null ? app.speed : 0;
+    liveRefs.feed.textContent = `${app.units() === 'in' ? (sp / 25.4).toFixed(sp / 25.4 < 10 ? 1 : 0) : Math.round(sp)} ${app.units() === 'in' ? 'in/min' : 'mm/min'} · ovr ${tw().feed_override ?? 100}%`;
   }
 
   // ---------------------------------------------------------------- inspector: one section rebuilt at a

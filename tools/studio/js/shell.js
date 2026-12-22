@@ -243,9 +243,10 @@ export function createShell(app) {
     const d = (({ tw: dt, pref }) => droView(dt, pref))(droSource(s));
     const p = d.values;
     cPos.hidden = !(p && p.some(v => v != null));
-    cPos.replaceChildren(h('span', { class: 'dim' }, d.frame === 'work' ? 'W' : 'M'), ...['x', 'y', 'z'].flatMap((a, i) => [h('span', { class: `ax ax-${a}` }, a.toUpperCase()), h('span', { class: 'v' }, p && p[i] != null ? fmt(p[i] / app.unitScale(), 3) : '-')]));
+    cPos.replaceChildren(h('span', { class: 'dim' }, d.frame === 'work' ? 'W' : 'M'), ...['x', 'y', 'z'].flatMap((a, i) => [h('span', { class: `ax ax-${a}` }, a.toUpperCase()), h('span', { class: 'v' }, p && p[i] != null ? fmt(p[i] / app.unitScale(), app.units() === 'in' ? 4 : 3) : '-')]), h('span', { class: 'dim' }, app.units()));
     cFeed.hidden = !tw.connected;
-    cFeed.textContent = `feed ${speed != null && tw.motion ? Math.round(speed) : 0} mm/min · ovr ${tw.feed_override ?? 100}%`;
+    const sp = speed != null && tw.motion ? speed : 0, inch = app.units() === 'in';
+    cFeed.textContent = `feed ${inch ? (sp / 25.4).toFixed(sp / 25.4 < 10 ? 1 : 0) : Math.round(sp)} ${inch ? 'in/min' : 'mm/min'} · ovr ${tw.feed_override ?? 100}%`;
     const au = (s.bench || {}).audio || {};
     const lvl = au.level_dbfs ?? au.dbfs ?? null;
     cMic.hidden = au.available === false;

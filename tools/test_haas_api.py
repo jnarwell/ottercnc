@@ -254,3 +254,104 @@ def test_haas_learn_spindle_load_runs_end_to_end_on_the_simulated_haas(env, monk
     code, done = learn("POST", "accept", {"keys": ["cut_force_k_n_per_mm2"], "by": "John"})
     assert code == 200
     assert P.load_profile(mid, app.machines_root)["params"]["cut_force_k_n_per_mm2"]["value"]["6061|T1"] == k["6061|T1"]
+
+
+def test_t_numbers_are_checked_against_the_control_tool_table(env):
+    """haas N2: a 1/4 in path on the 1/2 in T1, or on a T with no length offset, is refused before saving."""
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    job = _job(tmp)
+    usb = tmp / "usb"
+    usb.mkdir()
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "tool_map": {"201": 1}})
+    assert code == 200 and not pv["ok"] and "T1 on the control is 1/2 in" in pv["error"] and "1/4 in" in pv["error"]
+    code, err = call(app, "POST", f"/api/haas/{mid}/save", {"job_id": job, "folder": str(usb), "tool_map": {"201": 1}})
+    assert code == 409 and "T1 on the control" in err["error"] and not list(usb.iterdir())
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "tool_map": {"201": 7}})
+    assert not pv["ok"] and "T7 is not in the control's tool table" in pv["error"]
+    ctl = app.machines_root / mid / "control.json"
+    c = json.loads(ctl.read_text())
+    c["tool_table"]["2"]["length_mm"] = 0.0
+    ctl.write_text(json.dumps(c))
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job})
+    assert not pv["ok"] and "T2 has no length offset" in pv["error"]
+
+
+def test_programs_join_in_the_plan_order_not_the_folder_order(env):
+    app, sim, tmp = env
+    job = _job(tmp)
+    base = tmp / "jobs" / "2026-12-21" / "plate"
+    import shutil
+    shutil.copytree(base / "plate-201", base / "plate-102")
+    (base / "programs.json").write_text(json.dumps({"order": ["plate-201", "plate-102"]}))
+    assert [d.name for d in A._job_dirs(app, job)] == ["plate-201", "plate-102"]
+    (base / "programs.json").unlink()
+    assert [d.name for d in A._job_dirs(app, job)] == ["plate-102", "plate-201"]
+
+
+def test_a_haas_address_and_ports_can_be_changed_and_must_answer(env):
+    """haas N4: edit host or ports after adding; the new ones are checked; the watch follows them."""
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    assert _add(app, sim)["updated"] is True
+    call(app, "GET", f"/api/haas/{mid}/status")
+    old = A.watches(app)[mid]
+    b = {"host": "127.0.0.1", "mtc_port": 9, "mdc_port": 9}
+    assert call(app, "POST", f"/api/haas/{mid}/link", b, agent="bot")[0] == 403
+    code, err = call(app, "POST", f"/api/haas/{mid}/link", b)
+    assert code == 409 and ("did not answer" in err["error"] or "Setting 143" in err["error"])
+    assert json.loads((app.machines_root / mid / "haas.json").read_text())["mtc_port"] == sim.mtc_port
+    code, out = call(app, "POST", f"/api/haas/{mid}/link", {"host": "localhost", "mtc_port": sim.mtc_port, "mdc_port": sim.mdc_port})
+    assert code == 200 and out["found"]["mtconnect"] and out["host"] == "localhost"
+    assert json.loads((app.machines_root / mid / "haas.json").read_text())["host"] == "localhost"
+    assert mid not in A.watches(app) and old._stop.is_set()
+    st = json.loads((tmp / "settings.json").read_text())
+    assert next(m for m in st["machines"] if m["id"] == mid)["connection"]["host"] == "localhost"
+
+
+def test_read_the_haas_control_writes_nothing_before_review(env):
+    """hunt2 haas N5: the Read step of 'Read the Haas control' only reads; Reject leaves the profile
+    and its history exactly as they were, and Accept is what writes."""
+    from learn import api as LA
+    app, sim, tmp = env
+    mid = _add(app, sim)["machine"]
+    learn = lambda m, p, b=None: LA.handle(app, m, f"/api/learn/{mid}/{p}", {}, b or {}, None)  # noqa: E731
+    hist = lambda: P.machine_dir(mid, app.machines_root).joinpath("history.jsonl").read_text()  # noqa: E731
+    before_prof, before_hist = P.load_profile(mid, app.machines_root), hist()
+    assert learn("POST", "session/start", {"test_id": "haas-control"})[0] == 200
+    learn("POST", "session/confirm", {"item": "network"})
+    for _ in range(30):
+        code, out = learn("POST", "session/step")
+        if out["phase"] != "setup":
+            break
+        time.sleep(0.5)
+    code, out = learn("POST", "session/step")
+    assert out["phase"] == "approval", out
+    learn("POST", "session/approve", {"by": "John"})
+    code, t = learn("POST", "session/run", {"mode": "real"})
+    assert code == 202, t
+    for _ in range(100):
+        code, task = LA.handle(app, "GET", f"/api/learn/tasks/{t['task']}", {}, {}, None)
+        if task["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert task["state"] == "done", task
+    assert learn("GET", "session")[1]["session"]["phase"] == "review"
+    assert hist() == before_hist and P.load_profile(mid, app.machines_root)["params"] == before_prof["params"]
+    learn("POST", "reject", {"by": "John"})
+    assert hist() == before_hist
+
+
+def test_spindle_load_says_when_the_cuts_are_too_light():
+    """hunt2 haas N6: 234 light samples are an end state, not 'run more programs'."""
+    from learn import haas_learn as HL
+    from learn.analyses import NoData
+    fit = {"6061|T2": {"n": 234, "confidence": "low", "kc_n_mm2": -899.0, "too_light": True, "signal_pct": 0.3,
+                       "why": "cut load 0.3 % above idle: too light for spindle load to resolve"}}
+    with pytest.raises(NoData) as e:
+        HL.haas_passive({"fit": fit}, {})
+    msg = str(e.value)
+    assert "0.3 %" in msg and "will not change" in msg and "abort" in msg and "run more" not in msg
+    few = {"6061|T2": {"n": 5, "confidence": "low", "kc_n_mm2": 700.0, "too_light": False, "why": "5 samples"}}
+    with pytest.raises(NoData, match="run more"):
+        HL.haas_passive({"fit": few}, {})

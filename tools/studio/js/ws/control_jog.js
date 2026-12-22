@@ -12,11 +12,10 @@
 import { h, icon, fmt } from '../core/dom.js';
 import { segmented, chips, stepper, button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
+import { stepChips, feedChips, lenWord, feedWord, FEED_U } from './units.js';
 
 const BEAT_MS = 100;
-const STEP_CHIPS = [0.01, 0.1, 1, 10];
-const HOLD_FEEDS = [100, 300, 1000, 2500];
-const STEP_FEEDS = [300, 1000, 2500, 5000, 10000];
+const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), list[0]);
 const AX = ['X', 'Y', 'Z'];
 const KEY_DIR = { ArrowRight: 'X+', ArrowLeft: 'X−', ArrowUp: 'Y+', ArrowDown: 'Y−', PageUp: 'Z+', PageDown: 'Z−' };
 const axisOf = d => d[0];
@@ -35,7 +34,7 @@ export function createJog(app, { onGoto }) {
   function jogWhy() {
     const s = app.getState(), t = s.twin || {};
     if (s.link !== 'ok') return 'the server is not answering';
-    if (!t.connected) return 'not connected: Connect first (Machine section)';
+    if (!t.connected) return 'not connected: press Connect first';
     if (t.tripped) return `stopped (${t.tripped}): Re-arm, then Home`;
     if (t.state === 'Alarm') return 'alarm: Home, or Unlock to jog near here';
     if ((s.jobStatus || {}).running || (t.motion && t.motion.kind !== 'jog')) return 'a job or move is running';
@@ -90,7 +89,7 @@ export function createJog(app, { onGoto }) {
     const v = r && r[axisOf(dir).toLowerCase()];
     return v ? v[signOf(dir) < 0 ? 0 : 1] : null;
   }
-  const limitName = a => ((app.getState().twin || {}).homed ? 'homed box / keep-out zones' : '150 mm from where you connected');
+  const limitName = a => ((app.getState().twin || {}).homed ? 'homed box / keep-out zones' : (app.units() === 'in' ? 'about 6 in from where you connected' : '150 mm from where you connected'));
   function press(token, dir) { if (mode() === 'step') doStep(dir); else startHold(token, dir); }
 
   function mark() { for (const b of padButtons) b.classList.toggle('held', !!held && b.dataset.jog === held.dir); }
@@ -127,12 +126,16 @@ export function createJog(app, { onGoto }) {
     const cont = mode() !== 'step';
     const xyCap = cont ? l.jog_feed_xy : Math.min(stepFeedCap('X'), stepFeedCap('Y'));
     const zCap = cont ? l.jog_feed_z : stepFeedCap('Z');
-    const list = [...new Set([...(cont ? HOLD_FEEDS : STEP_FEEDS).filter(v => v < xyCap), xyCap])].filter(v => v > 0);
+    const u = app.units();
+    const list = feedChips(u, cont, xyCap);
+    // a feed or step kept from the other unit snaps to this unit's nearest chip, so one is always lit
+    if (list.length && !list.includes(cont ? feedC : feedS)) { const v = nearest(list, cont ? feedC : feedS); if (cont) feedC = v; else feedS = v; }
     const cur = cont ? feedC : feedS;
-    const feedChips = chips(list.map(v => ({ value: v, label: String(v), tip: `${v} mm/min${v === xyCap ? ' (the most the server allows now)' : ''}; Z at most ${zCap}` })), list.includes(cur) ? cur : null,
+    const fChips = chips(list.map(v => ({ value: v, label: feedWord(v, u), tip: `${feedWord(v, u)} ${FEED_U(u)}${v === xyCap ? ' (the most the server allows now)' : ''}; Z at most ${feedWord(zCap, u)}` })), list.includes(cur) ? cur : null,
       v => { if (cont) { feedC = v; localStorage.setItem('studio.jog.feedC', String(v)); } else { feedS = v; localStorage.setItem('studio.jog.feedS', String(v)); } }, { label: 'Jog feed' });
-    const steps = STEP_CHIPS.filter(v => v <= Math.max(l.step_cap_mm.X, l.step_cap_mm.Y));
-    const stepChips = chips(steps.map((v, i) => ({ value: v, label: String(v), tip: `${v} mm (Alt+${i + 1})${v > l.step_cap_mm.Z ? `; Z steps at most ${l.step_cap_mm.Z} mm` : ''}` })), step,
+    const steps = stepChips(u, Math.max(l.step_cap_mm.X, l.step_cap_mm.Y));
+    if (steps.length && !steps.includes(step)) step = nearest(steps, step);
+    const sChips = chips(steps.map((v, i) => ({ value: v, label: lenWord(v, u), tip: `${lenWord(v, u)} ${u} (Alt+${i + 1})${v > l.step_cap_mm.Z ? `; Z steps at most ${lenWord(l.step_cap_mm.Z, u)} ${u}` : ''}` })), step,
       v => { step = v; localStorage.setItem('studio.jog.step', String(v)); }, { label: 'Step distance' });
     const pad = h('div', { class: 'jogpad', role: 'group', 'aria-label': 'Jog XY' },
       padButton('Y+', 'goto', -90, 2, 1, '↑'), padButton('X−', 'goto', 180, 1, 2, '←'), padButton('X+', 'goto', 0, 3, 2, '→'), padButton('Y−', 'goto', 90, 2, 3, '↓'),
@@ -146,9 +149,9 @@ export function createJog(app, { onGoto }) {
     roomRefs.held = h('div', { class: 'note', 'data-live': 'held' });
     const el = h('div', { class: 'jog' }, sw,
       h('div', { class: 'pg jogpg' },
-        mode() === 'step' ? h('div', { class: 'l' }, 'Step (mm)') : null, mode() === 'step' ? h('div', { class: 'v' }, stepChips) : null,
-        h('div', { class: 'l' }, 'Feed (mm/min)'), h('div', { class: 'v' }, feedChips)),
-      h('div', { class: 'padrow', 'data-tip': mode() === 'step' ? `One step per press: at most ${l.step_cap_mm.X} mm XY, ${l.step_cap_mm.Z} mm Z` : `Hold to move, release to stop: up to ${xyCap} mm/min XY, ${zCap} Z` }, pad, zcol),
+        mode() === 'step' ? h('div', { class: 'l' }, `Step (${u})`) : null, mode() === 'step' ? h('div', { class: 'v' }, sChips) : null,
+        h('div', { class: 'l' }, `Feed (${FEED_U(u)})`), h('div', { class: 'v' }, fChips)),
+      h('div', { class: 'padrow', 'data-tip': mode() === 'step' ? `One step per press: at most ${lenWord(l.step_cap_mm.X, u)} ${u} XY, ${lenWord(l.step_cap_mm.Z, u)} ${u} Z` : `Hold to move, release to stop: up to ${feedWord(xyCap, u)} ${FEED_U(u)} XY, ${feedWord(zCap, u)} Z` }, pad, zcol),
       roomRefs.line, roomRefs.held,
       );
     patch();
@@ -165,18 +168,19 @@ export function createJog(app, { onGoto }) {
     // only what matters: a direction with little room left (the full numbers are in the tooltip)
     const NEAR_MM = 10;
     const near = AX.flatMap(a => { const [m, p] = r[a.toLowerCase()]; return [[`${a}−`, m], [`${a}+`, p]]; }).filter(([, v]) => v < NEAR_MM);
-    roomRefs.line.title = AX.map(a => { const [m, p] = r[a.toLowerCase()]; return `${a} −${fmtRoom(m)} / +${fmtRoom(p)} mm`; }).join(' · ');
+    const u = app.units();
+    roomRefs.line.title = AX.map(a => { const [m, p] = r[a.toLowerCase()]; return `${a} −${fmtRoom(m)} / +${fmtRoom(p)} ${u}`; }).join(' · ');
     roomRefs.line.replaceChildren(...(near.length ? [h('span', { class: 'near' }, t.homed ? 'At limit: ' : 'At edge: '), near.map(([d]) => d).join(' ')] : []));
-    roomRefs.line.dataset.tip = near.map(([d, v]) => `${d} ${fmtRoom(v)} mm left`).join(', ');
+    roomRefs.line.dataset.tip = near.map(([d, v]) => `${d} ${fmtRoom(v)} ${u} left`).join(', ');
     if (hj) {
       const dir = `${hj.axis}${hj.dir > 0 ? '+' : '−'}`;
       const left = roomFor(dir);
       roomRefs.held.className = `note ${hj.at_limit ? 'warn' : left != null && left < zone ? 'warn' : ''}`;
       roomRefs.held.textContent = hj.at_limit ? `${dir}: at the limit (${limitName(hj.axis)}). Release, or jog the other way.`
-        : `${dir} at ${Math.round(hj.feed_now || hj.feed)} mm/min · ${left == null ? '?' : fmtRoom(left)} mm to the limit${left != null && left < zone + 0.01 ? ' · slowing' : ` · slows in the last ${zone} mm`}`;
+        : `${dir} at ${feedWord(hj.feed_now || hj.feed, u)} ${FEED_U(u)} · ${left == null ? '?' : fmtRoom(left)} ${u} to the limit${left != null && left < zone + 0.01 ? ' · slowing' : ` · slows in the last ${fmtRoom(zone)} ${u}`}`;
     } else roomRefs.held.textContent = '';
   }
-  const fmtRoom = v => (v > 999 ? '∞' : v >= 100 ? v.toFixed(0) : v.toFixed(1));
+  const fmtRoom = v => (v > 999 ? '∞' : app.units() === 'in' ? (v / 25.4).toFixed(v >= 100 ? 1 : 2) : v >= 100 ? v.toFixed(0) : v.toFixed(1));
 
   function gotoForm() {
     const tw = app.getState().twin || {};
@@ -201,7 +205,7 @@ export function createJog(app, { onGoto }) {
     const base = goto.frame === 'work' ? tw.wpos : tw.mpos;
     if (!base) { app.refuse('go to', 'not connected'); return; }
     const t = ['x', 'y', 'z'].map((k, i) => (goto[k] == null ? base[i] : goto[k]));
-    onGoto({ target: { x: t[0], y: t[1], z: t[2] }, frame: goto.frame, title: `Go to ${goto.frame} ${t.map(v => fmt(v, 2)).join(' ')}` });
+    onGoto({ target: { x: t[0], y: t[1], z: t[2] }, frame: goto.frame, title: `Go to ${goto.frame} ${t.map(v => lenWord(+v.toFixed(3), app.units())).join(' ')} ${app.units()}` });
   }
   function gotoWorkXY0() {
     const tw = app.getState().twin || {};
@@ -221,7 +225,7 @@ export function createJog(app, { onGoto }) {
     return t === document.body || !!(t.closest && t.closest('#viewport, [data-jog], .jogpad, .jogz'));
   }
   function key(e) {
-    if (e.altKey && /^Digit[1-4]$/.test(e.code)) { step = STEP_CHIPS[+e.code.slice(5) - 1]; localStorage.setItem('studio.jog.step', String(step)); app.workspace('control').refresh(); return true; }
+    if (e.altKey && /^Digit[1-4]$/.test(e.code)) { const sc = stepChips(app.units(), Infinity); step = sc[+e.code.slice(5) - 1]; localStorage.setItem('studio.jog.step', String(step)); app.workspace('control').refresh(); return true; }
     if (!(e.key in KEY_DIR) || e.metaKey || e.ctrlKey || e.altKey || !canKeyJog(e)) return false;
     const dir = e.shiftKey && e.key === 'ArrowUp' ? 'Z+' : e.shiftKey && e.key === 'ArrowDown' ? 'Z−' : KEY_DIR[e.key];
     if (!e.repeat) press(e.key, dir);

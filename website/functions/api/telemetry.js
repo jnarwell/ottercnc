@@ -11,10 +11,15 @@ const INTAKE = {
   role: ["hobbyist", "machinist", "engineer", "student"],
   experience: ["new", "1-5", "5-15", "15+"],
   machine_type: ["router", "mill", "lathe", "other"],
-  controller: ["grbl", "grblhal", "fluidnc", "linuxcnc", "haas", "fanuc", "siemens", "mach", "centroid", "other"],
+  controller: ["grbl", "grblhal", "fluidnc", "linuxcnc", "haas", "fanuc", "siemens", "mach", "centroid", "other", "unknown"],
   probing: ["probe", "tool_setter", "none"],
   materials: ["wood", "plastic", "aluminium", "brass", "steel", "stainless", "titanium", "composite"],
+  instruments: ["calipers", "micrometer", "dial_indicator", "test_indicator", "height_gauge", "pin_gauges",
+    "gauge_blocks", "block_123", "bore_gauge", "steel_rule_300", "surface_plate", "square",
+    "spindle_probe", "touch_plate", "tool_sensor", "edge_finder",
+    "camera", "usb_microscope", "microphone", "force_gauge"],
 };
+// these lists are tools/studioapi/tester.py's (ROLES ... INSTRUMENTS); website/test checks they match
 const CONFIDENCE = new Set(["measured", "estimated", "default"]);
 const INSTALL_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const EID_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -44,6 +49,7 @@ function only(e, keys) {
 }
 
 const COMMON = ["id", "kind", "ts"];
+export { INTAKE };
 export const KINDS = {
   usage(e) {
     only(e, [...COMMON, "name", "detail"]);
@@ -56,8 +62,8 @@ export const KINDS = {
     const out = {};
     for (const [k, v] of Object.entries(a)) {
       if (v == null) { out[k] = null; continue; }
-      if (k === "probing" || k === "materials") {
-        if (!Array.isArray(v) || v.length > 12 || !v.every((x) => INTAKE[k].includes(x))) fail(`intake: ${k}`);
+      if (k === "probing" || k === "materials" || k === "instruments") {
+        if (!Array.isArray(v) || v.length > INTAKE[k].length || !v.every((x) => INTAKE[k].includes(x))) fail(`intake: ${k}`);
         out[k] = v;
       } else if (INTAKE[k]) {
         if (!INTAKE[k].includes(v)) fail(`intake: ${k}`);
@@ -67,6 +73,8 @@ export const KINDS = {
         out[k] = v;
       } else if (k === "problem") out[k] = str(v, "intake: problem", 600);
       else if (k === "controller_other") out[k] = str(v, "intake: controller_other", 60);
+      else if (k === "machine_model") out[k] = str(v, "intake: machine_model", 60);
+      else if (k === "tolerance_unsure") out[k] = typeof v === "boolean" ? v : fail("intake: tolerance_unsure");
       else fail(`intake: unknown answer ${k}`);
     }
     return { answers: out };

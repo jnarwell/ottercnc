@@ -161,3 +161,15 @@ def test_passive_takes_one_snapshot_a_day_at_most(sim, tmp_path):
     again = HPV.PassiveLearner.__new__(HPV.PassiveLearner)        # the gap survives a restart
     again.__dict__.update(lp.__dict__); again.snapshot_at = None; again._restore()
     assert again.snapshot_at == (t0 + dt.timedelta(hours=25)).isoformat(timespec="seconds")
+
+
+def test_reconnect_with_nothing_changed_adds_no_history(sim, tmp_path):
+    """hunt2 haas m7: four 'confirmed' rows per read, twelve after three reads."""
+    r = _reader(sim)
+    ident = r.identity()
+    HL.create_haas_machine("vf2", "VF-2", ident["model"], ident["software"], tmp_path, generation=ident["generation"])
+    HL.learn_on_connect("vf2", r, tmp_path)
+    n = len(P.read_history("vf2", tmp_path))
+    HL.learn_on_connect("vf2", r, tmp_path)
+    HL.learn_on_connect("vf2", r, tmp_path)
+    assert len(P.read_history("vf2", tmp_path)) == n

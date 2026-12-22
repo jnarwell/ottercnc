@@ -70,7 +70,7 @@ def test_measurements_accumulate_on_the_assembly(tmp_path):
 
 def test_a_learn_result_attaches_at_the_stickout_it_was_measured_at(tmp_path):
     p = tmp_path / "toollib.json"
-    TL.sync(TL.attach_learn(p, "201", "deflection_tool_mm_per_n", 2.5e-4, 19.0, "learn:deflection-tool s1"))
+    TL.sync(TL.attach_learn(p, "201", "deflection_tool_mm_per_n", 2.5e-4, 20.0, "learn:deflection-tool s1"))
     info = M.tool_compliance(M.Machine.of(seed_shapeoko_4xl()), "201")
     assert info.value == pytest.approx(2.5e-4) and info.confidence == "measured"
     # move the tool in the collet: the measurement no longer describes it, so the estimate is back
@@ -94,7 +94,7 @@ def test_an_accepted_deflection_test_attaches_to_the_tool_in_the_library(tmp_pat
     toolsapi.attach_from_learn(p, session)
     e = next(t for t in TL.load(p) if t["key"] == "201")
     rec = e["learn"]["deflection_tool_mm_per_n"]
-    assert rec["value"] == pytest.approx(2.1e-4) and rec["stickout_mm"] == 19.0 and "s7" in rec["source"]
+    assert rec["value"] == pytest.approx(2.1e-4) and rec["stickout_mm"] == 20.0 and "s7" in rec["source"]
     assert next(t for t in TL.load(p) if t["key"] == "102")["learn"] == {}
 
 

@@ -31,4 +31,4 @@ export function planView(app, plan, name, on) {
 }
 
 /** the step's badge: what it does to the machine, in two words (the server's note is a sentence) */
-const motionWord = s => (/cut/i.test(s.note || '') ? 'Cuts metal' : s.runs_machine ? 'Machine moves' : 'Read only');
+const motionWord = s => (/cut/i.test(s.note || '') ? 'Cuts metal' : s.runs_machine ? 'Machine moves' : s.read_only === false || /machine/.test(s.note || '') ? 'At the machine' : 'Read only');

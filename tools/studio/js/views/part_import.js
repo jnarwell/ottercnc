@@ -3,7 +3,7 @@
 
 export const MATTERS = [
   ['fit', 'Fit', 'mates with another part: ±0.02 mm'],
-  ['tolerance', 'Tolerance', 'a size that matters: ±0.05 mm'],
+  ['tolerance', 'Tolerance', 'a size that matters: ±0.05 mm, or twice what this machine holds if that is wider'],
   ['cosmetic', 'Cosmetic', 'seen, not measured: smooth finish'],
   ['dontcare', "Don't care", 'anything that holds together'],
 ];
@@ -82,7 +82,17 @@ export function joinOpen(entities, tol = JOIN_TOL) {
     chains = chains.filter((c, i) => !dead.has(i));
     chains = chains.filter(c => { if (isLoop(c)) { loops.push(c.slice(0, -1)); return false; } return true; });
   }
-  return { loops, open: chains.length };
+  // the open ends nearest to meeting (round 2, n4): where the drawing almost closes
+  let gap = null;
+  const ends = chains.flatMap((c, i) => [[i, c[0]], [i, c[c.length - 1]]]);
+  if (ends.length <= 4000) {
+    for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
+      if (ends[a][0] === ends[b][0] && chains[ends[a][0]].length < 3) continue; // the two ends of one straight line
+      const d = Math.hypot(ends[a][1][0] - ends[b][1][0], ends[a][1][1] - ends[b][1][1]);
+      if (!gap || d < gap.d) gap = { d, at: [(ends[a][1][0] + ends[b][1][0]) / 2, (ends[a][1][1] + ends[b][1][1]) / 2] };
+    }
+  }
+  return { loops, open: chains.length, gap };
 }
 
 function inside(pt, poly) {
@@ -116,10 +126,16 @@ export function draftFromPolys(parsed, thickness) {
   const shapes = closedShapes(ents, joined.loops);
   const notes = [];
   if (joined.loops.length) notes.push(`${plural(joined.loops.length, 'outline', 'outlines')} joined from lines and arcs`);
-  if (joined.open) notes.push(`${plural(joined.open, 'open line', 'open lines')} left out (the ends do not meet)`);
+  const gapWords = g => (g && g.d < 5 ? `: the nearest ends are ${+g.d.toFixed(3)} mm apart at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)}` : '');
+  if (joined.open) notes.push(`${plural(joined.open, 'open line', 'open lines')} left out (the ends do not meet${gapWords(joined.gap)})`);
   const skipped = Object.entries(parsed.skipped || {});
   if (skipped.length) notes.push(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`);
-  if (!shapes.length) throw new Error('no closed shapes in the drawing: OtterCNC needs an outline');
+  if (!shapes.length) {
+    const g = joined.gap;
+    throw new Error(g && g.d < 5
+      ? `the outline does not close: two ends are ${+g.d.toFixed(3)} mm apart at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)}. Join them in the drawing and import it again`
+      : 'no closed shapes in the drawing: OtterCNC needs an outline');
+  }
   for (const sh of shapes) {
     sh.area = area(sh.pts);
     const xs = sh.pts.map(p => p[0]), ys = sh.pts.map(p => p[1]);
@@ -136,7 +152,11 @@ export function draftFromPolys(parsed, thickness) {
   const outer = roots.reduce((p, q) => (q.area > p.area ? q : p));
   const depthIn = sh => { let d = 0; for (let x = sh; x && x !== outer; x = x.parent) d++; return sh === outer || inTree(sh) ? d : -1; };
   const inTree = sh => { for (let x = sh.parent; x; x = x.parent) if (x === outer) return true; return false; };
-  const outside = shapes.filter(sh => sh !== outer && !inTree(sh)).length;
+  // a shape not inside the outline either crosses its edge (a hole on the edge: a notch the outline
+  // should be drawn with) or lies wholly outside; both are left out, and said apart (round 2, n3)
+  const stray = shapes.filter(sh => sh !== outer && !inTree(sh));
+  const crossing = stray.filter(sh => sh.pts.some(p => inside(p, outer.pts))).length, outside = stray.length - crossing;
+  if (crossing) notes.push(`${plural(crossing, 'shape crosses', 'shapes cross')} the outline's edge, left out: draw ${crossing === 1 ? 'it' : 'them'} as part of the outline`);
   if (outside) notes.push(`${plural(outside, 'shape', 'shapes')} outside the outline left out`);
   const x0 = Math.min(...outer.pts.map(p => p[0])), y0 = Math.min(...outer.pts.map(p => p[1]));
   const mv = p => [r4(p[0] - x0), r4(p[1] - y0)];
@@ -156,6 +176,13 @@ export function draftFromPolys(parsed, thickness) {
   }
   if (through) notes.push(`${plural(through, 'inner shape', 'inner shapes')} cut through: change the depth on the Part step`);
   if (withIslands) notes.push(`${plural(withIslands, 'pocket keeps its island', 'pockets keep their islands')} standing, cut ${half} mm deep: change the depth on the Part step`);
+  // holes that run into each other cut one odd-shaped opening, not two round ones
+  let overlap = 0;
+  for (let i = 0; i < draft.holes.length && draft.holes.length <= 3000; i++) for (let j = i + 1; j < draft.holes.length; j++) {
+    const a = draft.holes[i], b = draft.holes[j];
+    if (Math.hypot(a.x - b.x, a.y - b.y) < (a.dia + b.dia) / 2 - 1e-6) overlap++;
+  }
+  if (overlap) notes.push(`${plural(overlap, 'pair of holes overlaps', 'pairs of holes overlap')}: check the drawing`);
   if (parsed.note) notes.push(parsed.note);
   return { draft, notes };
 }
@@ -198,5 +225,5 @@ export function draftFromMesh(mesh) {
   const th = r4(z1 - z0);
   if (!(th > 0)) throw new Error('the mesh is flat (no thickness)');
   return { draft: { thickness: th, outline: { polygon: hl.map(p => [r4(p[0] - x0), r4(p[1] - y0)]) } },
-    notes: ['STL is a mesh: Studio took its outline and thickness only (holes and pockets: import STEP or DXF, or ask your assistant)'] };
+    notes: ['STL is a mesh: only its outline and thickness came in (holes and pockets: import STEP or DXF, or ask your assistant)'] };
 }

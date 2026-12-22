@@ -36,6 +36,7 @@ MATCH_MM = 0.5  # the tool must be this close to a cutting move of the program
 EDGE = 0.1  # skip the first and last 10 % of a move (entry and exit transients)
 RPM_BAND = 0.05
 MIN_SIGNAL_PCT = 1.0
+TOO_LIGHT_N = 15  # samples after which a load that small is the cuts, not too little data
 MAX_SAMPLES = 4000
 # the profile takes one passive snapshot a day at most (with the 2-sigma rule below), so a plan made
 # in the morning is still writable in the afternoon and the machine does not recalibrate mid-job
@@ -168,7 +169,8 @@ class PassiveLearner:
             se = 1.2533 * mad / math.sqrt(n)
             rel = se / abs(med) if med else math.inf
             sig = statistics.median(self.signal.get(key) or [0.0])
-            if med <= 0 or sig < MIN_SIGNAL_PCT:
+            light = med <= 0 or sig < MIN_SIGNAL_PCT
+            if light:
                 conf, why = "low", f"cut load {sig:.1f} % above idle: too light for spindle load to resolve"
             elif n >= 40 and rel <= 0.03:
                 conf, why = "high", ""
@@ -177,7 +179,9 @@ class PassiveLearner:
             else:
                 conf, why = "low", f"{n} samples, +/-{rel * 100:.0f} %"
             out[key] = {"kc_n_mm2": round(med, 1), "sigma_n_mm2": round(se, 1), "n": n, "spread_rel": round(mad / med, 3) if med else None,
-                        "confidence": conf, "why": why, "assumes": "100 % feed and spindle override"}
+                        "confidence": conf, "why": why, "assumes": "100 % feed and spindle override",
+                        # enough samples to be sure the cuts themselves are too light: more of them will not help
+                        "too_light": bool(light and n >= TOO_LIGHT_N), "signal_pct": round(sig, 2)}
         return out
 
     # ---- persistence

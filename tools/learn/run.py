@@ -151,14 +151,16 @@ def _progress(st: dict, plans: list, waiting: str | None) -> tuple[float, str, f
     total = sum(est)
     keys = [p.test.key for p in plans]
     if st.get("test") not in keys:  # the executor still shows the last run's state: this one has not begun
-        return 0.0, f"test 1/{len(plans)} {keys[0]}: starting", total
+        return 0.0, "starting", total
     done_n = len([r for r in st.get("results") or [] if r.get("key") in keys])
     i = min(done_n, len(plans) - 1)
     steps = max(int(st.get("steps") or 0), 1)
     step = int(st.get("step") or 0) if st.get("test") == plans[i].test.key else 0
     done = sum(est[:done_n]) + (est[i] * min(step, steps) / steps if done_n < len(plans) else 0.0)
     frac = min(done / total, 0.999)
-    stage = f"test {min(done_n + 1, len(plans))}/{len(plans)} {plans[i].test.key}: step {step}/{steps}"
+    # words, not the suite's internal keys (hunt2 learn polish 2)
+    part = f"part {min(done_n + 1, len(plans))} of {len(plans)}, " if len(plans) > 1 else ""
+    stage = f"{part}step {step} of {steps}"
     if waiting:
         stage += f" - waiting for you: {waiting[:80]}"
     return frac, stage, max(total - done, 0.0)
@@ -217,25 +219,74 @@ def start(app, tasks, mid: str, mode: str, root: Path | None, agent: str | None)
     _guard(app, tests)
     why = box_problem(app.svc.status(), tests)
     if why:
-        raise RunRefused(f"Not started: {why}.", 409)
-    return tasks.start("learn-run", lambda rep: _work(app, mid, mode, root, tests, plans, rep),
-                       {**meta, "planned_s": round(sum(p.est_s for p in plans), 1)})
+        back = back_to_start(s, app.svc.status())
+        raise RunRefused(f"Not started: {why}." + (f" {back}" if back else ""), 409)
+    from program import MOVING
+    moves = any(isinstance(x, MOVING) for tt in tests for x in tt.steps)
+    return tasks.start("learn-run", lambda rep: _work(app, mid, mode, root, tests, plans, rep, moves),
+                       {**meta, "planned_s": round(sum(p.est_s for p in plans), 1), "moves": moves})
+
+
+def back_to_start(s: dict, st: dict) -> str:
+    """On a --sim server the simulator run drives the same simulated machine as the real run: where
+    it started (the setup spot), when the tool is no longer there (hunt2 learn M5), else ''."""
+    start, mp = (s.get("sim_run") or {}).get("start_mpos"), st.get("mpos")
+    if not start or not mp or max(abs(a - b) for a, b in zip(start, mp)) < 0.05:
+        return ""
+    return (f"The simulator run started at X {start[0]:.2f}, Y {start[1]:.2f}, Z {start[2]:.2f} (the setup spot): "
+            "jog back there before the run on the machine.")
+
+
+def halt(app, moves: bool = True) -> None:
+    """Cancel or Abort of a run: a run that moves the machine stops the way STOP does (feed hold,
+    reset once the axes have slowed to a stop, the watchdog asks for a re-arm), at once. Setting
+    the executor's flag alone let the moves already in the controller's buffer run on for seconds
+    (hunt2 learn M1). A run that does not move only has its executor and any prompt released."""
+    if moves:
+        st = {}
+        try:
+            st = app.svc.status() or {}
+        except Exception:  # noqa: BLE001 - no status: STOP anyway
+            st = {}
+        if not st.get("tripped"):
+            app.stop()
+            return
+    ex = getattr(app, "ex", None)
+    if ex is not None:
+        ex.stop()
+    answered = getattr(app, "_answered", None)
+    if answered is not None:
+        answered.set()  # a prompt the run waits on is released: the executor then sees its stop flag
+
+
+STALE_APPROVAL = ("the machine changed since the approval (OtterCNC restarted, or the machine was reconnected, "
+                  "homed, stopped or given a new work zero): approve the run again")
+
+
+def approval_stale(app, s: dict | None) -> bool:
+    """An approval is for the machine as it was when the person gave it (hunt minor 12): a server
+    restart, a reconnect, a re-home, a STOP or a new work zero since then makes it stale."""
+    from learn import api as A
+    if not s or s.get("phase") != "real_run" or not s.get("approval"):
+        return False
+    ap = s["approval"]
+    ep, boot = A.machine_epoch(app), getattr(app, "boot_id", None)
+    return ep is not None and (ap.get("epoch") != ep or ap.get("boot") != boot)
+
+
+def expire_stale_approval(app, mid: str, root) -> dict | None:
+    """The session, sent back to approval first when its approval is stale, so the screen never
+    shows an approval that the run would refuse (hunt2 learn minor 1)."""
+    s = PG.current(mid, root)
+    if approval_stale(app, s):
+        return PG.reapprove(mid, STALE_APPROVAL, root)
+    return s
 
 
 def _approval_current(app, mid: str, root, s: dict) -> None:
-    """An approval is for the machine as it was when the person gave it (hunt minor 12): a server
-    restart, a reconnect, a re-home, a STOP or a new work zero since then sends the session back to
-    approval."""
-    from learn import api as A
-    ap = s.get("approval") or {}
-    ep, boot = A.machine_epoch(app), getattr(app, "boot_id", None)
-    if ep is None:
-        return
-    if ap.get("epoch") != ep or ap.get("boot") != boot:
-        PG.reapprove(mid, "the machine changed since the approval (restarted, reconnected, homed or stopped): "
-                          "approve the run again", root)
-        raise RunRefused("The machine changed since the approval (restarted, reconnected, homed or stopped). "
-                         "Approve the run again.", 409)
+    if approval_stale(app, s):
+        PG.reapprove(mid, STALE_APPROVAL, root)
+        raise RunRefused(STALE_APPROVAL[0].upper() + STALE_APPROVAL[1:] + ".", 409)
 
 
 def _guard_idle(app) -> None:
@@ -322,7 +373,8 @@ def _start_gauge(app, tasks, mid: str, mode: str, root, t, meta: dict):
         app.gauge_run({"setup": GAUGE_SETUP[t.id], "cap_n": 50.0})
     except Exception as exc:  # noqa: BLE001 - Busy / SafetyAbort / ValueError: the reason, as words
         raise RunRefused(str(exc), 409) from exc
-    return tasks.start("learn-run", lambda rep: _gauge_work(app, mid, mode, root, rep), {**meta, "planned_s": 720.0})
+    return tasks.start("learn-run", lambda rep: _gauge_work(app, mid, mode, root, rep),
+                       {**meta, "planned_s": 720.0, "moves": True})
 
 
 def _gauge_work(app, mid: str, mode: str, root, report) -> dict:
@@ -335,8 +387,9 @@ def _gauge_work(app, mid: str, mode: str, root, report) -> dict:
             report(min(el / 720.0, 0.99), f"pushing the gauge: {gs.get('msg') or 'starting'}", max(720.0 - el, 0.0))
             time.sleep(POLL_S)
     except BaseException:
-        app.stop()  # cancelled: the same stop as STOP
+        halt(app)  # cancelled: the same stop as STOP
         raise
+    report(0.999, "reading the result", 0.0)  # a cancel that stopped the push ends here as cancelled
     res = (app.ex.state.get("results") or [{}])[0]
     folder = getattr(app.gauge_test, "folder", None)
     summ = None
@@ -353,8 +406,11 @@ def _gauge_work(app, mid: str, mode: str, root, report) -> dict:
     return {"ok": sess["phase"] == "review", "mode": mode, "run": {**info, "error": sess.get("error")}, "session": sess}
 
 
-def _work(app, mid: str, mode: str, root, tests: list, plans: list, report) -> dict:
+def _work(app, mid: str, mode: str, root, tests: list, plans: list, report, moves: bool = True) -> dict:
     out: dict = {}
+    if mode == "sim":  # the setup spot, so the wizard can send the person back to it before the real run
+        mp = (app.svc.status() or {}).get("mpos")
+        out["start_mpos"] = [round(float(v), 3) for v in mp] if mp else None
     bench = getattr(app, "sim_bench", None)
     if bench is not None:
         bench.reset_person()
@@ -376,7 +432,7 @@ def _work(app, mid: str, mode: str, root, tests: list, plans: list, report) -> d
             report(frac, stage, left)
             time.sleep(POLL_S)
     except BaseException:
-        app.ex.stop()  # cancelled: stop the executor the same way STOP does, then let it unwind
+        halt(app, moves)  # cancelled: the machine stops now, then the executor unwinds
         th.join(10.0)
         raise
     th.join()
@@ -391,9 +447,10 @@ def _finish(mid: str, mode: str, root, out: dict) -> dict:
     results = out.get("results") or []
     ok = bool(results) and all(r.get("ok") for r in results) and "error" not in out
     run_dir = str(Path(results[0]["dir"]).parent) if results else None
-    info = {"ok": ok, "run_dir": run_dir, "error": out.get("error") or next(
-        (f"{r['key']}: {r['error']}" for r in results if not r.get("ok")), None),
-            "tests": [{k: r.get(k) for k in ("key", "ok", "error", "headline", "flags")} for r in results]}
+    info = {"ok": ok, "run_dir": run_dir, "error": error_words(out.get("error") or next(
+        (r["error"] for r in results if not r.get("ok")), None)),
+            "tests": [{k: r.get(k) for k in ("key", "ok", "error", "headline", "flags")} for r in results],
+            **({"start_mpos": out["start_mpos"]} if out.get("start_mpos") else {})}
     rec = {"run_dir": run_dir, **(out.get("serial") or {})}
     if mode == "sim" and ok:
         info["analysis"] = _try_analysis(mid, root, rec)
@@ -404,6 +461,19 @@ def _finish(mid: str, mode: str, root, out: dict) -> dict:
     sess = PG.submit(mid, rec, root, source=f"learn:{run_dir}")
     # the recording ran but the analysis found nothing to use: that is the run's result, in words
     return {"ok": sess["phase"] == "review", "mode": mode, "run": {**info, "error": sess.get("error")}, "session": sess}
+
+
+def error_words(err: str | None) -> str | None:
+    """A run's failure as the person reads it: no controller status line, no suite key (hunt2 learn
+    minor 12: 'S3-motion: operator STOP (alarm while waiting: <Alarm|MPos:...>)')."""
+    import re
+    if not err:
+        return err
+    e = re.sub(r"\s*\(?alarm while waiting: <[^>]*>\)?", "", str(err)).strip()
+    e = re.sub(r"<[A-Za-z]+\|[^>]*>", "", e).strip()
+    if re.search(r"operator STOP|stopped by operator", e):
+        return "stopped with STOP: re-arm the machine in Control, then run again"
+    return re.sub(r"\s{2,}", " ", e) or "the run stopped"
 
 
 def _try_analysis(mid: str, root, result: dict) -> dict:

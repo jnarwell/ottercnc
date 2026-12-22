@@ -113,7 +113,8 @@ def test_finish_allowance_when_tolerance_below_roughing_drift():
 
 def test_unreachable_tolerance_is_refused_with_reason():
     plan = S.solve(job(tol=0.01), PROFILE)
-    assert not plan.ok and "machine floor" in plan.errors[0]
+    assert not plan.ok and "tighter than this machine holds" in plan.errors[0]  # plain words (round 2)
+    assert any("machine floor" in k for k in plan.no_plan[0]["rejected"])  # the solver's reason stays in the data
 
 
 def test_machine_max_never_exceeded():

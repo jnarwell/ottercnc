@@ -137,7 +137,14 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 out["for_material"] = TL.for_material(lib, str(b["material"]))
             return 200, out
         if method == "POST" and not route:
-            lib = TL.add(p, b.get("tool") if isinstance(b.get("tool"), dict) else b)
+            new = b.get("tool") if isinstance(b.get("tool"), dict) else b
+            # the reach check trusts the flute length: a new cutter must say it (round 2, N3), a
+            # cutter from the catalog brings its own
+            if (new.get("kind") in ("flat", "ball", "drill") and str(new.get("key") or "") not in TL.CATALOG
+                    and not new.get("flute_len_mm")):
+                raise TL.ToolLibError("flute length: how long the cutting edges are, in mm (the plan checks "
+                                      "every cut's depth against it)")
+            lib = TL.add(p, new)
             TL.sync(lib)
             return 200, {"tool": _lib_row(lib[-1]), "library": [e["key"] for e in lib]}
         if method == "POST" and route.endswith("/measure"):

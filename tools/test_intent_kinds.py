@@ -139,7 +139,7 @@ def test_inside_profile_and_climb_direction(tmp_path):
     _emit_ok(plan, tmp_path)
     tiny = dict(f, geometry={"rect": [20, 15, 22, 17]})
     plan = api.solve(one(tiny, tools=("102",)))
-    assert not plan["ok"] and "narrower than" in plan["errors"][0]
+    assert not plan["ok"] and "wider than every part of it" in plan["errors"][0]  # plain words (round 2)
 
 
 def test_face_and_vee_kinds_emit(tmp_path):
@@ -158,7 +158,7 @@ def test_face_and_vee_kinds_emit(tmp_path):
 def test_engrave_is_never_a_pocket_and_errors_name_the_problem():
     text = {"text": "AB", "cap_height": 8, "x": 10, "y": 10}
     plan = api.solve(one({"id": "e", "kind": "engrave", "geometry": text, "depth": 0.2}, tools=("201",)))
-    assert not plan["ok"] and "merge" in plan["errors"][0] and "V-bit" in plan["errors"][0]
+    assert not plan["ok"] and "too wide for letters" in plan["errors"][0] and "V-bit" in plan["errors"][0]
     plan = api.solve(one({"id": "e", "kind": "pocket", "geometry": text, "depth": 0.2}, tools=("201",)))
     assert not plan["ok"] and "engrave or vcarve" in plan["errors"][0]
     with pytest.raises(SP.SpecError, match="V-bit"):

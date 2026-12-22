@@ -39,6 +39,36 @@ def _fingerprint(profile: P.Profile) -> str:
     return hashlib.sha256(json.dumps(profile.to_dict(), sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _last_change(machine: str, root: Path | None) -> str:
+    """The newest profile history line, in words (", by passive spindle-load fit at 14:02: cut_force_k_n_per_mm2"):
+    a refused write says what moved, so a person knows why to plan again. Never fails the refusal."""
+    try:
+        from learn import profile as LP
+        rows = LP.read_history(machine, root)
+    except Exception:  # noqa: BLE001 - only decorates a refusal
+        return ""
+    if not rows:
+        return ""
+    r = rows[-1]
+    ev = (r.get("evidence") or {}).get("event") or "an update"
+    at = str(r.get("ts") or "")[11:16]
+    key = _key_words(r.get("key"))
+    return f" ({ev}{' at ' + at if at else ''}{': ' + key if key else ''})"
+
+
+# a profile key in a machinist's words (the same words as studio/js/views/flow_logic.js PARAM_WORDS)
+_PARAM_WORDS = {"kn_per_mm2": "cutting force per chip area", "stiffness": "stiffness", "chatter": "chatter limit",
+                "runout": "runout", "lost_motion": "lost motion"}
+
+
+def _key_words(key) -> str:
+    if not key:
+        return ""
+    q = "".join(ch for ch in str(key).lower() if ch.isalnum())
+    hit = next((w for k, w in _PARAM_WORDS.items() if k.replace("_", "") in q), None)
+    return hit or str(key).replace("_", " ")
+
+
 def plan_fingerprint(plan: dict) -> str:
     """Hash of everything a plan dict says except its own id (what emit verifies)."""
     from agentapi.approvals import canonical  # integral floats -> int, 9 significant digits, sorted keys
@@ -63,6 +93,9 @@ def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
         "optimize": {"tried": plan.report["tried"], "wall_s": plan.report["wall_s"]},
         "search": _search(plan.report),
         "predicted_time_s": plan.report.get("predicted_time_s"),
+        # the order the features are cut in (inside features first, the cut-out last), then the unplanned
+        "cut_order": list(dict.fromkeys([q.feature.id for tj in plan.jobs for q in tj.ops]
+                                        + [f.id for f in plan.spec.features])),
         "jobs": [{"name": tj.name, "tool": tj.tool.key, "dials": tj.dials, "moves": len(tj.moves()),
                   "segments": tj.segments,
                   # tool-centre moves in work mm, aligned with segments (Studio draws and plays them)
@@ -168,7 +201,8 @@ def emit(plan: dict, out_dir: str | Path, root: Path | None = None, progress=Non
         raise E.EmitRefused("plan must be the dict solve() returned")
     s, prof = _load(plan["job_spec"], root)
     if plan.get("profile_fingerprint") != _fingerprint(prof):
-        raise E.EmitRefused("the machine profile changed since this plan was solved: solve again")
+        raise E.EmitRefused(f"the machine profile changed since this plan was solved{_last_change(s.machine, root)}: "
+                            "plan again so the program uses the new values")
     pid = plan.get("plan_id")
     if not pid:
         raise E.EmitRefused("plan has no plan_id: send the plan exactly as solve returned it")
@@ -217,8 +251,15 @@ def _post(app, b: dict, root: Path | None, progress=None) -> dict:
             import shutil
             shutil.rmtree(out, ignore_errors=True)
         raise
+    # one program per tool, in the plan's cutting order (job_ids is sorted by name): Cut runs them
+    # in this order with a tool change between, and a Haas post joins them in it (programs.json)
+    rootp = Path(app.jobs.root)
+    programs = [{"id": "/".join(Path(m["dir"]).relative_to(rootp).parts), "name": m["name"], "tool": m["tool"],
+                 "tool_name": m.get("tool_name"), "tool_dia_mm": m.get("tool_dia_mm"), "cycle_min": m.get("cycle_min")}
+                for m in metas]
+    (out / "programs.json").write_text(json.dumps({"order": [Path(m["dir"]).name for m in metas]}, indent=1))
     return {"jobs": metas, "dir": str(out), "name": out.name, "renamed": out.name != name,
-            "job_ids": _simjobs.job_ids(app, out), "sim": _simjobs.is_sim(app)}
+            "job_ids": _simjobs.job_ids(app, out), "programs": programs, "sim": _simjobs.is_sim(app)}
 
 
 def _library(app, machine: str | None = None) -> list[dict] | None:

@@ -84,7 +84,7 @@ def fetch_url(url: str) -> dict:
     try:
         return json.loads(raw)
     except ValueError:
-        raise ProfileFileError(f"{url} is not JSON: not a Studio profile file") from None
+        raise ProfileFileError(f"{url} is not JSON: not an OtterCNC machine profile file") from None
 
 
 def _free_id(base: str, root: Path | None) -> str:
@@ -149,10 +149,11 @@ def merge_tools(path: Path, tools) -> dict:
     return {"added": added, "same": same}
 
 
-def import_file(data, root: Path | None, actor: str = "user") -> dict:
-    """Write an imported profile as a new machine. Returns the saved profile."""
+def import_file(data, root: Path | None, actor: str = "user", event: str = "imported") -> dict:
+    """Write an imported profile as a new machine. Returns the saved profile. event names it in the
+    machine's history: "example" for a shipped preset (the page reads "Started from the stock profile")."""
     if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("profile"), dict):
-        raise ProfileFileError(f"not a Studio machine profile file (format must be {FORMAT!r})")
+        raise ProfileFileError(f"not an OtterCNC machine profile file (format must be {FORMAT!r})")
     if data.get("version") != VERSION:
         raise ProfileFileError(f"profile file version {data.get('version')!r} is not supported (expected {VERSION})")
     prof = copy.deepcopy(data["profile"])
@@ -169,7 +170,7 @@ def import_file(data, root: Path | None, actor: str = "user") -> dict:
         except PB.ProbeError:
             pass  # a bad probe entry does not block the machine; it reads as "none"
     P.append_history(prof["id"], {"key": None, "before": None, "after": None, "actor": actor,
-                                  "evidence": {"event": "imported", "from_id": data["profile"]["id"],
+                                  "evidence": {"event": event, "from_id": data["profile"]["id"],
                                                "exported": data.get("exported")}}, root)
     return prof
 

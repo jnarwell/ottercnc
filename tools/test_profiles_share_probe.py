@@ -129,3 +129,19 @@ def test_probe_entry_is_configurable_and_probing_stays_off(server):  # noqa: F81
     import service
     assert service.probe_why()
     assert "Machines" in service.probe_why()
+
+
+def test_the_same_profile_file_twice_finds_the_machine_and_says_its_name(server):  # noqa: F811
+    """Round 2, N6: a single profile file imported twice added shapeoko-4xl-2 and -3, both named
+    the same, while the bundle path said "already here"."""
+    port, _ = server
+    _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    _, f = req(port, "GET", f"/api/studio/machines/{s['added']}/export")
+    _, before = req(port, "GET", "/api/studio/settings")
+    for _ in range(2):
+        code, out = req(port, "POST", "/api/studio/machines", {"from": "file", "file": f})
+        assert code == 200, out
+        assert out["added"] == s["added"] and out["already_here"] == [s["added"]]
+        assert out["names"][s["added"]] == next(m["name"] for m in before["machines"] if m["id"] == s["added"])
+    _, after = req(port, "GET", "/api/studio/settings")
+    assert len(after["machines"]) == len(before["machines"])

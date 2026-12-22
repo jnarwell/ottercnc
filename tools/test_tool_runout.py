@@ -64,7 +64,7 @@ def test_a_plan_with_runout_predicts_the_larger_error_and_says_why():
     assert best_b == pytest.approx(best_a + 0.025, abs=2e-3)
     assert b["chosen"]["pred_error_mm"] >= 0.025
     asm = b["assembly"]["201"]
-    assert asm["runout_um"] == 25.0 and asm["stickout_mm"] == 19.0 and asm["holder"] == "router-collet"
+    assert asm["runout_um"] == 25.0 and asm["stickout_mm"] == 20.0 and asm["holder"] == "router-collet"
 
 
 def test_runout_larger_than_the_tolerance_refuses_with_its_own_reason():

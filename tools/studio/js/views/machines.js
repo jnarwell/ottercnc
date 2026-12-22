@@ -15,7 +15,7 @@ import { toolLibrary } from './toollib_view.js';
 import { importWords } from '../ws/toollib.js';
 import { probeCard, importFromUrl, exportBundle } from './machine_extra.js';
 import { haasCard } from './machine_haas.js';
-import { keyWords, plainError, plainNote } from '../core/humane.js';
+import { keyWords, plainError, plainNote, fmtVal } from '../core/humane.js';
 import { planView } from './machines_plan.js';
 
 const GROUPS = [
@@ -30,16 +30,18 @@ const NAMES = { runner_feed_cap_xy_mm_min: 'Fastest feed on X and Y (mm/min)', r
   surface_tilt_mm_per_m: 'Bed tilt (mm per m)', surface_residual_mm: 'Bed flatness after tilt (mm)', pitch_error_x_um_per_m: 'X position error (µm per m)',
   squareness_xy_deg: 'Gantry squareness (°)', mic_clipped_dials: 'Dials where the microphone clipped', periodic_error_x_um: 'X repeating error (µm)' };
 const prettyKey = k => NAMES[k] || keyWords(k);
+// an analysis note in shop words: µm, ±, no arrows (hunt2 learn polish 1)
+const noteWords = n => String(n || '').replace(/\bum\b/g, 'µm').replace(/\+-/g, '±').replace(/\s*->\s*/g, ': ').replace(/\bsigma\b/g, 'spread');
 const unitWords = u => String(u || '').replace(/\bum\b/g, 'µm').replace(/\^2/g, '²').replace(/\^3/g, '³');
 // what an automatic setup check watches, in words (B3: never the observation key)
-const OBS_WORDS = { mic_peak: 'the microphone level', mic_clipping: 'microphone clipping', state: 'the machine state', homed: 'homing', connected: 'the connection', dial_conf: 'the dial reading', dial_locked: 'the dial in the camera', gauge_locked: 'the force gauge in the camera', camera: 'the camera' };
+const OBS_WORDS = { haas_answering: 'the Haas', haas_cut_samples: 'a program cutting', work_zero_set: 'the work zero', mic_peak: 'the microphone level', mic_clipping: 'microphone clipping', state: 'the machine state', homed: 'homing', connected: 'the connection', dial_conf: 'the dial reading', dial_locked: 'the dial in the camera', gauge_locked: 'the force gauge in the camera', camera: 'the camera' };
 const obsWord = k => OBS_WORDS[k] || keyWords(k).toLowerCase();
 
 export function machinesView(app) {
   const W = 'machines';
   const st = { machine: null, profile: null, programme: null, catalog: null, page: null, library: null, session: null, sel: null, view: 'programme', history: {}, err: null, busy: false,
     obs: null, obsSources: {}, obsMissing: false, obsSent: '', runMissing: false, runs: null, runsMissing: false, runErr: null, simHint: null, formVals: {} };
-  let obsTimer = 0, runTimer = 0;
+  let obsTimer = 0, runTimer = 0, apTimer = 0;
   const planShown = new Set();
   const panes = createPanes(app);
   // the name is kept in Studio's settings: localStorage is per origin, and the desktop app's port changes each launch
@@ -83,7 +85,7 @@ export function machinesView(app) {
     const r = await app.post(`/api/learn/${mid()}/${path}`, body);
     st.busy = false;
     if (!r.ok) { app.refuse(what, r.error); paint(); return null; }
-    if (r.data && r.data.phase) st.session = r.data;
+    if (r.data && r.data.phase) { if (!st.session || st.session.phase !== r.data.phase) st.runErr = null; st.session = r.data; }
     if (path === 'accept' || path === 'reject' || path === 'equipment') await load(); else paint();
     return r.data;
   }
@@ -147,8 +149,12 @@ export function machinesView(app) {
   function showTools() { st.view = 'tools'; tools.load(); paint(); }
   C.register({ id: 'studio.learn.abort', ws: W, label: 'Abort this Learn session', short: 'Abort', icon: 'close', enabled: () => (open() ? '' : 'No open session'), run: abortSession });
   async function abortSession() {
-    if (!(await modal({ title: 'Abort this learn session?', body: 'The steps done so far are kept in the session log; nothing is written to the profile.', ok: 'Abort session', danger: true }))) return;
+    const live = st.run && st.run.state === 'running';
+    const moving = live && st.session && (testOf(st.session.test_id) || {}).moves;
+    const body = `${moving ? 'The test is running: the machine stops now, as with STOP. Re-arm it in Control before the next run. ' : live ? 'The running test stops now. ' : ''}The steps done so far are kept in the session log; nothing is written to the profile.`;
+    if (!(await modal({ title: 'Abort this learn session?', body, ok: 'Abort session', danger: true }))) return;
     await act('session/abort', { reason: 'aborted in Studio' }, 'abort');
+    clearTimeout(runTimer); st.run = null; st.runErr = null;
     st.view = 'programme'; load();
   }
 
@@ -236,22 +242,41 @@ export function machinesView(app) {
     } catch (err) {
       // a screen that cannot be drawn never strands the session (hunt B4): say so, keep Abort working
       console.error('machines view', err);
-      body = h('div', { class: 'card warn' }, h('b', {}, 'This screen could not be shown'), h('div', { class: 'note' }, 'Studio logged the problem. The test stays open on the server: abort it to start another.'),
+      body = h('div', { class: 'card warn' }, h('b', {}, 'This screen could not be shown'), h('div', { class: 'note' }, 'OtterCNC logged the problem. The test stays open on the server: abort it to start another.'),
         h('div', { class: 'row' }, open() ? button('Abort this test', { icon: 'close', kind: 'danger', onClick: abortSession }) : null, button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; load(); } })));
     }
     c.replaceChildren(h('div', { class: 'center-pane' }, body));
   }
   function testTile(t, rec) {
-    const status = (st.programme.tests[t.id] || {}).status || 'never';
+    const tr = st.programme.tests[t.id] || {};
+    const status = tr.status || 'never';
+    const blocked = (rec && rec.blocked_by) || tr.blocked_by || [];
     const tile = h('button', { class: 'tile', type: 'button', 'data-test': t.id, 'data-tip': plainNote(t.why) },
       h('div', { class: 'tt' }, icon(t.cuts_metal ? 'cut' : 'measure', 16), t.title),
       h('div', { class: 'td' }, `Measures ${t.measures.slice(0, 3).map(prettyKey).join(', ')}${t.measures.length > 3 ? ` +${t.measures.length - 3}` : ''}`),
       h('div', { class: 'row', style: { gap: '6px' } }, h('span', { class: 'badge' }, `${t.minutes} min`), h('span', { class: `badge ${t.risk === 'high' ? 'bad' : t.risk === 'medium' ? 'warn' : 'ok'}` }, `risk ${t.risk}`),
-        t.cuts_metal ? h('span', { class: 'badge warn' }, 'cuts metal') : null, t.sim_ok ? h('span', { class: 'badge', 'data-tip': 'The simulator can run this test end to end' }, 'simulator') : null,
-        h('span', { class: `badge ${status === 'done' ? 'ok' : status === 'failed' ? 'bad' : ''}` }, status === 'never' ? 'not run' : status)),
-      rec ? h('div', { class: 'td' }, `Value ${fmt(rec.value, 2)} · cost ${fmt(rec.cost, 2)}${rec.blocked_by && rec.blocked_by.length ? ` · after ${rec.blocked_by.map(testTitle).join(', ')}` : ''}`) : null);
+        t.cuts_metal ? h('span', { class: 'badge warn' }, 'cuts metal') : null,
+        t.sim_ok ? h('span', { class: 'badge', 'data-tip': 'The simulator can run this test end to end' }, 'simulator')
+          : t.moves || t.run === 'gauge' ? h('span', { class: 'badge warn', 'data-tip': 'The simulator only checks its plan: the run needs the real machine and instrument' }, `needs the real ${instrumentWord(t)}`) : null,
+        h('span', { class: `badge ${status === 'done' ? 'ok' : status === 'failed' ? 'bad' : ''}` }, status === 'never' ? 'not run' : status),
+        blocked.length ? h('span', { class: 'badge' }, `after: ${blocked.map(blockWord).join(', ')}`) : null),
+      rec ? h('div', { class: 'td' }, `Value ${fmt(rec.value, 2)} · cost ${fmt(rec.cost, 2)}`) : null);
+    if (blocked.length) {   // a blocked test reads as waiting, and starts what it waits for (hunt2 learn minor 10)
+      tile.classList.add('blocked');
+      const first = blocked.find(id => testOf(id));
+      tile.dataset.why = `Runs after ${blocked.map(blockWord).join(', ')}${first ? `: click to run ${testTitle(first)} first` : ''}`;
+      if (!first) { tile.setAttribute('aria-disabled', 'true'); return tile; }
+      tile.addEventListener('click', () => { if (open()) { toast('A test is already in progress: finish or abort it first', 'warn'); showWizard(); } else startTest(first); });
+      return tile;
+    }
     tile.addEventListener('click', () => { if (open()) { toast('A session is already open: finish or abort it first', 'warn'); showWizard(); } else startTest(t.id); });
     return tile;
+  }
+  /** what a test waits for, in words: a test title, or the probe that is off in this version */
+  function blockWord(id) { return /^probe\b/.test(id) && !testOf(id) ? 'a probe (probing is off in this version)' : testTitle(id); }
+  function instrumentWord(t) {
+    const eq = (t.equipment || []).map(e => e.id);
+    return eq.includes('force_gauge') ? 'force gauge' : eq.some(e => /dial/.test(e)) ? 'dial indicator' : eq.some(e => /probe|touch|sensor/.test(e)) ? 'probe' : 'machine';
   }
   function programme() {
     const pg = st.page;
@@ -323,14 +348,14 @@ export function machinesView(app) {
       h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap' } }, h('span', { class: 'badge' }, `${t.minutes} min`),
         t.for_goals.length ? h('span', { class: 'badge ok' }, `for ${t.for_goals.join(', ')}`) : null,
         t.cuts_metal ? h('span', { class: 'badge warn' }, 'cuts metal') : null,
-        t.blocked_by.length ? h('span', { class: 'badge' }, `after: ${t.blocked_by.map(testTitle).join(', ')}`) : null,
+        t.blocked_by.length ? h('span', { class: 'badge' }, `after: ${t.blocked_by.map(blockWord).join(', ')}`) : null,
         t.missing_equipment.length ? h('span', { class: 'badge warn' }, `needs ${t.missing_equipment.map(equipName).join(', ')}`) : null));
     if (t.blocked_by.length) {
       // a test that cannot start yet reads as waiting, not as a button that refuses (B11); when what it
       // waits for is a test, the tile starts that one (hunt minor 11)
       tile.classList.add('blocked');
       const first = t.blocked_by.find(id => testOf(id));
-      tile.dataset.why = `Runs after ${t.blocked_by.map(testTitle).join(', ')}${first ? `: click to run ${testTitle(first)} first` : ''}`;
+      tile.dataset.why = `Runs after ${t.blocked_by.map(blockWord).join(', ')}${first ? `: click to run ${testTitle(first)} first` : ''}`;
       if (!first) { tile.setAttribute('aria-disabled', 'true'); return tile; }
       tile.addEventListener('click', () => { if (open()) { toast('A test is already in progress: finish or abort it first', 'warn'); showWizard(); } else startTest(first); });
       return tile;
@@ -376,7 +401,7 @@ export function machinesView(app) {
   function equipment() {
     const owned = new Set(st.programme.equipment_owned || []);
     const eq = st.catalog ? st.catalog.equipment : [];
-    return h('div', {}, h('h2', {}, 'Instruments and tools you own'), h('p', { class: 'lead' }, 'The programme ranks tests lower when they need something you do not have.'),
+    return h('div', {}, h('h2', {}, 'Instruments and tools you own'), h('p', { class: 'lead' }, 'Tests that need something you do not have rank lower.'),
       button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }),
       h('div', { class: 'wizbody' }, eq.map(e => h('div', { class: 'row between' }, checkbox(`${e.label}`, owned.has(e.id), v => {
         const next = v ? [...owned, e.id] : [...owned].filter(x => x !== e.id);
@@ -401,6 +426,7 @@ export function machinesView(app) {
     const o = { ...(st.obs || {}) };
     if (tw.state) o.state = tw.state;
     if (tw.connected) o.homed = !!tw.homed;
+    if (tw.tripped) { o.state = 'Stopped'; o.homed = false; }   // after STOP nothing is ready until re-armed (learn/observe.py)
     if (au.available && au.peak != null) o.mic_peak = au.peak;
     if (au.clipping != null && au.available) o.mic_clipping = !!au.clipping;
     return o;
@@ -419,8 +445,9 @@ export function machinesView(app) {
     const t = testOf(s.test_id);
     const obs = observations();
     const key = JSON.stringify(obs);
-    const pendingAuto = t && t.setup.some((stp, i) => stp.check && stp.check.kind === 'auto' && s.steps[i].status !== 'pass');
-    if (pendingAuto && key !== st.obsSent && Object.keys(obs).length) {
+    // every change goes to the server, also once the machine checks passed: a STOP or an alarm then un-passes them (hunt2 learn minor 13)
+    const anyAuto = t && t.setup.some(stp => stp.check && stp.check.kind === 'auto');
+    if (anyAuto && key !== st.obsSent && Object.keys(obs).length) {
       st.obsSent = key;
       const r = await app.post(`/api/learn/${mid()}/session/step`, { observations: obs });
       if (r.ok && r.data && r.data.phase) st.session = r.data;
@@ -437,7 +464,8 @@ export function machinesView(app) {
     st.busy = false;
     if (r.status === 404) { st.runMissing = true; paintCentre(); loadRuns(); return; }
     if (!r.ok) {
-      st.runErr = r.error; app.refuse(`run ${mode === 'real' ? 'on the machine' : 'in the simulator'}`, r.error);
+      const kind = (testOf(st.session && st.session.test_id) || {}).run;
+      st.runErr = r.error; app.refuse(mode !== 'real' ? 'run in the simulator' : kind === 'read' ? 'read the settings' : kind === 'job' ? 'write the job' : 'run on the machine', r.error);
       const s2 = await app.get(`/api/learn/${mid()}/session`);   // a refusal may have moved the session (approve again)
       if (s2.ok && s2.data && s2.data.session) st.session = s2.data.session;
       paintCentre(); return;
@@ -489,6 +517,20 @@ export function machinesView(app) {
     if (run && run.state === 'running') runTimer = setTimeout(pollRun, 500);
     else if (run && run.state === 'done') toast(doneWords(run.mode), 'ok', { title: 'Learn' });
   }
+  /** while the approval card is up: the server sends the session back to approval when the machine
+   *  changed (reconnect, STOP, home, work zero, restart), so a stale approval never stays on screen */
+  async function checkApproval() {
+    apTimer = 0;
+    if (!st.session || st.session.phase !== 'real_run' || app.getState().ws !== W || st.view !== 'wizard') return;
+    if (st.run && st.run.state === 'running') return;
+    const r = await app.get(`/api/learn/${mid()}/session`);
+    if (r.ok && r.data && r.data.session) {
+      const was = st.session.phase;
+      st.session = r.data.session;
+      if (st.session.phase !== was) { st.runErr = null; pollPaint(); return; }
+    }
+    if (st.session && st.session.phase === 'real_run') apTimer = setTimeout(checkApproval, 2500);
+  }
   async function cancelRun() {
     // cancelling stops the executor the way STOP does (learn/run.py); a run the server cannot find is STOPped outright
     const r = st.run && st.run.task ? await soft('POST', `/api/learn/tasks/${st.run.task}/cancel`, {}) : { ok: false, status: 404 };
@@ -509,7 +551,7 @@ export function machinesView(app) {
     const rail = h('div', { class: 'wizsteps' }, phases.map(([p, label], i) => h('div', { class: `ws${i < cur || s.phase === 'done' ? ' done' : ''}${i === cur ? ' cur' : ''}` }, i < cur || s.phase === 'done' ? icon('check', 12) : h('span', {}, String(i + 1)), label)));
     let body, next = null;
     if (s.phase === 'equipment') {
-      body = [h('p', {}, 'Tick each item when it is on the bench.'), ...t.equipment.map(e => h('div', { class: 'row between' }, checkbox(e.label, !!s.equipment[e.id], v => act('session/confirm', { item: e.id, value: v }, `equipment ${e.id}`), { disabled: st.busy ? 'Working…' : '' }), h('small', { class: 'muted' }, e.detail)))];
+      body = [h('p', {}, ro ? 'Tick each item when it is in place.' : 'Tick each item when it is on the bench.'), ...t.equipment.map(e => h('div', { class: 'row between' }, checkbox(e.label, !!s.equipment[e.id], v => act('session/confirm', { item: e.id, value: v }, `equipment ${e.id}`), { disabled: st.busy ? 'Working…' : '' }), h('small', { class: 'muted' }, e.detail)))];
       next = ['Tick every item', '', null];
     } else if (s.phase === 'setup') {
       const obs = observations();
@@ -523,7 +565,10 @@ export function machinesView(app) {
         s.sim && !s.sim.ok ? h('div', { class: 'solved bad' }, plainError(s.sim.error || 'no reason given')) : null];
       next = ['Continue', '', () => act('session/step', {}, 'check')];
     } else if (s.phase === 'sim') {
-      body = [h('p', {}, `The plan check runs the test's moves through the same checks as a real run (homed box, keep-out zones, feeds) without moving anything.${t.sim_ok ? '' : ' This test has no full simulator model: only the plan is checked.'}`),
+      const what = t.moves ? 'The plan check runs the test\'s moves through the same checks as a real run (homed box, keep-out zones, feeds) without moving anything.'
+        : t.run === 'job' ? 'The plan check writes the test\'s job to a scratch folder and checks the program. Control checks it again against your work zero when you load it.'
+          : 'This test moves no axes: the plan check only checks its settings.';   // hunt2 learn minor 6
+      body = [h('p', {}, `${what}${t.sim_ok || !t.moves ? '' : ' This test has no full simulator model: only the plan is checked.'}`),
         s.sim ? h('div', { class: `solved${s.sim.ok ? '' : ' bad'}` }, s.sim.ok ? 'Plan check passed.' : `Plan check failed: ${plainError(s.sim.error || 'no reason given')}`) : null];
       if (s.sim && s.sim.ok) body.push(runPanel(s, t, false));
       next = s.sim && s.sim.ok ? null : ['Run the plan check', '', () => act('session/step', {}, 'plan check')];
@@ -540,8 +585,9 @@ export function machinesView(app) {
         h('div', { class: 'row' }, h('span', { class: 'note' }, 'Approved by'), name), hold,
         h('div', { class: 'note' }, ro ? 'Approving records your name with what is learned.' : 'Approving records your name. It does not start the machine.'))];
     } else if (s.phase === 'real_run') {
+      if (!apTimer && !(st.run && st.run.state === 'running')) apTimer = setTimeout(checkApproval, 2500);
       body = [h('div', { class: 'card' }, h('b', {}, `Approved by ${s.approval.by} at ${String(s.approval.at).slice(11, 16)}`),
-        h('div', { class: 'note' }, ro ? 'Read now takes what OtterCNC has read from the Haas so far. Not enough yet: run more of your programs and read again.'
+        h('div', { class: 'note' }, ro ? 'Read now takes what OtterCNC has read from the Haas so far; if it is not enough, the reason shows here.'
           : { job: 'Write the job here, cut it from Control, then enter what the cut shows.', form: 'Do the steps at the machine, then enter the readings here.', read: 'OtterCNC reads the controller here; the values come back for you to check.' }[t.run] || 'Run the test from here. The server plans it, the safety kernel checks it again, and the recording is submitted when it ends.')), runPanel(s, t, true)];
     } else if (s.phase === 'review') {
       const keep = new Set((s.proposals || []).filter(p => !p.lowers_confidence).map(p => p.key));   // the same value from a weaker source stays unticked
@@ -549,8 +595,11 @@ export function machinesView(app) {
         h('table', { class: 'kvt' }, h('tr', {}, h('th', {}, ''), h('th', {}, 'Parameter'), h('th', {}, 'Before'), h('th', {}, 'After'), h('th', {}, 'Confidence'), h('th', {}, 'Note')),
           (s.proposals || []).map(p => h('tr', {}, h('td', {}, checkbox('', keep.has(p.key), v => { if (v) keep.add(p.key); else keep.delete(p.key); }, { tip: p.lowers_confidence ? 'Same value as the profile, from a weaker source: writing it would lose the measurement' : '' })), h('td', {}, prettyKey(p.key)),
             h('td', { class: 'n' }, `${fmtVal(p.before.value)} ${unitWords(p.before.unit)}`), h('td', { class: 'n' }, h('b', {}, `${fmtVal(p.after.value)}`), p.after.sigma ? ` ± ${fmtVal(p.after.sigma)}` : '', ` ${unitWords(p.after.unit || p.before.unit)}`),
-            h('td', {}, `${p.before.confidence} → ${p.after.confidence}`), h('td', { class: 'note' }, p.note || '')))),
-        h('div', { class: 'row' }, button('Accept selected', { icon: 'check', kind: 'primary', onClick: () => act('accept', { keys: [...keep], by: operator || 'user' }, 'accept') }), button('Reject all', { icon: 'close', onClick: async () => { if (await modal({ title: 'Reject every proposed value?', body: 'Nothing is written to the profile. The run stays in the session log.', ok: 'Reject all', danger: true })) act('reject', { by: operator || 'user' }, 'reject'); } }))];
+            h('td', {}, `${p.before.confidence} → ${p.after.confidence}`), h('td', { class: 'note' }, noteWords(p.note))))),
+        h('div', { class: 'row' }, button('Accept selected', { icon: 'check', kind: 'primary', onClick: async () => {
+          if (!keep.size && !(await modal({ title: 'Nothing is ticked', body: 'Nothing is written to the profile. The run stays in the session log.', ok: 'Finish without writing' }))) return;   // hunt2 learn minor 9
+          act('accept', { keys: [...keep], by: operator || 'user' }, 'accept');
+        } }), button('Reject all', { icon: 'close', onClick: async () => { if (await modal({ title: 'Reject every proposed value?', body: 'Nothing is written to the profile. The run stays in the session log.', ok: 'Reject all', danger: true })) act('reject', { by: operator || 'user' }, 'reject'); } }))];
     } else {
       body = [h('div', { class: `solved${s.phase === 'done' ? '' : ' bad'}` }, s.phase === 'done' ? `Done.${s.decision && s.decision.accepted ? ` Written to the profile: ${s.decision.accepted.map(prettyKey).join(', ') || 'nothing'}.` : ''}` : `${s.phase === 'aborted' ? 'Aborted' : 'Failed'}${s.error ? `: ${plainError(s.error)}` : ''}${s.abort_reason ? `: ${plainError(s.abort_reason)}` : ''}`),
         h('div', { class: 'row' }, s.phase !== 'done' ? button('Start this test again', { icon: 'wizard', kind: 'primary', onClick: () => startTest(s.test_id), tip: 'A new session for the same test; the failed one stays in the log' }) : null,
@@ -577,8 +626,8 @@ export function machinesView(app) {
       const v = obs[chk.observe];
       const src = st.obsSources[chk.observe];
       const noMic = /^mic_/.test(chk.observe) && ((app.getState().bench || {}).audio || {}).available === false;
-      const badge = noMic ? h('span', { class: 'badge bad', 'data-tip': 'This Studio has no microphone: this step cannot pass here' }, 'no microphone')
-        : h('span', { class: 'badge live', 'data-tip': src ? 'checked by the instruments' : 'checked by the machine' }, v === undefined ? `machine check: waiting for ${obsWord(chk.observe)}` : `machine check: ${obsWord(chk.observe)} not there yet`);
+      const badge = noMic ? h('span', { class: 'badge bad', 'data-tip': 'OtterCNC has no microphone here' }, 'cannot pass here')
+        : h('span', { class: 'badge live', 'data-tip': src ? 'checked by the instruments' : 'checked by the machine' }, v === undefined ? `machine check: waiting for ${obsWord(chk.observe)}` : 'machine check: not yet');   // what is missing is the step's own line below (hunt2 polish 4)
       const lock = lockButton(chk);
       ctl = lock ? h('div', { class: 'row' }, lock, badge) : badge;
     } else if (ok && chk && chk.kind === 'auto') ctl = h('span', { class: 'badge ok' }, 'passed (machine check)');
@@ -629,10 +678,13 @@ export function machinesView(app) {
     const rows = [];
     if (running) rows.push(taskBar({ progress: run.progress, stage: run.stage || run.msg, eta_s: run.eta_s, elapsed_s: run.elapsed_s }, { label: ro(t) ? 'Reading the Haas' : t.run === 'read' ? 'Reading the settings' : run.mode === 'real' ? 'Running on the machine' : 'Running in the simulator', onCancel: cancelRun }));
     if (running) { const pc = promptCard(); if (pc) rows.push(pc); }
-    if (failed) rows.push(h('div', { class: 'solved bad' }, h('b', {}, ro(t) ? 'Nothing learned yet' : `The ${run.mode === 'real' ? 'machine' : 'simulator'} run did not give a result`), h('div', { class: 'note' }, plainError(run.error || run.msg || run.state)), h('div', { class: 'note' }, 'Nothing was written to the profile. Fix what it says, then run again.')));
+    if (failed && run.state === 'cancelled') rows.push(h('div', { class: 'solved bad' }, h('b', {}, 'Run cancelled'), h('div', { class: 'note' }, t.moves && !ro(t) ? 'The machine was stopped as with STOP. Re-arm it in Control, then run again.' : 'Nothing was written to the profile.')));
+    else if (failed) rows.push(h('div', { class: 'solved bad' }, h('b', {}, ro(t) ? 'Nothing learned yet' : `The ${run.mode === 'real' ? 'machine' : 'simulator'} run did not give a result`), h('div', { class: 'note' }, plainError(run.error || run.msg || run.state)), h('div', { class: 'note' }, 'Nothing was written to the profile. Fix what it says, then run again.')));
     const simRun = s.sim_run;
     if (run && run.state === 'done' && run.mode === 'sim' && s.phase !== 'review') {
       const an = simRun && simRun.analysis;
+      const sp = simRun && simRun.start_mpos, mp = (app.getState().bench || {}).mpos;
+      if (sp && mp && sp.some((v, i) => Math.abs(v - mp[i]) >= 0.05)) rows.push(h('div', { class: 'card warn' }, h('b', {}, 'Jog back to the setup spot'), h('div', { class: 'note' }, `The simulator run moved the machine. Before the run on the machine, jog back to where it started: X ${sp[0].toFixed(2)}, Y ${sp[1].toFixed(2)}, Z ${sp[2].toFixed(2)}.`)));
       rows.push(h('div', { class: an && !an.ok ? 'solved bad' : 'solved' }, an ? (an.ok ? `Simulator run done. Its recording gives: ${an.keys.map(prettyKey).join(', ')}. Nothing is written from a simulator run: run it on the machine for the real values.` : `Simulator run done, but its recording gave nothing to use: ${plainError(an.error)}.`) : 'Simulator run done. Nothing is written from a simulator run.'));
     }
     if (st.runErr && !running) rows.push(h('div', { class: 'note bad' }, plainError(st.runErr)));
@@ -647,7 +699,7 @@ export function machinesView(app) {
     const simB = read ? null : button(failed && run.mode === 'sim' ? 'Run in the simulator again' : 'Run in the simulator', { icon: 'simulate', kind: real ? '' : 'primary', disabled: running ? 'A run is in progress' : st.busy ? 'Working…' : t.sim_ok === false ? 'This test needs the real instrument: the plan check above is what can be checked without it' : '', onClick: () => runTest('sim'), tip: 'The simulated machine runs the test. Nothing from it is written to the profile.' });
     let realB = null;
     if (real && read) {
-      realB = button(failed ? 'Read the settings again' : 'Read the controller\'s settings', { icon: 'import', kind: 'primary', disabled: running ? 'Reading…' : st.busy ? 'Working…' : '', onClick: () => runTest('real'), tip: 'Studio asks the controller for its settings ($$). Nothing moves and nothing is written to the controller.' });
+      realB = button(failed ? 'Read the settings again' : 'Read the controller\'s settings', { icon: 'import', kind: 'primary', disabled: running ? 'Reading…' : st.busy ? 'Working…' : '', onClick: () => runTest('real'), tip: 'OtterCNC asks the controller for its settings ($$). Nothing moves and nothing is written to the controller.' });
     } else if (real) {
       realB = holdToConfirm(failed && run.mode === 'real' ? 'Hold to run again on the machine' : 'Hold to run on the machine', () => runTest('real'), { kind: 'go', icon: 'play' });
       const why = running ? 'A run is in progress' : !operator ? 'Type your name first' : '';
@@ -708,14 +760,14 @@ export function machinesView(app) {
   /** a cutting test (hunt B4): Studio writes the job, Control cuts it (air cut first, its own approval),
    * then the person enters what the cut shows */
   function jobPanel(s, t, real) {
-    if (!real) return h('div', { class: 'note' }, 'The plan check wrote this test\'s job to a scratch folder and checked it. After approval, Studio writes it to the jobs folder for Control to cut.');
+    if (!real) return h('div', { class: 'note' }, 'The plan check wrote this test\'s job to a scratch folder and checked it. After approval, OtterCNC writes it to the jobs folder for Control to cut.');
     const run = st.run || null;
     const running = run && run.state === 'running';
     const jobsDone = s.jobs || [];
     const rows = [];
     if (st.runErr && !running) rows.push(h('div', { class: 'note bad' }, plainError(st.runErr)));
     if (!jobsDone.length) {
-      rows.push(h('p', {}, 'Studio writes this test\'s job. Nothing moves here: you load it in Control, air cut it, then cut it there.'),
+      rows.push(h('p', {}, 'OtterCNC writes this test\'s job. Nothing moves here: you load it in Control, air cut it, then cut it there.'),
         h('div', { class: 'row' }, button('Write the job', { icon: 'job', kind: 'primary', disabled: running ? 'Writing…' : st.busy ? 'Working…' : '', onClick: () => runTest('real') })));
       return h('div', { class: 'runpanel' }, ...rows);
     }
@@ -755,7 +807,7 @@ export function machinesView(app) {
   return {
     id: W, name: 'Machines', icon: 'machine', browserTitle: 'Your machines', view: 'center',
     enter() { paint(); load(); },
-    leave() { clearTimeout(obsTimer); obsTimer = 0; clearTimeout(runTimer); },
+    leave() { clearTimeout(obsTimer); obsTimer = 0; clearTimeout(runTimer); clearTimeout(apTimer); apTimer = 0; },
     refresh: () => { load(); },
     update(s, ch) { if (s.ws === W && ch.includes('settings')) paintList(); if (ch.includes('bench')) onBench(s); },
     startTest, state: st, showTools,
@@ -775,13 +827,13 @@ function runFromTask(t) {
 /** how the test runs, for the approval card (hunt M6: from the catalogue's own run kind) */
 function runWords(t) {
   return {
-    read: 'Studio reads the controller\'s settings: nothing moves and nothing is written to the controller',
-    form: 'You do it at the machine, step by step; Studio records the readings you enter',
+    read: 'OtterCNC reads the controller\'s settings: nothing moves and nothing is written to the controller',
+    form: 'You do it at the machine, step by step; OtterCNC records the readings you enter',
     gauge: 'The machine pushes the pin into the force gauge, up to 50 N, inside the safety checks',
-    job: 'Studio writes the test job; you cut it from Control (air cut first, then the cut) and enter what the cut shows',
-    observe: 'You move the machine at its own controls; Studio only records',
+    job: 'OtterCNC writes the test job; you cut it from Control (air cut first, then the cut) and enter what the cut shows',
+    observe: 'You move the machine at its own controls; OtterCNC only records',
     probe: 'Needs a probe set up for this machine',
-  }[t.run] || (t.moves ? 'Studio plans the moves; the machine runs them inside the safety checks' : 'The axes do not move: Studio records while you follow each prompt');
+  }[t.run] || (t.moves ? 'OtterCNC plans the moves; the machine runs them inside the safety checks' : 'The axes do not move: OtterCNC records while you follow each prompt');
 }
 /** where a value came from, in words: never a lab file path (hunt polish 1) */
 function sourceWords(p) {
@@ -796,11 +848,4 @@ function sourceWords(p) {
 }
 function fmtDur(sec) { return sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.round(sec)} s`; }
 
-function fmtVal(v) {
-  if (v == null) return '-';
-  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1).replace(/\.0$/, '') : Math.abs(v) >= 1 ? v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') : v.toPrecision(3);
-  if (Array.isArray(v)) return `${v.length} values`;
-  if (typeof v === 'object') return `${Object.keys(v).length} values`;
-  return String(v);
-}
 

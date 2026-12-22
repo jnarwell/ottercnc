@@ -5,6 +5,7 @@
 import { h, fmt } from '../core/dom.js';
 import { button, field, segmented, setDisabled, stepper } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
+import { programStale } from './flow_logic.js';
 
 const OFFSETS = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'];
 
@@ -62,7 +63,9 @@ export function haasCut(app, job) {
     if (!st.form) return h('div', { class: 'cutview' }, head, h('div', { class: 'note' }, 'Loading…'));
     const f = st.form, pv = st.preview;
     const folder = h('input', { class: 'tin', type: 'text', value: f.folder, placeholder: 'USB stick or Net Share folder', 'aria-label': 'Folder', style: { minWidth: '280px' } });
-    const why = () => !pv ? 'Fix the program first' : !f.folder ? 'Choose a folder' : st.busy ? 'Saving' : '';
+    // the part or the plan changed since this program was written: it is not the part on screen (haas M5)
+    const stale = programStale(doc());
+    const why = () => stale ? stale.why : !pv ? 'Fix the program first' : !f.folder ? 'Choose a folder' : st.busy ? 'Saving' : '';
     let saveBtn = null;
     folder.addEventListener('input', () => { f.folder = folder.value.trim(); if (saveBtn) setDisabled(saveBtn, why()); });
     const rows = (st.plan && st.plan.tools) || [];
@@ -80,6 +83,8 @@ export function haasCut(app, job) {
     return h('div', { class: 'cutview haascut' }, head,
       madeFor ? h('div', { class: 'card warn' }, h('div', { class: 'note bad' }, `This plan was made for ${madeName}, not this Haas: its feeds, speeds and step-downs are that machine's. Plan the job again for this machine before you cut.`),
         h('div', { class: 'row' }, button('Plan again', { icon: 'solve', onClick: () => job.go('plan') }))) : null,
+      stale ? h('div', { class: 'card warn' }, h('div', { class: 'note bad' }, `${stale.why}. Saving it now would give the control the old part.`),
+        h('div', { class: 'row' }, button(stale.step === 'plan' ? 'Plan again' : 'Go to Setup', { icon: stale.step === 'plan' ? 'solve' : 'setup', kind: 'primary', onClick: () => job.go(stale.step) }))) : null,
       field('Folder', folder),
       h('div', { class: 'row wrap' },
         field('Program', stepper({ value: f.number, step: 1, min: 1, max: 99999, digits: 0, unit: '', label: 'Program number', width: '110px', onChange: v => { f.number = v; refresh(); } })),
@@ -93,7 +98,8 @@ export function haasCut(app, job) {
         st.err && /already there/.test(st.err) ? button('Replace it', { kind: 'danger', onClick: () => save(true) }) : null,
         button('Send to the machine', { icon: 'send', disabled: dnc ? 'No DNC link is set up in this build' : 'Off in this build: save the program and load it at the control' })),
       st.saved ? h('div', { class: 'note ok' }, `Saved ${st.saved.filename} · ${st.saved.lines} lines`) : null,
-      pv ? h('pre', { class: 'ncprev mono', 'aria-label': 'Program preview' }, pv.text.split('\n').slice(0, 24).join('\n')) : null);
+      // the whole program, scrolled in place, so it can be read before it is saved (haas m14)
+      pv ? h('pre', { class: 'ncprev mono', 'aria-label': 'Program preview', style: { maxHeight: '420px', overflow: 'auto' } }, pv.text) : null);
   }
   return { render, reset() { st.key = ''; st.status = null; st.form = null; st.plan = null; } };
 }

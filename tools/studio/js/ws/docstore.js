@@ -68,7 +68,7 @@ export function installDocStore(app) {
     const r = await call('GET', `/api/cam/docs/${name}`);
     if (!r.ok) { toast(r.error, 'bad', { title: `Open ${name}` }); return; }
     const d = normalizeDoc((r.data && r.data.doc) || r.data);
-    if (!d) { toast(`${name} is not a Studio document`, 'bad', { title: 'Open' }); return; }
+    if (!d) { toast(`${name} is not an OtterCNC job file`, 'bad', { title: 'Open' }); return; }
     if (app.dirty() && !confirmLeave()) return;
     app.undo.reset();
     app.set({ doc: d, selection: null, solve: null });

@@ -38,6 +38,8 @@ def machine(st: dict) -> dict:
     if st.get("state") is not None:
         out["state"] = st["state"]
     out["homed"] = bool(st.get("homed"))
+    if st.get("tripped"):  # STOP or a watchdog trip: not ready until re-armed, and homing is lost (hunt2 learn minor 13)
+        out["state"], out["homed"] = C.STOPPED, False
     ko = in_keep_out(st)
     if ko is not None:
         out["setup_in_keep_out"] = ko
@@ -65,8 +67,8 @@ def gauge(app) -> dict:
     return {"gauge_readable": n is not None and n == n}
 
 
-NO_MIC = ("no microphone is attached to this Studio (the status bar says 'no mic'): attach one and "
-          "restart Studio, or pick a test that needs no microphone")
+NO_MIC = ("OtterCNC has no microphone: attach a USB microphone and restart OtterCNC, or pick a test "
+          "that needs no microphone")
 
 
 def audio(app) -> dict:

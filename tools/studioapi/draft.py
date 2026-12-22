@@ -125,8 +125,12 @@ def off_part(features: list[dict], f: dict) -> str | None:
     x1, y1 = max(o[2] for o in outs), max(o[3] for o in outs)
     tol = 1e-6
     if b[0] < x0 - tol or b[1] < y0 - tol or b[2] > x1 + tol or b[3] > y1 + tol:
-        return (f"{f.get('name') or 'This feature'} is off the part: it reaches X {b[0]:g} to {b[2]:g}, "
-                f"Y {b[1]:g} to {b[3]:g} mm, and the part is X {x0:g} to {x1:g}, Y {y0:g} to {y1:g} mm. "
+        r = lambda v: f"{round(v, 1):g}"  # noqa: E731 - tenths read plainly ("-2.4", not "-2.44754")
+        if f.get("kind") in ("engrave", "vcarve") and b[2] - b[0] > x1 - x0 + tol:
+            return (f"{f.get('name') or 'The text'} is {r(b[2] - b[0])} mm long and the part is {r(x1 - x0)} mm wide, "
+                    "so it would run off the part: use smaller letters or fewer of them")
+        return (f"{f.get('name') or 'This feature'} is off the part: it reaches X {r(b[0])} to {r(b[2])}, "
+                f"Y {r(b[1])} to {r(b[3])} mm, and the part is X {r(x0)} to {r(x1)}, Y {r(y0)} to {r(y1)} mm. "
                 f"Move it onto the part")
     return None
 

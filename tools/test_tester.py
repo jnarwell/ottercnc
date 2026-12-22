@@ -409,3 +409,34 @@ def test_website_function_tests():
         pytest.skip("node or website tests not present")
     r = subprocess.run([node, "--test", *map(str, sorted(tests.glob("*.test.mjs")))], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
+
+
+# ---------------------------------------------------------------- the notice says what is sent
+def _notice_lists():
+    """(site sent, site never, app SENT, app KEPT): ottercnc.org/data.html and the app's own lists."""
+    import html
+    import re
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    page = (here.parent / "website" / "public" / "data.html").read_text()
+    js = (here / "studio" / "js" / "views" / "firstrun_tester.js").read_text()
+
+    def items(cls):
+        block = re.search(rf'<ul class="{cls}">(.*?)</ul>', page, re.S).group(1)
+        return [html.unescape(x).strip() for x in re.findall(r"<li>(.*?)</li>", block, re.S)]
+
+    def arr(name):
+        return re.findall(r"'((?:[^'\\]|\\.)*)'", re.search(rf"export const {name} = \[(.*?)\];", js, re.S).group(1))
+    return items("ticks"), items("ticks no"), arr("SENT"), arr("KEPT")
+
+
+def test_notice_matches_what_is_sent():
+    """hunt 2: the site and the app listed "status replies from a networked control" as sent, but no
+    capture source exists in this copy, so nothing of the kind leaves the computer."""
+    sent, never, app_sent, app_kept = _notice_lists()
+    assert never == app_kept, "the app's 'never sent' list is the site's"
+    assert len(sent) == len(app_sent)
+    if not TM.capture_sources():
+        assert not any("control" in s.lower() for s in sent + app_sent)
+    for kept in ("G-code", "Camera frames", "Audio", "Job names", "Part files and geometry"):
+        assert kept in never

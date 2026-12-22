@@ -614,15 +614,38 @@ def from_dict(d: dict) -> JobSpec:
             depth = 0.0  # set by the width and the V-bit's angle
         elif not isinstance(depth, (int, float)) or isinstance(depth, bool) or not 0 < depth <= st["z"] + 0.3:
             raise SpecError(f"{fid}: depth {depth!r} must be in (0, stock z + 0.3]")
-        feats.append(Feature(fid, kind, _geometry(fid, kind, f.get("geometry"), st), float(depth),
+        geo = _geometry(fid, kind, f.get("geometry"), st)
+        if kind == "slot" and geo.get("width"):
+            kind, geo = "pocket", _slot_outline(fid, geo)
+        opts = f.get("options")
+        if kind == "profile":
+            # the Studio document keeps a profile's side and tabs on its geometry; they were read
+            # only from options, so a drawn cut-out (inside) was planned as an outside profile and
+            # the tabs set on the part were replaced by the defaults (round 2, n14). Options win.
+            opts = {**{k: geo[k] for k in ("side", "tabs") if k in geo}, **(opts or {})}
+            geo = {k: v for k, v in geo.items() if k not in ("side", "tabs")}
+        feats.append(Feature(fid, kind, geo, float(depth),
                              _intent(f.get("intent") or {}, base), _pin(fid, f.get("pin"), tools),
-                             _options(fid, kind, f.get("options"))))
+                             _options(fid, kind, opts)))
     if not feats:
         raise SpecError("no features")
     return JobSpec(str(d.get("name") or "studio-job"), {"x": st["x"], "y": st["y"], "z": st["z"], "material": mat},
                    tools, tuple(feats), str(d.get("machine") or "shapeoko-4xl"),
                    bool(d.get("single_tool", True)), bool(d.get("lost_motion_comp", True)),
                    bool(d.get("deflection_comp", True)))
+
+
+def _slot_outline(fid: str, g: dict) -> dict:
+    """A slot with a drawn width: the pocket it is (the line widened to the width, round ends), so a
+    smaller tool clears it and a finish pass holds the width to the tolerance (round 2, N5). Without
+    a width the slot is one pass of whatever tool is planned."""
+    w = g["width"]
+    if not isinstance(w, (int, float)) or isinstance(w, bool) or not 0 < w <= 500:
+        raise SpecError(f"{fid}: slot width must be in (0, 500] mm")
+    if tuple(g["a"]) == tuple(g["b"]):
+        raise SpecError(f"{fid}: a slot needs a length (start and end are the same point)")
+    ring = LineString([tuple(g["a"]), tuple(g["b"])]).buffer(w / 2.0, quad_segs=16).exterior.coords
+    return {"polygon": [[round(x, 4), round(y, 4)] for x, y in list(ring)[:-1]], "slot": dict(g)}
 
 
 def _tools_for(fid: str, kind: str, tools: tuple, pin: Any) -> None:

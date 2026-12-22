@@ -73,7 +73,9 @@ def _learn_step(t: dict) -> dict:
     moves = bool(moves or t.get("cuts_metal"))
     return {"id": f"learn:{t['id']}", "kind": "learn", "test_id": t["id"], "title": t["title"],
             "minutes": float(t.get("minutes") or 0), "runs_machine": bool(moves),
-            "note": "cuts metal" if t.get("cuts_metal") else ("you start each move" if moves else "read only")}
+            "note": "cuts metal" if t.get("cuts_metal") else "you start each move" if moves
+            else "read only" if t.get("run") == "read" else "you work at the machine",  # e.g. the router at six speeds (hunt2 learn minor 14)
+            "read_only": not moves and t.get("run") == "read"}
 
 
 def want_back(haas: bool) -> list[str]:

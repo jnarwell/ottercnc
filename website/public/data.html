@@ -26,24 +26,29 @@
 
     <h3>Sent when sharing is on</h3>
     <ul class="ticks">
-      <li>App usage: which screens and steps you open</li>
-      <li>Your machine profile and its calibration points</li>
-      <li>Learn test results, and where a test stopped</li>
-      <li>Planned versus measured error on parts you check</li>
-      <li>Raw status and settings replies from a networked control such as a Haas</li>
-      <li>Your answers to the setup questions</li>
+      <li>App usage: which screens and steps you open, and which Learn tests you start</li>
+      <li>Your machine profiles, without the machine's name, and the calibration values Learn sets</li>
+      <li>Which Learn tests ran, how far they got, and the error if one failed</li>
+      <li>On parts you check: the planned and measured error of each feature, not the part's sizes</li>
+      <li>Your answers to the setup questions, including what you type about your problem</li>
+      <li>With each batch: your install id, the app version, your operating system, and whether the app ran the simulator</li>
     </ul>
+    <p>Nothing about the simulator's example machines is sent.</p>
 
     <h3>Never sent, stays on your computer</h3>
     <ul class="ticks no">
       <li>Part files and geometry</li>
       <li>G-code</li>
+      <li>Job names</li>
       <li>Camera frames</li>
       <li>Audio</li>
     </ul>
 
+    <h3>Sent whether sharing is on or off</h3>
+    <p>When the app opens it asks ottercnc.org for the newest version. That request carries the app version and nothing else, and the site does not record it. Turn it off with Check for Updates at Launch in the app menu.</p>
+
     <h3>How it is kept</h3>
-    <p>Each install has a random id made on your computer. It links your profiles over time without your name, email or IP address (we keep only the country). Machine names and file paths are removed before anything leaves your computer. Settings shows every batch the app has sent, with its time and contents.</p>
+    <p>Each install has a random id made on your computer. It links your profiles over time without your name, email or IP address (we keep only the country). Machine names are left out, and your user name is cut out of any file path, before anything leaves your computer. Settings shows the last 50 batches the app sent, each with its time and contents.</p>
     <p>We use the data to improve OtterCNC and may publish it, in aggregate or as anonymous machine profiles. To have your data deleted, post your install id (in Settings) on <a href="https://github.com/jnarwell/ottercnc/discussions">GitHub</a> and we will remove it.</p>
   </div>
 </section>

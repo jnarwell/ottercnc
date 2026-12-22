@@ -27,7 +27,7 @@ from . import about, fileopen, paths, server, update, updater
 SEEDED_FLAG = "__studio_desktop_seeded"
 STORAGE_SAVE_S = 15.0
 MAX_RECENT = 10
-MACHINE_LABELS = {"simulator": "Simulator", "usb": "Shapeoko 4 XL (USB serial)"}
+MACHINE_LABELS = {"simulator": "Simulator", "usb": "USB machine"}  # any Grbl, grblHAL or FluidNC over USB
 OPEN_TYPES = ["svg", "dxf", "nc", "gcode", "ngc", "tap", "studio"]
 SMOKE_TIMEOUT_S = 90.0
 BRIDGE_JS = Path(__file__).with_name("bridge.js")
@@ -362,7 +362,7 @@ class Controller:
                 assert exc.code == 403, f"/studio/ without a session: {exc.code}"
             jar = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             html = jar.open(emb.launch_url(), timeout=10).read()
-            assert b"<title>Studio</title>" in html, "/studio/ is not the Studio page"
+            assert b"<title>OtterCNC</title>" in html, "/studio/ is not the OtterCNC page"
             import ssl  # HTTPS (update feed, data sharing) needs CA certificates the frozen app carries
             cas = ssl.create_default_context().cert_store_stats().get("x509_ca", 0)
             assert cas > 0, "no CA certificates: HTTPS to ottercnc.org would fail (SSL_CERT_FILE)"

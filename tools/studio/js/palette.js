@@ -29,7 +29,7 @@ export function installPalette(app) {
 
   const kindNow = () => { const ws = app.getState().ws; return ws && ws.startsWith('job:') ? 'job' : ws; };
   function openPalette() {
-    const input = h('input', { class: 'search', type: 'text', placeholder: 'Search commands, settings, tree items…', 'aria-label': 'Command palette' });
+    const input = h('input', { class: 'search', type: 'text', placeholder: 'Search commands and settings…', 'aria-label': 'Command palette' });
     const list = h('div', { class: 'list', role: 'listbox' });
     const pop = h('div', { class: 'pop palette', role: 'dialog', 'aria-label': 'Command palette' }, input, list);
     let rows = [], active = 0;

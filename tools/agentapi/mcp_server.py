@@ -28,11 +28,11 @@ from . import schemas as S
 from .client import DEFAULT_URL, Client, Reply, StudioError, target_note
 
 APPROVAL_NOTE = ("SAFETY: this does NOT move the machine. It creates an approval request that a person must "
-                 "approve in Studio (it expires after ~2 minutes and is bound to the exact parameters and the "
+                 "approve in OtterCNC (it expires after ~2 minutes and is bound to the exact parameters and the "
                  "machine state: homed, work zero, loaded job, position). Use studio_approval_status to wait "
-                 "for the decision. All of Studio's safety checks run again at execution.")
+                 "for the decision. All of OtterCNC's safety checks run again at execution.")
 INSTRUCTIONS = (
-    "OtterCNC (Studio) drives the person's CNC machine: studio_machines and studio_status say which "
+    "OtterCNC drives the person's CNC machine: studio_machines and studio_status say which "
     "machine it is and how it is connected. You can read everything, plan moves, "
     "check and simulate jobs freely. Anything that moves the machine or cuts goes through a human approval: "
     "call studio_request_motion, tell the user what you asked for, then wait with studio_approval_status. "
@@ -49,7 +49,7 @@ GATED = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_
 def _data(r: Reply) -> Any:
     if not r.ok:
         msg = r.data.get("error") if isinstance(r.data, dict) else str(r.data)
-        raise ToolError(f"Studio refused ({r.code}): {msg}")
+        raise ToolError(f"OtterCNC refused ({r.code}): {msg}")
     return r.data
 
 
@@ -69,7 +69,7 @@ def build(client: Client) -> MCPServer:
         st = call(client.get, "/api/studio/settings")
         got = (st or {}).get("default_machine")
         if not got:
-            raise ToolError("no machine in Studio yet: a person adds one (Machines), or pass machine_id")
+            raise ToolError("no machine in OtterCNC yet: a person adds one (Machines), or pass machine_id")
         return got
 
     # ------------------------------------------------------------ status / machine
@@ -108,13 +108,14 @@ def build(client: Client) -> MCPServer:
         return call(client.get, "/api/fixtures")
 
     @mcp.tool(annotations=PLAN)
-    def studio_set_work_zero(axes: str, mpos: list[float] | None = None) -> dict:
-        """Set work zero on 'xy', 'z' or 'xyz' at the current position (machine Idle and still) or at a
-        given MPos [x, y, z] (homed only). No motion. Changing work zero invalidates pending approvals."""
-        body: dict = {"axes": axes}
+    def studio_set_work_zero(axes: str, mpos: list[float] | None = None, reason: str = "") -> dict:
+        """Ask to set work zero on 'xy', 'z' or 'xyz' at the current position (machine Idle and still) or
+        at a given MPos [x, y, z] (homed only). No motion, but every later cut is placed from it, so this
+        creates an approval card a person approves in OtterCNC; wait on it with studio_approval_status."""
+        params: dict = {"axes": axes}
         if mpos is not None:
-            body["mpos"] = mpos
-        return call(client.post, "/api/workzero/set", body)
+            params["mpos"] = mpos
+        return call(client.request_approval, "workzero.set", params, reason or "set work zero")
 
     # ------------------------------------------------------------ jobs
     @mcp.tool(annotations=READ)
@@ -190,7 +191,7 @@ def build(client: Client) -> MCPServer:
         "'jog' {axis, dist, feed?} | 'move' {target:{x,y,z}, frame?, feed?, safe_z?} | 'demo' {id, params?} | "
         "'job.run' {mode:'air'|'real', comp?, gov?, gov_db?, job_id?} | 'job.continue' | 'motion.resume' (none). "
         "Refused at once while the watchdog is tripped, in alarm, or (except home/unlock) unhomed. "
-        "Studio checks it now (refusals come back immediately) and shows the human a card with the plan "
+        "OtterCNC checks it now (refusals come back immediately) and shows the human a card with the plan "
         "preview (job cards include the toolpath). wait_s > 0 waits up to that long for the decision. "
         + APPROVAL_NOTE))
     def studio_request_motion(action: S.MotionAction, params: S.MotionParams | None = None,
@@ -271,7 +272,7 @@ def build(client: Client) -> MCPServer:
     @mcp.tool(annotations=READ)
     def studio_tools() -> dict:
         """Tools: the shop's library first (in_library: true, with count, coating, stick-out, measured values),
-        then catalog tools Studio has cutting data for but the shop does not own (in_library: false). Key, label,
+        then catalog tools OtterCNC has cutting data for but the shop does not own (in_library: false). Key, label,
         kind, diameter, flutes, V angle, chip chart and which feature kinds each can cut. Read-only."""
         return call(client.get, "/api/tools")
 
@@ -288,7 +289,7 @@ def build(client: Client) -> MCPServer:
     @mcp.tool(annotations=PLAN)
     def studio_cam_doc_put(name: Annotated[str, Field(pattern=S.DOC_NAME)], doc: S.CamDocument,
                            base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
-        """Save a CAM document (the same document Studio's Design/Manufacture edits). base_rev = the rev you
+        """Save a CAM document (the same document the job's tab edits). base_rev = the rev you
         read: if someone saved since, the save is refused (409) instead of overwriting their work. Returns the
         new rev. No motion."""
         body: dict = {"doc": doc.model_dump(exclude_none=True)}
@@ -302,7 +303,7 @@ def build(client: Client) -> MCPServer:
                           text: Annotated[str, Field(min_length=1, max_length=4000)],
                           options: Annotated[list[str] | None, Field(max_length=6)] = None,
                           question: bool = False) -> dict:
-        """Write in the job's guide pane in Studio (the person sees it beside the part). question=true with
+        """Write in the job's guide pane in OtterCNC (the person sees it beside the part). question=true with
         options shows a decision card with those buttons; read the answer with studio_guide_read. No motion."""
         body: dict = {"text": text, "kind": "question" if question else "message"}
         if options:
@@ -321,7 +322,7 @@ def build(client: Client) -> MCPServer:
     def studio_draft_part(job: Annotated[str, Field(pattern=S.DOC_NAME)], draft: S.DraftPart,
                           base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
         """Draft the job's part as 2.5D geometry (outline, holes, pockets, slots, text with depths). It becomes
-        the job's design and features in Studio, marks the plan stale, and is noted in the guide pane. Holes
+        the job's design and features in OtterCNC, marks the plan stale, and is noted in the guide pane. Holes
         default to 'fit'; the person can change what matters per feature. No motion."""
         body: dict = {"draft": draft.model_dump(exclude_none=True)}
         if base_rev is not None:
@@ -416,7 +417,7 @@ def build(client: Client) -> MCPServer:
     def studio_learn_state(machine_id: str | None = None) -> dict:
         """The learn programme for a machine: the profile (every parameter with value, confidence, source),
         test status, recommendations, the session in progress and the live observations its machine checks
-        use. Read-only. machine_id: omit for the machine Studio's Control drives."""
+        use. Read-only. machine_id: omit for the machine OtterCNC's Control drives."""
         machine_id = _machine(machine_id)
         out: dict = {}
         for key, path in (("profile", "profile"), ("programme", "state"), ("session", "session"),

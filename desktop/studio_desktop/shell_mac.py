@@ -77,7 +77,7 @@ def _alert(title: str, text: str, buttons: list[str], style: int = 1) -> int:
 def choose_machine(current: str, first_run: bool) -> str | None:
     text = core.MACHINE_TEXT
     title = f"Which machine should {paths.APP_NAME} use?"
-    buttons = ["Simulator", "Shapeoko (USB)"] + ([] if first_run else ["Cancel"])
+    buttons = ["Simulator", core.MACHINE_LABELS["usb"]] + ([] if first_run else ["Cancel"])
     i = _alert(title, text, buttons)
     return {0: "simulator", 1: "usb"}.get(i)
 
@@ -323,7 +323,7 @@ class Shell(NSObject):
             {NSFontAttributeName: NSFont.systemFontOfSize_(10)})
         NSApp.orderFrontStandardAboutPanelWithOptions_({
             "ApplicationName": paths.APP_NAME, "ApplicationVersion": str(v.get("version")),
-            "Version": about.build_text(v), "Credits": credits, "Copyright": about.COPYRIGHT})
+            "Version": about.about_box_version(v), "Credits": credits, "Copyright": about.COPYRIGHT})
 
     @objc.python_method
     def do_toggle_update_check(self):
@@ -360,11 +360,11 @@ class Shell(NSObject):
 
     @objc.python_method
     def do_open_panel(self):
-        self.run_open_panel(OPEN_TYPES, "Open a design, G-code job or .studio document")
+        self.run_open_panel(OPEN_TYPES, "Open a drawing, a G-code file or a saved job")
 
     @objc.python_method
     def do_import_panel(self):
-        self.run_open_panel(["svg", "dxf"], "Import SVG or DXF into Design")
+        self.run_open_panel(["svg", "dxf"], "Import an SVG or DXF drawing")
 
     @objc.python_method
     def do_gcode_panel(self):

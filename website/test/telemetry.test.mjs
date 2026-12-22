@@ -106,3 +106,34 @@ test("control captures: parts stored in order and rebuild the raw reply; bad dat
     assert.equal((await post(db, batch([bad]))).status, 400);
   }
 });
+
+test("an intake with every answer the app can send is accepted", () => {
+  const full = ev("intake", { answers: { role: "machinist", experience: "15+", machine_type: "mill", machine_model: "Haas VF-2",
+    controller: "unknown", controller_other: null, probing: ["probe", "tool_setter"],
+    instruments: ["calipers", "micrometer", "dial_indicator", "spindle_probe", "force_gauge"], materials: ["aluminium"],
+    tolerance_mm: null, tolerance_unsure: true, problem: "Bores drift as it warms up" } });
+  const out = validate(batch([full]), NOW);
+  assert.equal(out.error, undefined);
+  assert.equal(out.events[0].answers.machine_model, "Haas VF-2");
+  assert.deepEqual(out.events[0].answers.instruments.length, 5);
+});
+
+test("the endpoint's answer lists are the app's (tools/studioapi/tester.py)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { INTAKE } = await import("../functions/api/telemetry.js");
+  const py = readFileSync(new URL("../../tools/studioapi/tester.py", import.meta.url), "utf8");
+  const NAMES = { role: "ROLES", experience: "EXPERIENCE", machine_type: "MACHINE_TYPES", controller: "CONTROLLERS",
+    probing: "PROBING", materials: "MATERIALS", instruments: "INSTRUMENTS" };
+  for (const [k, name] of Object.entries(NAMES)) {
+    const m = py.match(new RegExp(`^${name} = \\(([^)]*)\\)`, "ms"));
+    assert.ok(m, `${name} in tester.py`);
+    const app = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    assert.deepEqual([...INTAKE[k]].sort(), app.sort(), `${k} differs from tester.py ${name}`);
+  }
+  const fields = py.match(/^INTAKE_FIELDS = \(([^)]*)\)/ms)[1];
+  for (const f of [...fields.matchAll(/"([^"]+)"/g)].map((x) => x[1])) {
+    const v = f === "tolerance_unsure" ? true : f === "tolerance_mm" ? 0.05 : INTAKE[f] ? (Array.isArray(INTAKE[f]) && ["probing", "materials", "instruments"].includes(f) ? [INTAKE[f][0]] : INTAKE[f][0]) : "text";
+    const out = validate(batch([ev("intake", { answers: { [f]: v } })]), NOW);
+    assert.equal(out.error, undefined, `the endpoint refuses the app's ${f}: ${out.error}`);
+  }
+});

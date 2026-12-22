@@ -371,12 +371,13 @@ class Twin:
     def resume(self) -> None:
         self.jobs.resume()
 
-    def abort(self) -> None:
-        """Always stops (feed hold + soft reset), running or not: the safe direction."""
+    def abort(self, reason: str = "operator abort (motion)") -> None:
+        """Always stops (feed hold + soft reset), running or not: the safe direction. reason names
+        who asked (an agent's abort must not be logged as the operator's)."""
         if self.jobs.running():
-            self.jobs.abort("operator abort (motion)")
+            self.jobs.abort(reason)
         else:
-            self.app.stop()
+            self.app.stop(reason)
 
     def feed(self, body: dict) -> dict:
         if not self.jobs.running():

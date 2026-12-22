@@ -4,6 +4,7 @@ import { h } from '../core/dom.js';
 import { stepper, picker, field } from '../ui/components.js';
 import { toast, modal } from '../ui/overlay.js';
 import { isHaas } from '../ws/control_haas.js';
+import { importWords } from '../ws/toollib.js';
 
 const PROBE_WORD = { none: 'None', bitsetter: 'BitSetter (tool length setter)', 'touch-plate': 'Touch plate (Z zero)',
   'spindle-probe': 'Spindle probe', 'tool-setter': 'Tool setter', 'probe-and-setter': 'Spindle probe and tool setter' };
@@ -56,15 +57,18 @@ export async function importFromUrl(app, onAdded) {
   const r = await app.post('/api/studio/machines', { from: 'url', url });
   if (!r.ok) { toast(r.error, 'bad', { title: 'Import from URL' }); return; }
   app.set({ settings: r.data });
-  toast(`Added ${(r.data.added_all || [r.data.added]).join(', ')}`, 'ok', { title: 'Import from URL' });
+  toast(importWords(r.data, url), 'ok', { title: 'Import from URL' });
   onAdded(r.data.added);
 }
+
+// today's date where the person is (toISOString is UTC: late in the evening it named tomorrow, p4)
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** GET /api/studio/bundle as a file download */
 export async function exportBundle(app) {
   const r = await app.get('/api/studio/bundle');
   if (!r.ok) { toast(r.error, 'bad', { title: 'Export bundle' }); return; }
-  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 1)], { type: 'application/json' })), download: `studio-${new Date().toISOString().slice(0, 10)}.studio-bundle.json` });
+  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 1)], { type: 'application/json' })), download: `ottercnc-shop-${localDay()}.studio-bundle.json` });
   document.body.append(a); a.click(); a.remove();
   toast(`Exported ${r.data.machines.length} machine${r.data.machines.length === 1 ? '' : 's'} and ${r.data.tools.length} tools`, 'ok', { title: 'Export bundle' });
 }

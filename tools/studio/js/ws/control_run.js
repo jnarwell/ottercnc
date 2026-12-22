@@ -27,7 +27,12 @@ async function homeChecklist(machine) {
 }
 
 /** "job sim-2026-12-20/name (air)" -> "the air cut of name": never an internal id */
-export const busyWords = b => String(b).replace(/^job\s+(\S+?)(?:\s+\((\w+)\))?$/, (_, id, m) => `${m ? `the ${m} cut of ` : ''}${id.split('/').filter(x => !/^(sim-)?\d{4}-\d\d-\d\d$/.test(x)).join(' / ')}`);
+// "job sim-2026-12-21/job-12-21/Setup1-251 (air)" -> "the air cut of Setup1-251 is running": the program's own
+// name, not the folder path (beginner m21/m22)
+export const busyWords = b => {
+  const m = String(b).match(/^job\s+(\S+?)(?:\s+\((\w+)[^)]*\))?$/);
+  return m ? `${m[2] ? `the ${m[2]} cut of ` : 'the program '}${m[1].split('/').pop()} is running` : `busy: ${b}`;
+};
 const AT_START_MM = 0.05;
 
 export function createRun(app) {
@@ -154,9 +159,9 @@ export function createRun(app) {
     const real = c && (useComp ? c.real_comp : c.real), air = c && c.air;
     const run = !!j.running;
     const free = !!b.connected && !b.busy && !b.tripped;
-    const airWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? `busy: ${busyWords(b.busy)}` : run ? 'running' : !b.homed ? 'needs homing'
+    const airWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
       : !(air && air.ok) ? `air path: ${plainError((air && air.error) || 'needs work zero')}` : !simulated() ? 'play the path preview through to its end first' : '';
-    const realWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? `busy: ${busyWords(b.busy)}` : run ? 'running' : !b.homed ? 'needs homing'
+    const realWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
       : !j.dfm_ok ? 'not checked by a person: air cut only' : !(real && real.ok) ? `real check: ${plainError((real && real.error) || 'set work zero')}` : !j.air_done ? 'air cut first (this job, this zero)' : !routerTick ? 'tick: router ON at speed, stock clamped' : '';
     return { j, b, c, real, air, run, free, airWhy, realWhy, useComp };
   }
@@ -256,7 +261,7 @@ export function createRun(app) {
     const pr = j.progress || {};
     return JSON.stringify([running, held, foMax, pr.state === 'paused' && pr.pause, tw.motion && tw.motion.kind]);
   }
-  function liveControls() {
+  function liveControls({ pause = true } = {}) {   // pause: false = the caller shows the M0 prompt itself
     const { running, held, fo, foMax, j } = runState();
     const none = running ? '' : 'Nothing running';
     const setFeed = pct => app.act('/api/motion/feed', { pct }, { what: `feed override ${pct}%` });
@@ -272,7 +277,7 @@ export function createRun(app) {
     const el = h('div', { class: `runbar${running ? ' active' : ''}` },
       h('div', { class: 'prog' }, live.bar), live.txt, live.hold,
       h('div', { class: 'pg' }, h('div', { class: 'l', 'data-tip': `Up to ${Math.max(100, foMax)}% for this run, never past an axis's speed limit` }, 'Feed override'), h('div', { class: 'v' }, live.ch)),
-      paused ? h('div', { class: 'card warn' }, h('div', { class: 'note' }, pr.pause || 'Paused at M0/M1'), button('Continue (M0)', { icon: 'play', kind: 'primary', onClick: () => app.act('/api/job/continue', {}, { what: 'continue after M0' }) })) : null,
+      paused && pause ? h('div', { class: 'card warn' }, h('div', { class: 'note' }, pr.pause || 'Paused at M0/M1'), button('Continue (M0)', { icon: 'play', kind: 'primary', onClick: () => app.act('/api/job/continue', {}, { what: 'continue after M0' }) })) : null,
       h('div', { class: 'row' },
         button(held ? 'Resume' : 'Hold', { icon: held ? 'play' : 'pause', kind: held ? 'primary' : '', tip: 'Feed hold / resume (Space)', disabled: none, onClick: () => app.act(held ? '/api/motion/resume' : '/api/motion/hold', {}, { what: held ? 'resume' : 'feed hold' }) }),
         button('Abort', { icon: 'stop', kind: 'danger', tip: '= STOP: feed hold + reset; home again before cutting (Shift+Esc)', disabled: none, onClick: () => app.act('/api/motion/abort', {}, { what: 'abort' }) })));

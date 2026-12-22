@@ -46,6 +46,15 @@ NEEDS_APPROVAL = {
     "/api/home": "home", "/api/unlock": "unlock", "/api/jog": "jog", "/api/move/step": "jog",
     "/api/move/run": "move (or demo)", "/api/job/run": "job.run", "/api/job/continue": "job.continue",
     "/api/job/resume": "motion.resume", "/api/motion/resume": "motion.resume",
+    "/api/workzero/set": "workzero.set", "/api/job/zero": "workzero.set",
+}
+# The machine routes an agent may POST directly: stopping, planning (nothing moves) and loading a
+# job. Every other machine route is refused for an agent, so a route added later is closed to
+# agents until someone decides otherwise (hunt 2: /api/job/macro was missing from a deny-list).
+AGENT_DIRECT = {
+    "/api/stop", "/api/motion/hold", "/api/motion/abort", "/api/job/hold", "/api/job/abort", "/api/connect",
+    "/api/move/plan", "/api/demo/plan", "/api/mdi/plan", "/api/job/load", "/api/job/unload", "/api/job/air",
+    "/api/positions/save", "/api/positions/delete",
 }
 # agent POSTs that only a person at the machine may make
 HUMAN_ONLY = {
@@ -170,10 +179,13 @@ class Router:
             act = NEEDS_APPROVAL[path]
             h._json(403, {"error": f"{path} moves the machine: an agent needs a human's approval. "
                                    f"POST /api/approvals {{\"action\": \"{act.split()[0]}\", \"params\": {{...}}}} "
-                                   f"and a person approves it in Studio.",
+                                   f"and a person approves it in OtterCNC.",
                           "needs_approval": True, "action": act})
         elif agent and path in HUMAN_ONLY:
             h._json(403, {"error": f"{path} is for a person at the machine: {HUMAN_ONLY[path]}",
+                          "human_only": True})
+        elif agent and path.startswith("/api/") and path not in AGENT_DIRECT:
+            h._json(403, {"error": f"{path} changes the machine and is for a person in OtterCNC, not an assistant",
                           "human_only": True})
         else:
             return False
@@ -195,7 +207,7 @@ class Router:
 
     def _decide(self, h, agent: str | None, aid: str, verb: str, body: dict) -> None:
         if agent:
-            h._json(403, {"error": "approvals are decided by a person in Studio, not by an agent",
+            h._json(403, {"error": "approvals are decided by a person in OtterCNC, not by an agent",
                           "human_only": True})
             return
         who = str(body.get("by") or "studio user")
@@ -216,7 +228,7 @@ class Router:
     def capabilities(self) -> dict:
         return {"api_version": API_VERSION, "agent_header": AGENT_HEADER,
                 "actions": {k: {"describe": a.describe, "params": a.params_schema} for k, a in actions().items()},
-                "needs_approval": NEEDS_APPROVAL, "human_only": sorted(HUMAN_ONLY),
+                "needs_approval": NEEDS_APPROVAL, "human_only": sorted(HUMAN_ONLY), "direct": sorted(AGENT_DIRECT),
                 "namespaces": {ns: self._ns_available(ns) for ns in NAMESPACES},
                 "approval_ttl_s": 120}
 

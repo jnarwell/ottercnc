@@ -43,3 +43,18 @@ export function keyWords(k) {
 export function plainNote(text) {
   return String(text == null ? '' : text).replace(/\s*\([^()]*(\d|\$)[^()]*\)/g, '').replace(/\s+([.,;:])/g, '$1').trim();
 }
+
+/** a profile value as a person reads it: a number, or a list or table as its numbers (never "6 values") */
+export function fmtVal(v) {
+  if (v == null) return '-';
+  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1).replace(/\.0$/, '') : Math.abs(v) >= 1 ? v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') : v.toPrecision(3);
+  // a list or a table is shown as its numbers, never "6 values" (hunt2 learn M3, haas N7)
+  const MAX = 8;
+  const more = n => (n > MAX ? `, +${n - MAX} more` : '');
+  if (Array.isArray(v)) return v.length ? `${v.slice(0, MAX).map(fmtVal).join(', ')}${more(v.length)}` : 'none';
+  if (typeof v === 'object') {
+    const ks = Object.keys(v);
+    return ks.length ? `${ks.slice(0, MAX).map(k => `${String(k).replace('|', ' with ')}: ${fmtVal(v[k])}`).join(', ')}${more(ks.length)}` : 'none';
+  }
+  return String(v);
+}

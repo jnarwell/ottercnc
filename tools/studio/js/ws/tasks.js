@@ -10,7 +10,7 @@ const POLL_MS = 400;
 const DONE = ['done', 'ok', 'finished', 'succeeded'];
 const FAILED = ['error', 'failed', 'cancelled', 'canceled'];
 
-export const fmtSecs = s => (s == null || !Number.isFinite(+s) ? '-' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s`);
+export const fmtSecs = s => { if (s == null || !Number.isFinite(+s)) return '-'; const r = Math.round(+s); return r < 60 ? `${r} s` : `${Math.floor(r / 60)} min ${String(r % 60).padStart(2, '0')} s`; };
 
 /**
  * Start a task and follow it. onUpdate(t) gets {state, progress, stage, eta_s, elapsed_s, msg}.

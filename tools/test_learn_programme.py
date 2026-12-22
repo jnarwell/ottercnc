@@ -74,8 +74,9 @@ def test_measured_keys_drop_out_and_stale_comes_back(router):
 
 
 def test_prereqs_block_start(router):
-    with pytest.raises(PG.LearnError, match="controller-settings"):
+    with pytest.raises(PG.LearnError, match="runs after Read the controller's settings") as e:
         PG.start("r1", "lost-motion-y", router)
+    assert "controller-settings" not in str(e.value)  # titles, never raw ids (hunt2 learn M6)
     with pytest.raises(PG.LearnError):
         PG.start("r1", "no-such-test", router)
 

@@ -67,7 +67,7 @@ def test_c11_the_studio_page_session_passes(gated):
     port, app = gated
     sess = _launch(port, app)
     code, raw, _ = _raw(port, "GET", "/studio/", cookie=sess)
-    assert code == 200 and b"<title>Studio</title>" in raw
+    assert code == 200 and b"<title>OtterCNC</title>" in raw
     code, raw, _ = _raw(port, "GET", "/api/agent/status", cookie=sess)
     assert code != 403
     code, raw, _ = _raw(port, "GET", "/api/status")  # plain status reads stay open (recorders, sidecars)

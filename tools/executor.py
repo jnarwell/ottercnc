@@ -414,7 +414,7 @@ class Executor:
             self._check()
             step = t.step_mm if contact_at is not None else t.seek_step_mm
             if travel + step > t.max_travel_mm + 1e-9:
-                raise Aborted(f"no contact within {t.max_travel_mm} mm: jog the pin closer to the tip")
+                raise Aborted(f"no contact within {t.max_travel_mm} mm: jog the pin closer to what it touches (the dial tip, or the block)")
             drv.move(t.axis, d * step, t.feed if contact_at is not None else t.fast_feed / 2)
             travel += step
             r = self._read(0.15, 3)

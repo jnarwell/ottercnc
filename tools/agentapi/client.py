@@ -80,7 +80,9 @@ def target_note(url: str) -> str:
     """One line naming the server, with a warning when it is the live machine's port."""
     u = urllib.parse.urlsplit(url)
     live = (u.port or (443 if u.scheme == "https" else 80)) == LIVE_PORT
-    return (f"Studio at {url}" + (" - WARNING: this is the LIVE machine's port; for practice start "
+    if url == NO_STUDIO_URL:  # a placeholder, not an address: say what it means (hunt 2 polish 10)
+        return "OtterCNC when it is running (it was not running when this server started)"
+    return (f"OtterCNC at {url}" + (" - WARNING: this is the LIVE machine's port; for practice start "
                                   "`gserve.py --sim --port 8796` and pass --url http://localhost:8796" if live else ""))
 
 

@@ -45,12 +45,16 @@ CATALOG: dict[str, Tool] = dict(TOOLS)  # pristine copy, taken at import
 _LOCK = threading.Lock()
 
 _SHOP_SRC = "seeded from the cutters in the shop (2026-12-18); cutting data from Carbide 3D's chart, scaled"
-# key -> (count, coating, materials, stickout, notes)
+# key -> (count, coating, materials, stickout, notes). The end mills' stick-outs are the ones the
+# profile's tool-bend estimate is made at (intent.model.REF_STICKOUT_MM: 15 mm for 1/8 in, 20 mm for
+# 1/4 in), a little shank showing above the flutes so the collet grips the shank. The seed used to give
+# the flute length itself, so the reach check (stick-out less 2 mm clear of the collet) cut T102 to
+# 10.7 mm and a first 6 mm hole in 12 mm plywood had no plan (round 2, beginner B1).
 _SHOP = {
-    "101": (1, "uncoated", None, 12.7, ""),
-    "102": (1, "uncoated", None, 12.7, "only one on the shelf"),
-    "201": (3, "uncoated", None, 19.0, "three, all uncoated"),
-    "251": (1, "uncoated", ["Wood"], 19.0, "downcut: wood only (it packs chips in metal); flute count not "
+    "101": (1, "uncoated", None, 15.0, ""),
+    "102": (1, "uncoated", None, 15.0, "only one on the shelf"),
+    "201": (3, "uncoated", None, 20.0, "three, all uncoated"),
+    "251": (1, "uncoated", ["Wood"], 20.0, "downcut: wood only (it packs chips in metal); flute count not "
                                            "checked on the tool"),
     "302": (1, "uncoated", None, 11.1, ""),
     "501": (1, "uncoated", None, 3.0, ""),
@@ -187,7 +191,7 @@ def validate(e: dict) -> dict:
     kind = e.get("kind")
     if kind not in KINDS:
         raise ToolLibError(f"kind: one of {', '.join(KINDS)}")
-    name = str(e.get("name") or "").strip()[:80] or f"T{key}"
+    name = str(e.get("name") or "").strip()[:80] or (key if key[:1] in "Tt" and key[1:].isdigit() else f"T{key}")
     out = {"key": key, "name": name, "kind": kind,
            "dia_mm": _num(e.get("dia_mm"), "diameter", 0.0, 50.0),
            "flutes": e.get("flutes")}
@@ -273,11 +277,13 @@ def _write(path: Path, tools: list[dict]) -> list[dict]:
 
 
 def _free_key(tools: list[dict]) -> str:
+    """The next free tool number from 1001: digits like the catalog's 101 to 502 (it was "T1001", so
+    the tag read "TT1001", round 2 n13). An older library's "T1001" still counts as taken."""
     taken = {t["key"] for t in tools} | set(CATALOG)
     n = 1001
-    while f"T{n}" in taken:
+    while str(n) in taken or f"T{n}" in taken:
         n += 1
-    return f"T{n}"
+    return str(n)
 
 
 def add(path: Path, entry: dict) -> list[dict]:

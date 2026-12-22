@@ -156,6 +156,12 @@ def spindle_grid(p: Profile) -> dict:
 ONSET_MM_PER_N_UM = 0.070
 ONSET_REF_FLUTES = 3
 ONSET_REF_KT = 750.0
+# With no chatter map on a router: the full-slot onset assumed for 6061 with a 3-flute 1/4 in end
+# mill, below the Shapeoko 4 XL's measured earliest onset (0.22 mm, 2026-12-19 chatter map). Scaled by
+# Kt this gives about 1 mm per pass for a 1/4 in 3-flute in hardwood, Carbide Create's own
+# conservative default for its #201 in hardwood (DOC .04 in at 60 in/min, 18k rpm; quoted at
+# community.carbide3d.com/t/30858, 2021-02-27; the Shapeoko chart lists .22 in).
+ROUTER_ONSET_MM = 0.1
 
 
 def cantilever_mm_per_n(dia_mm: float, stickout_mm: float) -> float:
@@ -217,7 +223,16 @@ def cut_k(m: Machine, mat: Material, tool) -> Coeff:
     # an uncited material (spec.MATERIALS confidence "default") widens the margin and stays "default"
     guess = getattr(mat, "confidence", "estimated") == "default"
     margin = float(getattr(mat, "margin", 0.0) or 0.0)
+    # K is the material's specific force (the profile holds it per tool only because Learn fits it per
+    # tool): a tool the profile has no row for takes the same material's row of another tool, so a tool
+    # added to the library is not treated as cutting with less force than the stock one (round 2, N4)
+    same = next((k for k in tab if k.split("|")[0] == mat.key), None)
+    if same is not None:
+        return Coeff(float(tab[same]), max(0.3, m.profile.rel_sigma("cut_force_k_n_per_mm2", same)), conf,
+                     f"cut_force_k_n_per_mm2[{same}] (same material, another tool)")
     al = f"6061|{tool.key}"
+    if al not in tab:
+        al = next((k for k in tab if k.startswith("6061|")), al)
     if al in tab:
         return Coeff(float(tab[al]) * mat.kt / 750.0,
                      max(0.6, margin, m.profile.rel_sigma("cut_force_k_n_per_mm2", al)),
@@ -241,16 +256,37 @@ def onset_table(m: Machine, mat: Material, tool) -> tuple[dict, str, str]:
             continue
         from intent.spec import MATERIALS
         kt_ratio = MATERIALS[rmat].kt / mat.kt if rmat in MATERIALS else 1.0
-        s = rt.flutes / tool.flutes * kt_ratio
+        held = held_ratio(m, rt, tool)
+        s = rt.flutes / tool.flutes * kt_ratio * held
         return ({str(k): float(v) * s for k, v in ref.items()}, "estimated",
-                f"chatter_onset_ap_mm[{ref_key}] x {s:.2f} (flutes, Kt)")
+                f"chatter_onset_ap_mm[{ref_key}] x {s:.2f} (flutes, Kt"
+                + (f", stiffness as held x {held:.2f})" if abs(held - 1.0) > 1e-3 else ")"))
     if m.continuous:
         k_um = min(m.k_x, m.k_y) / 1000.0
         a = ONSET_MM_PER_N_UM * k_um * (ONSET_REF_FLUTES / tool.flutes) * (ONSET_REF_KT / mat.kt)
         return ({d: a for d in m.dial_rpm}, "default",
                 f"no chatter map: lobe floor {ONSET_MM_PER_N_UM} mm per N/um x {k_um:g} N/um (stiffness), "
                 f"x {ONSET_REF_FLUTES}/{tool.flutes} flutes x Kt {ONSET_REF_KT:g}/{mat.kt:g} (edge/EDGE.md)")
-    return ({d: 0.1 for d in m.dial_rpm}, "default", "no chatter map: 0.1 mm assumed")
+    # a router with no map: ROUTER_ONSET_MM for 6061 with a 3-flute 1/4 in tool, scaled by the same
+    # flutes and Kt ratios (zero-order lobe floor ~ 1 / (Kt z)), so a soft material is not held to
+    # aluminium's step-down (round 2: 0.08 mm per pass in plywood)
+    a = ROUTER_ONSET_MM * (ONSET_REF_FLUTES / tool.flutes) * (ONSET_REF_KT / mat.kt)
+    return ({d: a for d in m.dial_rpm}, "default",
+            f"no chatter map: {ROUTER_ONSET_MM:g} mm assumed for 6061 with a 3-flute tool, x {ONSET_REF_FLUTES}/"
+            f"{tool.flutes} flutes x Kt {ONSET_REF_KT:g}/{mat.kt:g}")
+
+
+def held_ratio(m: Machine, ref_tool, tool) -> float:
+    """How much stiffer (>1) or softer (<1) the tool is as held than the tool a chatter map was made
+    with: the lobe floor scales with the stiffness at the tip, 1 / (machine axis + tool bend), so a
+    tool held 60 mm out is not given the stub's onset (round 2, N4)."""
+    ax = m.axis_compliance()
+    try:
+        c_ref = tool_compliance(m, ref_tool.key, ref_tool).value
+        c_new = tool_compliance(m, tool.key, tool).value
+    except (KeyError, TypeError, ValueError):
+        return 1.0
+    return (ax + c_ref) / max(ax + c_new, 1e-12)
 
 
 def a_lim(onset_mm, x) -> np.ndarray:

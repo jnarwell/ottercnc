@@ -111,8 +111,10 @@ export function stepper({ value = null, step = 1, min = -Infinity, max = Infinit
     if (!t) return allowEmpty ? { ok: true, v: null } : { ok: false, e: 'a value is needed' };
     try { return { ok: true, v: parseExpr(t, scope, { unitScale }) }; } catch (e) { return { ok: false, e: e.message }; }
   }
-  input.addEventListener('input', () => { const p = parse(); bad(p.ok ? '' : p.e); if (p.ok && onInput) onInput(p.v); });
-  input.addEventListener('change', () => { const p = parse(); if (p.ok) { bad(''); commit(p.v); } });
+  input.addEventListener('input', () => { const p = parse(); bad(p.ok ? '' : (Object.keys(scope).length ? p.e : 'not a number')); if (p.ok && onInput) onInput(p.v); });
+  // a value that is not a number ("abc") never stays in the box: the last good value comes back and
+  // a short note says why (round 2, m12); the note is under the box, not over the next label
+  input.addEventListener('change', () => { const p = parse(); if (p.ok) { bad(''); commit(p.v); } else { bad(''); show(); flashHint(Object.keys(scope).length ? p.e : 'not a number'); } });
   input.addEventListener('blur', () => { const p = parse(); if (!p.ok) { bad(''); show(); } });
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') { input.dispatchEvent(new Event('change')); e.preventDefault(); return; }
@@ -177,7 +179,8 @@ export function picker({ items, value, onChange, label = '', placeholder = 'Choo
       const q = search.value.trim().toLowerCase();
       const rec = JSON.parse(localStorage.getItem(recentKey) || '[]');
       const match = list.filter(x => !q || `${x.label} ${x.sub || ''} ${x.group || ''}`.toLowerCase().includes(q));
-      const recent = q ? [] : rec.map(r => match.find(x => x.value === r)).filter(Boolean).slice(0, 3);
+      // Recent: the last picks other than the one already chosen (the chosen one is marked in the list)
+      const recent = q ? [] : rec.filter(r => r !== cur).map(r => match.find(x => x.value === r)).filter(Boolean).slice(0, 3);
       const groups = new Map();
       if (recent.length) groups.set('Recent', recent);
       for (const x of match) { const g = x.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); }

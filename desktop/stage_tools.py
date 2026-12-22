@@ -7,8 +7,7 @@ carries nothing the public source does not. Run by studio.spec before Analysis.
 Differences from the export, on purpose:
 - files come from the working tree (a local build tests what is on disk; build.sh marks +dirty);
 - tests, test fixtures and the page's mock data are left out (an app needs none of them);
-- the gauge reader's three template files and the plate font (cam/fonts) are added: the code
-  loads them at run time;
+- the plate font (cam/fonts) is added: the code loads it at run time;
 - a redaction that no longer matches is a warning here, not a failure (the export itself fails).
 """
 from __future__ import annotations
@@ -24,8 +23,7 @@ DESK = Path(__file__).resolve().parent
 REPO = DESK.parent
 RELEASE = REPO / "tools" / "release"
 SKIP_DIRS = ("tests", "studio/test", "twin/test", "studio/mock", "__pycache__", "release")
-RUNTIME_FIXTURES = ("tools/fixtures/gauge-2026-12-17.png", "tools/fixtures/gauge-glyphs.npz",
-                    "tools/fixtures/gauge-arrow-up.npy")
+RUNTIME_FIXTURES = ()  # the gauge reader's templates are in the ALLOWLIST now (tools/gaugeread_templates)
 # files the code loads at run time that the ALLOWLIST does not name yet (newer than it)
 RUNTIME_EXTRA = ("tools/cam/fonts/DejaVuSans-Bold.ttf", "tools/cam/fonts/LICENSE_DEJAVU",
                  "tools/cam/fonts/otter-mark.svg")

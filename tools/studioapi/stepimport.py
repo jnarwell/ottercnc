@@ -46,15 +46,22 @@ def _circle(wire):
 
 
 def step_to_draft(data_b64, name: str) -> dict:
-    try:
-        import build123d as bd
-    except ImportError as exc:
-        raise StepError("STEP import needs the optional STEP support: in tools/, run `uv sync --extra step`") from exc
     if not isinstance(data_b64, str):
         raise StepError("data_b64: the file as base64")
     raw = base64.b64decode(data_b64, validate=False)
     if not raw or len(raw) > MAX_BYTES:
         raise StepError(f"the file is empty or over {MAX_BYTES // 1_000_000} MB")
+    # a STEP file is text that opens with ISO-10303-21 and ends with END-ISO-10303-21; OCCT reads a
+    # damaged one as an empty shape, which then said "no thickness" (round 2, m8)
+    head = raw[:64].lstrip()
+    if not head.startswith(b"ISO-10303-21"):
+        raise StepError(f"{name} is not a STEP file (it does not start with ISO-10303-21)")
+    if b"END-ISO-10303-21" not in raw[-4096:]:
+        raise StepError(f"{name} is cut short or damaged (it has no END-ISO-10303-21): save it again from the CAD program")
+    try:
+        import build123d as bd
+    except ImportError as exc:
+        raise StepError("STEP import needs the optional STEP support: in tools/, run `uv sync --extra step`") from exc
     fd, tmp = tempfile.mkstemp(suffix=".step")
     try:
         with os.fdopen(fd, "wb") as f:
@@ -65,6 +72,8 @@ def step_to_draft(data_b64, name: str) -> dict:
             raise StepError(f"could not read this STEP file: {exc}") from exc
     finally:
         os.unlink(tmp)
+    if not shape.faces():
+        raise StepError(f"{name} has no solid in it: export the part as a solid (not only sketches or curves)")
     bb = shape.bounding_box()
     shape = shape.moved(bd.Location((-bb.min.X, -bb.min.Y, -bb.min.Z)))
     bb = shape.bounding_box()
@@ -85,7 +94,8 @@ def step_to_draft(data_b64, name: str) -> dict:
     if not faces:
         raise StepError("no cross-section at the bottom: is this a solid?")
     big = max(faces, key=lambda f: f.area)
-    draft = {"thickness": th, "material": "6061", "outline": {"polygon": _pts(big.outer_wire())},
+    # no material: a STEP file names none, and the job keeps the one the person picks (round 2, m4)
+    draft = {"thickness": th, "outline": {"polygon": _pts(big.outer_wire())},
              "holes": [], "pockets": [], "slots": [], "text": []}
     skipped = []
     for w in big.inner_wires():

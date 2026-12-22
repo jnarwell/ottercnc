@@ -199,9 +199,9 @@ class StubApp:
         self.meter = self.gauge = None
         self.stopped = 0
 
-    def stop(self):
+    def stop(self, reason="operator STOP"):
         self.stopped += 1
-        self.svc.stop()
+        self.svc.stop(reason)
 
 
 def make(tmp_path, transport):

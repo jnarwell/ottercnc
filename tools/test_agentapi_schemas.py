@@ -60,3 +60,6 @@ def test_target_note_warns_on_the_live_port():
     from agentapi.client import is_live, target_note
     assert "LIVE" in target_note("http://localhost:8765") and is_live("http://localhost:8765")
     assert "LIVE" not in target_note("http://localhost:8796")
+    from agentapi.client import NO_STUDIO_URL
+    note = target_note(NO_STUDIO_URL)  # hunt 2: "talks to Studio at http://localhost:9" leaked a placeholder
+    assert "localhost:9" not in note and "OtterCNC" in note and "Studio" not in note

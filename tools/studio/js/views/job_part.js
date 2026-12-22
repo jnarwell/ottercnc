@@ -4,12 +4,12 @@
 // the assistant writes (POST /api/jobs/<job>/draft), so one path turns geometry into features.
 import { h, icon } from '../core/dom.js';
 import { button, field } from '../ui/components.js';
-import { toast, menu } from '../ui/overlay.js';
+import { toast, menu, modal } from '../ui/overlay.js';
 import { parseSVG, parseDXF } from '../ws/importers.js';
 import { draftFromPolys, draftFromMesh, parseSTL, MATTERS } from './part_import.js';
-import { MATERIALS } from '../ws/doc.js';
+import { MATERIALS, outline } from '../ws/doc.js';
 import { addMenu, featureInspector, jobIntent, lenStepper } from './part_edit.js';
-import { lenText, sizeText } from '../ws/units.js';
+import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
 
 export function partStep(app, job) {
   // one part step serves every job tab: an import belongs to the job it started in (busy per job),
@@ -17,7 +17,19 @@ export function partStep(app, job) {
   const busyBy = new Map();
   // a job tab's name can be given again after it closes: the name with its document's first setup id is this job
   const jobKey = () => { const d = job.doc(); return `${job.name()}|${(d && d.setups && d.setups[0] && d.setups[0].id) || ''}`; };
-  let thickness = 6, w = 80, hgt = 50, sel = null;
+  // the plate form's sizes belong to one job: a new job starts at the plate default, never at the
+  // last job's numbers, and a DXF or SVG (which carry no thickness) comes in at this job's (round 2, m3).
+  // Until the person changes it, the plate is round stock in their units: 80 x 50 x 6 mm or
+  // 3 x 2 x 1/4 in (hunt 2, settings minor 6)
+  const forms = new Map();
+  const form = () => {
+    const k = jobKey();
+    if (!forms.has(k)) forms.set(k, { touched: false });
+    const f = forms.get(k);
+    if (!f.touched) [f.w, f.hgt, f.thickness] = PLATE_DEFAULT[app.units()] || PLATE_DEFAULT.mm;
+    return f;
+  };
+  let sel = null;
   const select = id => { sel = id; job.paint(); };
 
   async function importFile(f) {
@@ -37,11 +49,30 @@ export function partStep(app, job) {
       } else if (ext === 'dxf' || ext === 'svg') {
         const text = await f.text();
         const polys = ext === 'dxf' ? parseDXF(text) : parseSVG(text);
-        ({ draft, notes } = draftFromPolys(polys, thickness));
+        // a DXF or SVG has no thickness: ask for it, starting from this job's plate thickness (m3)
+        const fm = form();
+        let t = fm.thickness;
+        const ok = await modal({ title: `How thick is ${f.name}?`, ok: 'Import', icon: 'import',
+          body: h('div', {}, h('p', {}, 'A drawing has no thickness. Give the plate thickness the part is cut from.'),
+            field('Thickness', lenStepper(app, { value: t, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { t = v; } }))) });
+        if (!ok) return;
+        fm.thickness = t; fm.touched = true;
+        ({ draft, notes } = draftFromPolys(polys, t));
       } else if (ext === 'stl') {
         const mesh = parseSTL(await f.arrayBuffer());
         ({ draft, notes } = draftFromMesh(mesh));
-      } else throw new Error(`${f.name}: Studio reads STEP, DXF, SVG and STL`);
+        // an STL has no units: a part under an inch on every side was most likely drawn in inches (n7)
+        const [bx, by] = draft.outline.polygon.reduce(([a, b], p) => [Math.max(a, p[0]), Math.max(b, p[1])], [0, 0]);
+        if (Math.max(bx, by, draft.thickness) < 25.4) {
+          const inch = await modal({ title: `${f.name}: inches or mm?`, ok: 'Inches', cancel: 'Millimetres', icon: 'import',
+            body: h('p', {}, `An STL file has no units. Read as mm this part is ${sizeText([bx, by, draft.thickness], 'mm', 2)}. Was it drawn in inches?`) });
+          if (inch) {
+            const k = 25.4;
+            draft = { ...draft, thickness: +(draft.thickness * k).toFixed(4), outline: { polygon: draft.outline.polygon.map(([x, y]) => [+(x * k).toFixed(4), +(y * k).toFixed(4)]) } };
+            notes.push('read in inches');
+          }
+        }
+      } else throw new Error(`${f.name}: OtterCNC reads STEP, DXF, SVG and STL`);
       if (left()) { toast(`${f.name} was not added: its job was closed or left while the file was read. Open the job and import it again.`, 'warn', { title: 'Import' }); return; }
       draft = { ...draft, ...matSpec() };
       if (await job.draft(draft, `imported ${f.name}`)) toast(`${f.name}: ${countWords(job.doc())}${notes.length ? ` · ${notes.join(' · ')}` : ''}`, 'ok', { title: 'Part' });
@@ -63,15 +94,16 @@ export function partStep(app, job) {
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
-    const form = h('div', { class: 'card simplepart' }, h('b', {}, 'Or start from a plate'),
+    const fm = form();
+    const plate = h('div', { class: 'card simplepart' }, h('b', {}, 'Or start from a plate'),
       h('div', { class: 'row wrap' },
-        field('Width', lenStepper(app, { value: w, step: 1, min: 1, max: 2000, digits: 1, label: 'Width', onChange: v => { w = v; } })),
-        field('Depth', lenStepper(app, { value: hgt, step: 1, min: 1, max: 2000, digits: 1, label: 'Depth', onChange: v => { hgt = v; } })),
-        field('Thickness', lenStepper(app, { value: thickness, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { thickness = v; } })),
-        button('Make the plate', { icon: 'rect', onClick: async () => { if (await job.draft({ thickness, ...matSpec(), outline: { rect: [w, hgt] } }, `plate ${sizeText([w, hgt, thickness], app.units(), 1)}`)) job.paint(); } })),
+        field('Width', lenStepper(app, { value: fm.w, step: 1, min: 1, max: 2000, digits: 1, label: 'Width', onChange: v => { fm.w = v; fm.touched = true; } })),
+        field('Depth', lenStepper(app, { value: fm.hgt, step: 1, min: 1, max: 2000, digits: 1, label: 'Depth', onChange: v => { fm.hgt = v; fm.touched = true; } })),
+        field('Thickness', lenStepper(app, { value: fm.thickness, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { fm.thickness = v; fm.touched = true; } })),
+        button('Make the plate', { icon: 'rect', onClick: async () => { const { thickness, w, hgt } = fm; if (await job.draft({ thickness, ...matSpec(), outline: { rect: [w, hgt] } }, `plate ${sizeText([w, hgt, thickness], app.units(), 1)}`)) job.paint(); } })),
       h('small', { class: 'muted' }, 'Then add holes, pockets, slots, profiles and text to it, and set each one\'s size and depth.'));
     const busy = busyBy.get(jobKey());
-    return h('div', { class: 'partempty' }, busy ? h('div', { class: 'card' }, busy) : drop, form);
+    return h('div', { class: 'partempty' }, busy ? h('div', { class: 'card' }, busy) : drop, plate);
   }
 
   // ---------------------------------------------------------------- the part, clickable
@@ -91,6 +123,7 @@ export function partStep(app, job) {
       if (g.rect) el = svg('rect', { x: tx(g.rect[0]), y: ty(g.rect[3]), width: g.rect[2] - g.rect[0], height: g.rect[3] - g.rect[1] });
       else if (g.polygon) el = svg('polygon', { points: g.polygon.map(p => `${tx(p[0])},${ty(p[1])}`).join(' ') });
       else if (g.cx != null) el = svg('circle', { cx: tx(g.cx), cy: ty(g.cy), r: g.dia / 2 });
+      else if (g.a && g.width > 0) el = svg('polygon', { points: outline(f)[0].map(p => `${tx(p[0])},${ty(p[1])}`).join(' ') }); // a slot of a drawn width
       else if (g.a) el = svg('line', { x1: tx(g.a[0]), y1: ty(g.a[1]), x2: tx(g.b[0]), y2: ty(g.b[1]) });
       else if (g.text) { el = svg('text', { x: tx(g.x || 0), y: ty(g.y || 0), 'font-size': g.cap_height || 6 }); el.textContent = g.text; }
       if (!el) continue;
@@ -117,7 +150,7 @@ export function partStep(app, job) {
       button('Add', { icon: 'plus', onClick: e => addMenu(job, e.currentTarget, select) })),
     fs.map(f => {
       const r = h('button', { class: `frow${f.id === sel ? ' on' : ''}`, type: 'button', 'data-feature': f.id },
-        h('span', { class: `swatch m-${f.matters || 'dontcare'}` }), h('span', { class: 'grow' }, f.name, h('small', { class: 'muted' }, ` ${f.kind} · ${lenText(f.depth, app.units(), 2)} deep`)),
+        h('span', { class: `swatch m-${f.matters || 'dontcare'}` }), h('span', { class: 'grow' }, f.name, h('small', { class: 'muted' }, ` ${f.kind} · ${lenText(f.depth, app.units(), 1)} deep`)),
         h('small', { class: 'chipbtn' }, (MATTERS.find(m => m[0] === (f.matters || 'dontcare')) || [])[1]));
       r.addEventListener('click', () => select(f.id));
       return r;

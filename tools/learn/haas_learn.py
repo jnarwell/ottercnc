@@ -179,6 +179,13 @@ def learn_on_connect(machine_id: str, reader, root: Path | None = None, actor: s
     read = read_control(reader)
     P.write_json(control_path(machine_id, root), read)
     new = params_from_read(read)
+    cur = P.load_profile(machine_id, root)["params"]
+    # a value the control reports again, unchanged, is no news: no history row per reconnect (hunt2 haas m7)
+    def same(k: str, v: dict) -> bool:
+        c = cur.get(k) or {}
+        return (c.get("value") == v["value"] and c.get("confidence") == v["confidence"]
+                and str(c.get("source") or "").startswith(READ_SOURCE))
+    new = {k: v for k, v in new.items() if not same(k, v)}
     ev = {"event": "learned on connect", "from": READ_SOURCE, "read_at": read["read_at"], "host": read["host"]}
     if new:
         P.apply_update(machine_id, new, ev, actor, root)
@@ -236,10 +243,29 @@ def haas_passive(result: dict, ctx: dict) -> list[dict]:
     fit = result.get("fit") or {}
     kmap = {k: v["kc_n_mm2"] for k, v in fit.items() if v.get("confidence") in ("medium", "high")}
     if not kmap:
-        raise NoData("not enough cutting yet: spindle load needs more of your programs' cuts")
+        raise NoData(passive_why(fit))
     n = sum(fit[k]["n"] for k in kmap)
-    return [_prop("cut_force_k_n_per_mm2", kmap, ctx, confidence="estimated",
+    sigma = max(float(fit[k].get("sigma_n_mm2") or 0.0) for k in kmap)  # as the passive write keeps it (haas N7)
+    return [_prop("cut_force_k_n_per_mm2", kmap, ctx, sigma=sigma, confidence="estimated",
                   note=f"spindle load against the known cut, {n} samples")]
+
+
+def passive_why(fit: dict) -> str:
+    """Why the spindle load gives nothing yet, honestly: too few cuts seen (run more programs), or
+    cuts too light for the spindle to feel (more of the same never helps: hunt2 haas N6)."""
+    if not fit:
+        return ("OtterCNC has not seen a program it wrote cutting on this Haas yet: run one of its programs, "
+                "then read again")
+    light = {k: v for k, v in fit.items() if v.get("too_light")}
+    if light and len(light) == len(fit):
+        worst = max(light.values(), key=lambda v: v.get("n", 0))
+        cuts = ", ".join(k.replace("|", " with ") for k in light)
+        return (f"the cuts seen so far ({cuts}, {sum(v['n'] for v in light.values())} samples) load the spindle only "
+                f"{worst.get('signal_pct', 0):.1f} % above idle: too light for the spindle load to show the cutting "
+                "force. More of the same cuts will not change that. It needs heavier cuts (a wider or deeper pass, "
+                "a larger tool); until then, abort this test")
+    n = sum(int(v.get("n") or 0) for v in fit.values())
+    return f"not enough cutting yet ({n} samples): run more of OtterCNC's programs on this Haas, then read again"
 
 
 ANALYSES = {"haas_control": haas_control, "haas_passive": haas_passive}

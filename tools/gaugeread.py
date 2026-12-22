@@ -28,9 +28,11 @@ import numpy as np
 
 from camera import Frame
 
-FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE = FIXTURES / "gauge-2026-12-17.png"  # the "N" label template
-GLYPH_FILE = FIXTURES / "gauge-glyphs.npz"  # harvested digit templates (harvest_glyphs)
+# what the reader needs at run time ships with the code (public source and app alike); the test
+# photos stay in fixtures/ (hunt2 learn M4: a dated fixture file was left out of both)
+TEMPLATES = Path(__file__).parent / "gaugeread_templates"
+FIXTURE = TEMPLATES / "n-label.png"  # the "N" label template (cropped from the 2026-12-17 frame)
+GLYPH_FILE = TEMPLATES / "glyphs.npz"  # harvested digit templates (harvest_glyphs)
 
 # --- canonical geometry (fixture px relative to the N label, squeeze 1 = 2026-12-17 frame) ---
 K = 0.5  # canonical px per fixture px
@@ -687,7 +689,7 @@ class GaugeReader:
 # an arrow area out of view, under glare or holding any dark blob that is not clearly one of
 # the two arrows rejects the frame. (Real negative frames: fixtures/gauge-live z05-z08.)
 
-ARROW_FILE = Path(__file__).parent / "fixtures" / "gauge-arrow-up.npy"
+ARROW_FILE = TEMPLATES / "arrow-up.npy"
 ARROW_U, ARROW_V = (-440.0, -240.0), (0.0, 170.0)  # search area, digit-frame fixture px
 ARROW_UP, ARROW_NOT = 0.95, 0.88  # up-arrow template fit (zero-mean): lit z05-z08 0.99;
 # every other mark (down arrow, its corner stub, reflections) <= 0.86; in between rejects

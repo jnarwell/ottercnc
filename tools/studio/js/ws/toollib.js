@@ -31,8 +31,9 @@ export function missingTools(lib, keys) {
 
 /** what an import did, in one line: machines added or already here, tools added or renumbered */
 export function importWords(d, from) {
-  if (!d.added_all && !d.already_here) return `Added ${d.added} from ${from}`;
-  const list = a => a.join(', ');
+  const nm = id => (d.names && d.names[id]) || id;  // the machine's name, not its id (round 2, m17)
+  if (!d.added_all && !d.already_here) return `Added ${nm(d.added)} from ${from}`;
+  const list = a => a.map(nm).join(', ');
   const parts = [];
   if ((d.added_all || []).length) parts.push(`Added ${list(d.added_all)}`);
   if ((d.already_here || []).length) parts.push(`${list(d.already_here)} already here`);

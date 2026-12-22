@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reachProblems, checkBlocked, cutFromRun, stepStates } from '../js/views/flow_logic.js';
-import { fmtLen, lenText, sizeText, lenStep } from '../js/ws/units.js';
+import { fmtLen, lenText, sizeText, lenStep, PLATE_DEFAULT } from '../js/ws/units.js';
 import { newDoc, newFeature } from '../js/ws/doc.js';
 
 const BOX = { lo: [-863, -454, -93], hi: [-1, -1, -1] };   // the simulator's homed box
@@ -75,4 +75,11 @@ test('the runner\'s travel refusal reads as words (beginner M11)', async () => {
   const { plainError } = await import('../js/core/humane.js');
   assert.equal(plainError('X/Y/Z outside the allowed region (homed box)'), 'the cut runs past the machine\'s X, Y, Z travel at this work zero');
   assert.equal(plainError('machine is outside the allowed region (homed box)'), 'machine is outside the allowed region (homed box)', 'not an axis list: unchanged');
+});
+
+test('hunt 2: the starting plate in inches is round stock, read at one precision', () => {
+  const [w, d, t] = PLATE_DEFAULT.in;
+  assert.equal(sizeText([w, d, t], 'in', 1), '3.000 × 2.000 × 0.250 in');
+  assert.equal(sizeText(PLATE_DEFAULT.mm, 'mm', 1), '80.0 × 50.0 × 6.0 mm');
+  assert.equal(lenText(t, 'in', 1), '0.250 in', 'a feature depth and the blank use the same digits');
 });

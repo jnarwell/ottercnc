@@ -19,7 +19,7 @@ from pathlib import Path
 
 APP_NAME = "OtterCNC"  # bundle, window, data folder; the code under tools/ is still "Studio"
 BUNDLE_ID = "org.ottercnc.OtterCNC"
-MACHINES = ("simulator", "usb")  # the Simulator, or the Shapeoko over USB serial
+MACHINES = ("simulator", "usb")  # the Simulator, or a machine on USB serial
 # What prepare_data_root may copy from a seed folder. The frozen app has no seed folder
 # (seed_dir() is None), so nothing of anyone's machine is copied into a new install.
 SEED_ITEMS = ("machines", "calibration", "jobs", "positions.json")

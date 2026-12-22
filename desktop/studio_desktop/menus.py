@@ -49,12 +49,12 @@ def menubar() -> list[tuple[str, list]]:
         Item(f"Quit {APP}", "sel:terminate:", "q"),
     ]
     file = [
-        Item("New Document", "cmd:studio.file.new", "n"),
-        Item("Open…", "app:open_panel", "o"),
+        Item("New Job", "cmd:studio.file.new", "n"),
+        Item("Open File…", "app:open_panel", "o"),
         Item("Open Recent", submenu=("recent",), mods=0),
-        Item("Open from Library…", "cmd:studio.file.open", "o", CMD | SHIFT),
+        Item("Open Job…", "cmd:studio.file.open", "o", CMD | SHIFT),
         SEP,
-        Item("Save", "cmd:studio.file.save", "s"),
+        Item("Save Job", "cmd:studio.file.save", "s"),
         Item("Save As…", "app:save_panel", "s", CMD | SHIFT),
         SEP,
         Item("Import SVG or DXF…", "app:import_panel", "i"),
@@ -77,9 +77,9 @@ def menubar() -> list[tuple[str, list]]:
     view = [Item(name, f"ws:{wid}", str(i + 1)) for i, (wid, name) in enumerate(WORKSPACES)]
     view += [
         SEP,
-        Item("Show/Hide Browser", "cmd:studio.view.browser", "b", CMD | SHIFT),
-        Item("Show/Hide Inspector", "cmd:studio.view.inspector", "i", CMD | SHIFT),
-        Item("Show/Hide Bottom Dock", "cmd:studio.view.dock", "j"),
+        Item("Toggle Left Panel", "cmd:studio.view.browser", "b", CMD | SHIFT),
+        Item("Toggle Right Panel", "cmd:studio.view.inspector", "i", CMD | SHIFT),
+        Item("Toggle Bottom Panel", "cmd:studio.view.dock", "j"),
         SEP,
         Item("Fit View", "cmd:studio.view.fit", mods=0),
         Item("Home View", "cmd:studio.view.home", mods=0),

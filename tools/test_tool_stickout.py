@@ -95,12 +95,12 @@ def _deep_spec(depth, tools=("201",), kind="pocket"):
 
 
 def test_a_pocket_deeper_than_the_tool_reaches_gets_no_plan_and_says_why():
-    TL.sync([_entry("201")])  # the shop's T201: 19 mm flute, 19 mm out of the collet
-    assert M.reach_mm(optimize.TOOLS["201"]) == pytest.approx(19.0 - M.COLLET_CLEAR_MM)
+    TL.sync([_entry("201")])  # the shop's T201: 19 mm flute, 20 mm out of the collet
+    assert M.reach_mm(optimize.TOOLS["201"]) == pytest.approx(20.0 - M.COLLET_CLEAR_MM)
     fx = optimize.sweep(_deep_spec(35.0), seed_shapeoko_4xl())["features"]["p"]
     assert fx["feasible"] == 0 and fx["chosen"] is None
     top = next(iter(fx["rejected"]))
-    assert top.startswith("reach: 35 mm deep is past T201's reach of 17 mm"), fx["rejected"]
+    assert top.startswith("reach: 35 mm deep is past T201's reach of 18 mm"), fx["rejected"]
     # the solver refuses the feature (no toolpath is built for it)
     from intent import solve
     plan = solve.solve(_deep_spec(35.0), seed_shapeoko_4xl())

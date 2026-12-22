@@ -42,11 +42,11 @@ CAPTURE_FORMAT = "otter-haas-capture/1"
 
 
 # ---------------------------------------------------------------- the demo program
-FIXTURES = Path(__file__).parent / "fixtures" / "haas"
+FIXTURES = Path(__file__).parent / "haas_sim_program"
 
 
 def demo_program() -> tuple[str, list[dict]]:
-    """What the simulated VF-2 runs in a loop (fixtures/haas/O01234.nc + .cut.json): a 1/2 in end
+    """What the simulated VF-2 runs in a loop (haas_sim_program/O01234.nc + .cut.json): a 1/2 in end
     mill taking six side cuts 10 mm deep, 40 % of its diameter wide, in 6061 at 1500 mm/min, then
     a G83 drill pattern. Written once by our own Haas post (cam.posts.haas); the cut map says how
     deep and how wide each cutting move is, as the post's sidecar would."""

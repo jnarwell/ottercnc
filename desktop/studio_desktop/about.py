@@ -33,6 +33,14 @@ def build_text(v: dict | None = None) -> str:
     return f"build {b} ({v.get('commit')})" if b else str(v.get("commit"))
 
 
+def about_box_version(v: dict | None = None) -> str:
+    """'build 16, 637431d': the macOS About panel puts this in parentheses after the version
+    itself, so it carries none of its own (it read "0.1.0 (build 17 (2f581e7))")."""
+    v = version_info() if v is None else v
+    b = str(v.get("build") or "").strip()
+    return f"build {b}, {v.get('commit')}" if b else str(v.get("commit"))
+
+
 def version_text(v: dict | None = None) -> str:
     v = version_info() if v is None else v
     return f"Version {v.get('version')}, {build_text(v)}"

@@ -62,7 +62,8 @@ svg.ic .fill { fill: currentColor; stroke: none; }
 .stepper .arrows button:active { background: var(--line); }
 .stepper.disabled .arrows button { pointer-events: none; }
 .stepper.disabled { opacity: .45; }
-.stepper .msg { position: absolute; top: 100%; right: 0; margin-top: 2px; font-size: 10px; color: var(--err); white-space: nowrap; z-index: 2; }
+.stepper .msg { position: absolute; top: 100%; right: 0; margin-top: 2px; padding: 1px 5px; font-size: 10px; color: var(--err); white-space: nowrap; z-index: 3;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .scrub { cursor: ew-resize; }
 
 /* searchable picker */
@@ -242,4 +243,8 @@ table.grid tr.on td { background: var(--accent-bg); }
 body:has(#body.no-inspector) #toasts { right: 12px; }
 body:has(#viewport.center-mode) #toasts { left: calc(var(--browser-now, 0px) + 12px); right: auto; bottom: calc(var(--dock-now, 28px) + var(--status-h) + 8px); }
 body:has(#layer .setup) #toasts { left: auto; right: 16px; bottom: 16px; }
+/* a Learn test (Machines): the bottom right of the centre, above the status bar, never over the step
+   rail, the title or Accept / Reject near the top, and the wizard keeps its width (hunt2 learn M2) */
+body:has(#center .center-pane .wizard) #toasts { left: auto; right: calc(var(--inspector-w) + 16px); top: auto; bottom: calc(var(--dock-now, 0px) + var(--status-h) + 12px); }
+body:has(#body.no-inspector):has(#center .center-pane .wizard) #toasts { right: 16px; }
 .toast .tcount { margin-left: 6px; color: var(--text-3); font-variant-numeric: tabular-nums; }

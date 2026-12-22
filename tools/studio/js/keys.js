@@ -1,5 +1,5 @@
-// Keyboard map (UX-SPEC §4, decisions §7): Esc = STOP while the machine can move or a run is
-// active, otherwise cancel (popover, dialog, selection). Space = feed hold / resume during a
+// Keyboard map (UX-SPEC §4, decisions §7): Esc closes an open popover first; with none open it is
+// STOP while the machine can move or a run is active, otherwise cancel (dialog, selection). Space = feed hold / resume during a
 // real run, play / pause of the simulation or preview otherwise. Single keys never fire while
 // typing in a field.
 import { typing } from './core/dom.js';
@@ -58,9 +58,11 @@ export function installKeys(app, wsOrder) {
     const s = app.getState();
     // ---------------------------------------------------------------- Esc: STOP always wins
     if (e.key === 'Escape') {
+      // an open dropdown or popover takes the first Esc, even during a run (beginner N4): the person
+      // pressed it to close what is in front of them. With nothing open, Esc is STOP as before.
+      if (popOpen()) { closePop(); e.preventDefault(); return; }
       if (motionPossible(s)) { e.preventDefault(); app.stop('Esc key in Studio'); return; }
       if (isModalOpen()) return; // the modal's own handler cancels it
-      if (popOpen()) { closePop(); e.preventDefault(); return; }
       if (typing(e.target)) { e.target.blur(); return; }
       const w = app.workspace(s.ws);
       if (w.cancel && w.cancel()) { e.preventDefault(); return; }

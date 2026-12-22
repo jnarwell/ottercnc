@@ -144,6 +144,18 @@ def test_every_menu_command_exists_in_the_page():
             assert name in dict(menus.WORKSPACES)
 
 
+def test_file_and_panel_menus_use_the_apps_names():
+    """Hunt 2 polish 12: "New Document", "Open from Library…" and "Show/Hide Browser" named things
+    the app calls New job, Open job… and Toggle left panel."""
+    app_js = (REPO / "tools" / "studio" / "js" / "app.js").read_text()  # where these commands live
+    labels = dict(re.findall(r"id: '(studio\.[\w.]+)', label: '([^']+)'", app_js))
+    shown = {i.action[4:]: i.title for _t, items in menus.menubar() for i in items
+             if i and i.action.startswith("cmd:")}
+    for cid in ("studio.file.new", "studio.file.open", "studio.file.save", "studio.view.browser",
+                "studio.view.inspector", "studio.view.dock"):
+        assert shown[cid].lower() == labels[cid].lower(), (cid, shown[cid], labels[cid])
+
+
 def test_every_app_action_has_a_handler():
     src = (DESK / "studio_desktop" / "shell_mac.py").read_text()
     for a in menus.all_actions():
@@ -228,7 +240,7 @@ def test_embedded_server_uses_the_data_root_and_serves_studio(embedded, data_roo
     assert no.value.code == 403 and no.value.headers.get("Set-Cookie") is None
     r = urllib.request.Request(embedded.url, headers={"Cookie": _session(embedded)})
     html = urllib.request.urlopen(r, timeout=10).read()
-    assert b"<title>Studio</title>" in html
+    assert b"<title>OtterCNC</title>" in html
     g = embedded.gserve
     assert g.ROOT == data_root.resolve() and Path(embedded.app.jobs.root).is_relative_to(data_root.resolve())
     from intent import profile
@@ -345,3 +357,21 @@ def test_about_shows_version_and_build_and_no_draft_text(monkeypatch):
     for draft in ("plan", "pending", "decides", "SIMULATION"):
         assert draft not in text, draft
     assert about.build_text() == "build 16 (637431d)"
+    assert about.about_box_version() == "build 16, 637431d", "macOS adds the parentheses itself"
+
+
+def test_help_and_unknown_options_never_start_the_app(tmp_path, monkeypatch, capsys):
+    """Hunt 2: `OtterCNC --help` started the app on the person's own data folder."""
+    import pytest
+    from studio_desktop import main as M, paths
+    touched = []
+    monkeypatch.setattr(paths, "prepare_data_root", lambda *a, **k: touched.append(a))
+    monkeypatch.setattr(paths, "default_data_root", lambda: tmp_path / "never")
+    with pytest.raises(SystemExit) as e:
+        M.main(["OtterCNC", "--help"])
+    assert e.value.code in (0, None) and "usage: OtterCNC" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as e:
+        M.main(["OtterCNC", "--version-please", "--data-root", str(tmp_path)])
+    assert "unknown option: --version-please" in str(e.value.code)
+    assert touched == [] and not (tmp_path / "never").exists()
+    assert M._unknown_options(["--machine", "simulator", "--data-root", "/x", "--smoke-test", "part.dxf"]) == []

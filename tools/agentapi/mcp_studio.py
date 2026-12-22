@@ -18,7 +18,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN) -> None:
         line by line (spindle M3/M4/S and M5 -> pauses to set the router by hand, T/M6 -> 'change to
         tool N' pauses, G20 -> mm, G28/G30 -> safe-Z retract + G53 move, refused unless homed), what it
         refuses (G10, G92, $ settings), and whether the runner can run it. preview=false saves it as a
-        job: a file with rewrites needs a PERSON's approval in Studio first (refused here, with the
+        job: a file with rewrites needs a PERSON's approval in OtterCNC first (refused here, with the
         preview); a file with none is saved unreviewed (air cut only until a person reviews it). No motion."""
         path = "/api/studio/gcode/preview" if preview else "/api/studio/gcode"
         return call(client.post, path, {"name": name, "text": text})
@@ -42,7 +42,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN) -> None:
     def studio_machine_page(machine_id: Annotated[str, Field(pattern=MACHINE_ID)], export: bool = False) -> dict:
         """A machine's page: every profile value with confidence, source and age, the most valuable next
         Learn tests for the user's goals, and recent history. export=true: the open profile file instead.
-        Adding or importing machines is a person's, in Studio. Read-only."""
+        Adding or importing machines is a person's, in OtterCNC. Read-only."""
         return call(client.get, f"/api/studio/machines/{machine_id}/{'export' if export else 'page'}")
 
     @mcp.tool(annotations=PLAN)

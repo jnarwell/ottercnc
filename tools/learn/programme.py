@@ -125,8 +125,20 @@ def _prereq_ok(state: dict, t: catalog.LearnTest, today: dt.date | None) -> list
     if any(s.check is not None and s.check.id == "probe_configured" for s in t.setup):
         from service import probe_why
         if probe_why():
-            out.append("probe (not configured)")
+            out.append(PROBE_BLOCK)
     return out
+
+
+PROBE_BLOCK = "probe (not configured)"
+
+
+def blocked_words(t: catalog.LearnTest, blocked: list[str]) -> str:
+    """Why a test cannot start yet, in test titles (hunt2 learn M6: never "x needs y first")."""
+    if PROBE_BLOCK in blocked:
+        return (f"{t.title} needs a probe, and probing is off in this version of OtterCNC: "
+                "this test cannot run yet")
+    names = [catalog.get(b).title if b in catalog.BY_ID else b for b in blocked]
+    return f"{t.title} runs after {' and '.join(names)}: run that first"
 
 
 def score(prof: dict, state: dict, t: catalog.LearnTest, today: dt.date | None = None) -> dict:
@@ -152,7 +164,8 @@ def recommend(prof: dict, state: dict, today: dt.date | None = None) -> list[dic
 def programme_state(mid: str, root: Path | None = None, today: dt.date | None = None) -> dict:
     prof = P.load_profile(mid, root)
     state = load_state(mid, root)
-    tests = {t.id: {"status": test_status(state, t, today), **(state["tests"].get(t.id) or {})}
+    tests = {t.id: {"status": test_status(state, t, today), **(state["tests"].get(t.id) or {}),
+                    "blocked_by": _prereq_ok(state, t, today)}
              for t in catalog.for_kind(prof["kind"], prof.get("controller") or "")}
     rec = recommend(prof, state, today)
     nxt = next((r for r in rec if not r["blocked_by"]), None)
@@ -192,7 +205,7 @@ def start(mid: str, test_id: str, root: Path | None = None, ctx: dict | None = N
         raise LearnError(f"session {cur['id']} ({cur['test_id']}) is still in {cur['phase']}: finish or abort it")
     blocked = _prereq_ok(state, t, None)
     if blocked:
-        raise LearnError(f"{test_id} needs {', '.join(blocked)} first")
+        raise LearnError(blocked_words(t, blocked))
     s = {"id": uuid.uuid4().hex[:12], "test_id": test_id, "phase": "equipment" if t.equipment else "setup",
          "started": _now(), "equipment": {e: False for e in t.equipment},
          "steps": [{"status": "pending" if st.check else "todo", "value": None, "by": None, "at": None, "message": ""}
@@ -205,9 +218,13 @@ def start(mid: str, test_id: str, root: Path | None = None, ctx: dict | None = N
 def _advance_setup(t: catalog.LearnTest, s: dict, observations: dict | None) -> dict:
     """Re-evaluate auto checks from the observations; move on when every step has passed."""
     steps = [dict(x) for x in s["steps"]]
+    passed = {st.check.id for st, x in zip(t.setup, steps) if st.check is not None and x["status"] == "pass"}
     for i, st in enumerate(t.setup):
         if st.check is not None and st.check.kind == "auto":
             o = checks.evaluate(st.check, observations)
+            if st.check.after and st.check.after not in passed:  # e.g. the mic level, once the gain is set
+                before = next((x.text for x in t.setup if x.check is not None and x.check.id == st.check.after), "")
+                o = checks.Outcome("pending", f"checked once this is done: {before.lower()}" if before else "waiting")
             if o.status != "pending" or steps[i]["status"] != "pass":
                 steps[i] = {**steps[i], "status": o.status, "value": o.value, "message": o.message, "at": _now(),
                             "by": "machine" if o.status != "pending" else None}
@@ -316,13 +333,21 @@ def submit(mid: str, result: dict, root: Path | None = None, source: str | None 
         s["error"] = str(exc)
         s["attempts"] = int(s.get("attempts") or 0) + 1
         s["retryable"] = True
-        st = {**state, "tests": {**state["tests"], t.id: {"status": "failed", "date": P.today(), "session": s["id"],
-                                                          "error": str(exc)}}}
+        st = _mark_failed(state, t.id, s["id"], str(exc))
         return _write(st, s, root)["session"]
     s["proposals"] = [proposal_diff(prof, p) for p in props]
     s["phase"] = "review"
     s.pop("error", None)
     return _write(state, s, root)["session"]
+
+
+def _mark_failed(state: dict, test_id: str, session: str, error: str) -> dict:
+    """A failed run: the tile says failed, unless the test was already done; then the accepted
+    result stands and the failure is kept beside it (hunt2 learn minor 3)."""
+    prev = state["tests"].get(test_id) or {}
+    fail = {"date": P.today(), "session": session, "error": error}
+    rec = {**prev, "last_failure": fail} if prev.get("status") == "done" else {"status": "failed", **fail}
+    return {**state, "tests": {**state["tests"], test_id: rec}}
 
 
 def record_run(mid: str, mode: str, info: dict, root: Path | None = None) -> dict:
@@ -339,8 +364,7 @@ def record_run(mid: str, mode: str, info: dict, root: Path | None = None) -> dic
         s["retryable"] = True
         s["error"] = info.get("error") or "the run failed"
         t = catalog.get(s["test_id"])  # the tile says "failed" for every kind of test (hunt minor 9)
-        state = {**state, "tests": {**state["tests"], t.id: {"status": "failed", "date": P.today(), "session": s["id"],
-                                                             "error": s["error"]}}}
+        state = _mark_failed(state, t.id, s["id"], s["error"])
     return _write(state, s, root)["session"]
 
 
@@ -379,6 +403,9 @@ def accept(mid: str, keys: list[str] | None = None, by: str = "user", root: Path
     if keys is not None and len(chosen) != len(set(keys)):
         raise LearnError(f"not proposed: {sorted(set(keys) - {p['key'] for p in chosen})}")
     t = catalog.get(s["test_id"])
+    if not chosen:  # nothing ticked writes nothing: the same end as Reject all, not "done" (hunt2 learn minor 9)
+        s["decision"] = {"accepted": [], "rejected_by": by, "reason": "nothing ticked", "at": _now()}
+        return _finish(state, s, "done", root)["session"]
     if chosen:
         P.apply_update(mid, {p["key"]: p["after"] for p in chosen},
                        {"test": t.id, "session": s["id"], "approved_by": s["approval"]["by"],

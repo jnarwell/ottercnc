@@ -180,6 +180,31 @@ def live_run(mid: str) -> dict | None:
     return None
 
 
+def cancel_task(app, tid: str):
+    """Cancel a task. A learn run that moves the machine is stopped now, the way STOP stops it
+    (learn.run.halt), not at the run's next progress check: the flag goes up first, so the run
+    ends as cancelled rather than as a failed run."""
+    t = _tasks().get(tid)
+    _tasks().cancel(tid)
+    if t.kind == "learn-run" and t.state == "running" and app is not None:
+        from learn import run as RUN
+        RUN.halt(app, bool(t.meta.get("moves")))
+    return t
+
+
+ABORT_WAIT_S = 12.0  # the run's own unwinding after the stop (learn.run joins its suite for 10 s)
+
+
+def stop_live_run(app, mid: str) -> None:
+    """Abort while a run is live (hunt2 learn B1): stop it as Cancel does and wait until it has let
+    go of the machine, so no run carries on (or waits on a prompt no screen shows) after the session ends."""
+    live = live_run(mid)
+    if live is None:
+        return
+    cancel_task(app, live["id"])
+    _tasks().wait(live["id"], ABORT_WAIT_S)
+
+
 def _zone_names(app, mid: str | None) -> tuple[str, ...]:
     if not mid:
         return ()
@@ -208,6 +233,12 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                     return 200, get_profile(mid, root=R)
                 if what == "history":
                     return 200, {"history": get_history(mid, q.get("key"), root=R)}
+                if what in ("state", "session") and app is not None and live_run(mid) is None:
+                    from learn import run as RUN
+                    try:
+                        RUN.expire_stale_approval(app, mid, R)
+                    except PG.LearnError:
+                        pass
                 if what == "state":
                     return 200, {**programme_state(mid, root=R), "run_task": live_run(mid)}
                 if what == "session":
@@ -226,9 +257,9 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
         if method != "POST":
             return None
         if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "cancel":
-            return 200, _tasks().cancel(parts[1]).to_dict()
+            return 200, cancel_task(app, parts[1]).to_dict()
         if len(parts) == 4 and parts[1] == "tasks" and parts[3] == "cancel":
-            return 200, _tasks().cancel(parts[2]).to_dict()
+            return 200, cancel_task(app, parts[2]).to_dict()
         if parts == ["machines"]:
             return 200, create_machine(b["id"], b.get("name", b["id"]), b.get("kind", "router"),
                                        b.get("controller", ""), root=R)
@@ -281,6 +312,7 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                     return 200, session_submit(mid, result, f"readings entered by {by}", root=R)
                 return 200, session_submit(mid, b["result"], b.get("source"), root=R)
             if rest == ["session", "abort"]:
+                stop_live_run(app, mid)
                 return 200, session_abort(mid, b.get("reason", ""), root=R)
             if rest == ["accept"]:
                 done = accept_update(mid, b.get("keys"), b.get("by") or "user", root=R)

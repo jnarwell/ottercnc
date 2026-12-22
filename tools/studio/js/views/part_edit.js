@@ -41,28 +41,36 @@ export function addMenu(job, anchor, onAdded) {
   const fr = stockFrame(doc.setups[0]);
   const w = Math.max(4, +(fr.x * 0.3).toFixed(1)), hh = Math.max(4, +(fr.y * 0.3).toFixed(1));
   const thick = +fr.z.toFixed(2);
-  const add = async (edit, label) => { const r = await job.feature({ op: 'add', ...edit }, label); if (r) onAdded(r.feature.id); };
+  const add = async (edit, label, opts) => { const r = await job.feature({ op: 'add', ...edit }, label, opts); if (r) onAdded(r.feature.id); return r; };
   const at = (ww, hgt) => freeSpot(job.doc(), ww, hgt);
   menu([{ head: 'Add on the top face' },
     { label: 'Hole', icon: 'hole', run: () => { const [cx, cy] = at(6, 6); add({ kind: 'hole', x: cx, y: cy, dia: 6, depth: thick, matters: 'dontcare' }, 'added a hole'); } },
     { label: 'Pocket', icon: 'pocket', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'pocket', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a pocket'); } },
     { label: 'Slot', icon: 'slot', run: () => { const [cx, cy] = at(w, 6); add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a slot'); } },
     { label: 'Profile (cut-out)', icon: 'profile', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick, matters: 'dontcare' }, 'added a profile'); } },
-    { label: 'Text…', icon: 'text', run: () => askText(job, fr, add) },
+    { label: 'Text…', icon: 'text', run: () => askText(job, add) },
   ], anchor);
 }
 
-async function askText(job, fr, add, hint = '', prev = null) {
-  const inp = h('input', { class: 'tin', type: 'text', maxlength: '200', 'aria-label': 'Text to cut', style: { width: '100%' } });
+async function askText(job, add, hint = '', prev = null) {
+  const fr = stockFrame(job.doc().setups[0]);
+  // what was typed comes back with the reason when the text cannot go on the part (round 2, n5)
+  const inp = h('input', { class: 'tin', type: 'text', maxlength: '200', 'aria-label': 'Text to cut', style: { width: '100%' }, value: prev && prev.text ? prev.text : '' });
   const hs = stepper({ value: prev ? prev.height : Math.max(3, Math.min(10, +(fr.y * 0.15).toFixed(1))), step: 0.5, min: 0.5, max: 500, unit: 'mm', digits: 2, label: 'Letter height' });
   const style = segmented([{ value: 'engrave', label: 'Engrave', tip: 'A line along each letter, 0.3 mm deep' }, { value: 'vcarve', label: 'V-carve', tip: 'A V-bit carves the letters, sharp walls' }], prev ? prev.style : 'engrave', null, { label: 'Style' });
   setTimeout(() => inp.focus(), 30);
   const ok = await modal({ title: 'Add text on the top face', ok: 'Add text', body: h('div', { class: 'col', style: { gap: '10px', minWidth: '320px' } }, field('Text', inp), hint ? h('div', { class: 'note bad' }, hint) : null, h('div', { class: 'row' }, field('Letter height', hs), field('Style', style))) });
   const text = inp.value.trim();
   if (!ok) return;
-  if (!text) { askText(job, fr, add, 'Type the text to cut.', { height: hs.get(), style: style.get() }); return; }
-  const ht = hs.get();
-  await add({ kind: 'text', text, x: +Math.max(fr.x0 + 2, fr.x0 + fr.x / 2 - text.length * ht * 0.35).toFixed(1), y: +(fr.y0 + fr.y / 2 - ht / 2).toFixed(1), height: ht, style: style.get() }, `added text "${text.slice(0, 20)}"`);
+  if (!text) { askText(job, add, 'Type the text to cut.', { height: hs.get(), style: style.get() }); return; }
+  const ht = hs.get(), sty = style.get();
+  // a free line on the part, below the texts already there, so a second text never lands on the first (n6)
+  const w = Math.min(fr.x - 4, text.length * ht * 0.72);
+  const [cx, cy] = freeSpot(job.doc(), w, ht);
+  let err = null;
+  const r = await add({ kind: 'text', text, x: +Math.max(fr.x0 + 2, cx - w / 2).toFixed(1), y: +(cy - ht / 2).toFixed(1), height: ht, style: sty },
+    `added text "${text.slice(0, 20)}"`, { onError: e => { err = e; } });
+  if (!r && err) askText(job, add, err, { text, height: ht, style: sty });
 }
 
 /** a length field: the value is mm, shown and typed in the person's units (Units: mm / in) */
@@ -86,7 +94,10 @@ function outlineBox(doc) {
 function featBox(g) {
   if (g.cx != null) return { x0: g.cx - g.dia / 2, y0: g.cy - g.dia / 2, x1: g.cx + g.dia / 2, y1: g.cy + g.dia / 2 };
   if (g.rect) return { x0: g.rect[0], y0: g.rect[1], x1: g.rect[2], y1: g.rect[3] };
-  if (g.a && g.b) return { x0: Math.min(g.a[0], g.b[0]), y0: Math.min(g.a[1], g.b[1]), x1: Math.max(g.a[0], g.b[0]), y1: Math.max(g.a[1], g.b[1]) };
+  if (g.a && g.b) { const r = (g.width || 0) / 2; return { x0: Math.min(g.a[0], g.b[0]) - r, y0: Math.min(g.a[1], g.b[1]) - r, x1: Math.max(g.a[0], g.b[0]) + r, y1: Math.max(g.a[1], g.b[1]) + r }; }
+  if (g.polygon) { const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; }
+  // text: about 0.72 of the letter height per character (the same estimate doc.js outline() draws)
+  if (g.text != null) return { x0: g.x, y0: g.y, x1: g.x + String(g.text).length * g.cap_height * 0.72, y1: g.y + g.cap_height };
   return null;
 }
 
@@ -105,7 +116,7 @@ export function featureInspector(app, job, f, { onClose }) {
   const rows = [];
   if (g.cx != null) {
     rows.push(h('div', { class: 'row wrap' }, mm('X', g.cx, v => upd({ x: v }, `${f.name}: X`)), mm('Y', g.cy, v => upd({ y: v }, `${f.name}: Y`)),
-      mm('Diameter', g.dia, v => upd({ dia: v }, `${f.name}: Ø ${lenText(v, u, 2)}`), { min: 0.1, step: 0.1 })));
+      mm('Diameter', g.dia, v => upd({ dia: v }, `${f.name}: Ø ${lenText(v, u, 2)}`), { min: 0.1, max: 500, step: 0.1 })));
   } else if (g.rect) {
     const [x0, y0, x1, y1] = g.rect;
     // fn(x0, y0, width, length) -> the new [x0, y0, width, length], from the rect as it is now
@@ -116,7 +127,9 @@ export function featureInspector(app, job, f, { onClose }) {
   } else if (g.a && g.b) {
     rows.push(h('div', { class: 'row wrap' }, mm('Start X', g.a[0], v => upd(lg => ({ a: [v, lg.a[1]] }), `${f.name}: start`)), mm('Start Y', g.a[1], v => upd(lg => ({ a: [lg.a[0], v] }), `${f.name}: start`))),
       h('div', { class: 'row wrap' }, mm('End X', g.b[0], v => upd(lg => ({ b: [v, lg.b[1]] }), `${f.name}: end`)), mm('End Y', g.b[1], v => upd(lg => ({ b: [lg.b[0], v] }), `${f.name}: end`))),
-      h('small', { class: 'muted' }, 'Width: the planned tool'));
+      h('div', { class: 'row wrap' }, field('Width', stepper({ value: g.width ?? null, allowEmpty: true, step: lenStep(u, 0.5), min: 0.1, max: 500, unit: u, unitScale: LEN_SCALE[u] || 1, digits: lenDigits(u, 3), label: 'Width', width: '110px', placeholder: 'tool',
+        onChange: v => upd({ width: v }, v == null ? `${f.name}: width of the tool` : `${f.name}: width ${lenText(v, u, 2)}`) }))),
+      h('small', { class: 'muted' }, g.width ? 'Cut with a smaller tool and finished to the width.' : 'Empty: one pass, as wide as the planned tool.'));
   } else if (g.text != null) {
     const t = h('input', { class: 'tin', type: 'text', value: g.text, maxlength: '200', 'aria-label': 'Text' });
     t.addEventListener('change', () => { if (t.value.trim()) upd({ text: t.value.trim() }, `${f.name}: text`); });
@@ -189,7 +202,7 @@ function matters(app, job, f) {
       field('Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
       field('Ra', h('span', { class: 'row', style: { gap: '4px' } }, raWrap, raPick))),
     h('div', { class: 'fl' }, 'Finish'), finChips,
-    h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
+    h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)}${cur === 'tolerance' ? ' (wider on a machine that cannot hold it)' : ''} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
 }
 
 /** the job's own target date (quantity sits in the job header) */

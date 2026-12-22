@@ -81,6 +81,10 @@ def test_emit_takes_the_solved_plan_without_resolving(server, monkeypatch):
     assert code == 200, out
     assert out["sim"] and out["name"] == "slot-a" and not out["renamed"]
     assert out["dir"].startswith(str(tmp / "sim-jobs" / "sim-"))
+    # one program per tool in the plan's cutting order, the same ids the runner lists (beginner N1)
+    assert [p["id"] for p in out["programs"]] and sorted(p["id"] for p in out["programs"]) == out["job_ids"]
+    assert [p["tool"] for p in out["programs"]] == [j["tool"] for j in plan["jobs"]]
+    assert json.loads((Path(out["dir"]) / "programs.json").read_text())["order"] == [p["name"] for p in out["programs"]]
     # a tampered plan is refused (what was reviewed is what is written)
     bad = {**plan, "choices": {"s": None}}
     code, out = req(port, "POST", "/api/intent/emit", {"plan": bad, "name": "slot-b"})

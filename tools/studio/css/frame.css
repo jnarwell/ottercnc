@@ -44,6 +44,10 @@ button, input, textarea { font: inherit; color: inherit; }
   position: relative; z-index: 1000; }
 .stop .sq { width: 10px; height: 10px; background: #fff; border-radius: 1px; }
 .stop:hover { background: #e83a3a; } .stop.pressed, .stop:active { background: #a81f1f; }
+/* a browser window under the 1280 px frame clips the right edge (nothing scrolls): STOP stays on screen */
+@media (max-width: 1279px) {
+  .stop { position: fixed; top: calc((var(--title-h) - 28px) / 2); right: 6px; box-shadow: 0 0 0 6px var(--bg-0); }
+}
 
 /* ---------------------------------------------------------------- toolbar (Control only: one line, every button acts) */
 #toolbar { display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--bg-1); border-bottom: 1px solid var(--line);

@@ -14,7 +14,7 @@ import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
 import { setupStep, cutStep, checkStep } from './job_shop.js';
 import { createGuide } from './guide.js';
-import { STEPS, PRIORITY, stepStates, markStale, cutFromRun } from './flow_logic.js';
+import { STEPS, PRIORITY, stepStates, markStale, cutFromRun, cutPlan, cutAllDone, planSummary } from './flow_logic.js';
 
 export { STEPS, PRIORITY, stepStates, markStale };
 
@@ -39,7 +39,7 @@ export function jobView(app) {
       go: step => select(step),
       paint: () => paint(),
       draft: (d, label) => serverDraft(d, label),
-      feature: (edit, label) => serverFeature(edit, label),
+      feature: (edit, label, opts) => serverFeature(edit, label, opts),
       save: () => save(cur),
       card: c => guide.card(c),
       clearCards: key => guide.clearCards(key),
@@ -150,7 +150,8 @@ export function jobView(app) {
   /** one feature edit (add / update / mark / remove / job) through the route agents use too.
    *  edit is the change, or a function of the document at the moment it is sent (so an edit
    *  queued behind another one builds on that one's result, never on what the form saw) */
-  function serverFeature(edit, label) {
+  /** opts.onError(text): the caller shows the refusal itself (the text dialog reopens with it) */
+  function serverFeature(edit, label, opts = {}) {
     const name = cur;
     if (app.mock) { toast('Feature edits need the server (this is the mock page)', 'warn'); return Promise.resolve(null); }
     return serial(name, async () => {
@@ -160,7 +161,7 @@ export function jobView(app) {
       const e = typeof edit === 'function' ? edit(before) : edit;
       if (!e) return null;
       const r = await app.post(`/api/jobs/${name}/features`, c.rev != null ? { ...e, base_rev: c.rev } : e);
-      if (!r.ok) { toast(r.error, 'bad', { title: 'Part' }); return null; }
+      if (!r.ok) { if (opts.onError) opts.onError(r.error); else toast(r.error, 'bad', { title: 'Part' }); return null; }
       const g = await app.get(`/api/cam/docs/${name}`);
       if (!g.ok) return null;
       landed(name, c, g.data, label, before);
@@ -237,22 +238,27 @@ export function jobView(app) {
   function header(doc, compact = false) {
     const j = doc.job;
     const machines = app.settings().machines || [];
-    const mp = picker({ items: machines.map(m => ({ value: m.id, label: m.name, icon: 'machine' })), value: doc.machine, label: 'Machine', placeholder: 'Pick a machine', width: 'auto',
+    // the machine, material and priority are what the running program was made from: locked while it runs (beginner N17)
+    const busy = (app.getState().jobStatus || {}).running ? 'A cut is running: change this after it ends' : '';
+    const mp = picker({ disabled: busy, items: machines.map(m => ({ value: m.id, label: m.name, icon: 'machine' })), value: doc.machine, label: 'Machine', placeholder: 'Pick a machine', width: 'auto',
       manage: { label: 'Machines…', run: () => app.setTab('machines') },
       onChange: id => { app.editDoc('machine', d => Object.freeze({ ...d, machine: id, setups: d.setups.map(s => ({ ...s, machine: id })), job: markStale(d.job, 'part') })); paint(); } });
     const title = h('input', { class: 'tin jobtitle', type: 'text', value: doc.name, 'aria-label': 'Job name', maxlength: '120' });
     title.addEventListener('change', () => { const v = title.value.trim() || 'Job'; app.editDoc('rename', d => Object.freeze({ ...d, name: v })); app.retitle(cur, v); });
-    const mat = picker({ items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
+    const mat = picker({ disabled: busy, items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
       value: j.material, label: 'Material', placeholder: 'Material?', width: compact ? '124px' : '150px',
       onChange: v => { app.editDoc('material', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, stock: { ...s.stock, material: v } })), job: markStale({ ...d.job, material: v }, 'part') })); paint(); } });
     const qty = stepper({ value: j.quantity || 1, step: 1, min: 1, max: 999, unit: 'pcs', digits: 0, label: 'Quantity', width: compact ? '70px' : '96px', onChange: v => app.editDoc('quantity', d => Object.freeze({ ...d, job: { ...d.job, quantity: Math.max(1, Math.round(v)) } })) });
     const setPri = v => {
+      // Fastest, Balanced and Safest are planned together: switching between them picks the plan already made
+      if (steps.plan.pick && steps.plan.pick(v)) { paint(); return; }
       app.editDoc('priority', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, features: s.features.map(f => ({ ...f, intent: { ...f.intent, priority: v } })) })), job: markStale({ ...d.job, priority: v }, 'part') }));
       paint();
     };
     const pri = compact
-      ? picker({ items: PRIORITY.map(([v, l]) => ({ value: v, label: l })), value: j.priority || 'balanced', label: 'Priority', width: '96px', onChange: setPri })
-      : segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l })), j.priority || 'balanced', setPri, { label: 'Priority' });
+      ? picker({ disabled: busy, items: PRIORITY.map(([v, l]) => ({ value: v, label: l })), value: j.priority || 'balanced', label: 'Priority', width: '96px', onChange: setPri })
+      : segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l, disabled: busy })), j.priority || 'balanced', setPri, { label: 'Priority' });
+    if (busy) [mp, mat, pri].forEach(el => { el.dataset.why = busy; });
     const doSave = async () => { if (await save(cur)) toast('Saved', 'ok'); };
     mp.classList.add('jh-machine'); mat.classList.add('jh-mat'); pri.classList.add('jh-pri');
     return h('div', { class: `jobhead${compact ? ' compact' : ''}` }, title, mp, mat, h('label', { class: 'jq' }, qty), pri,
@@ -277,10 +283,18 @@ export function jobView(app) {
       ...row('Machine', m ? m.name : 'not chosen'), ...row('Material', mat ? mat.label : 'not chosen'),
       ...row('Blank', fr ? sizeText([fr.x, fr.y, fr.z], app.units(), 1) : 'no part yet'),
       ...row('Features', feats.length ? String(feats.length) : 'none'),
-      ...row('Plan', j.plan ? `${j.plan.alt}, about ${fmtSecs(j.plan.time_s)}` : 'not made'),
+      ...row('Plan', planSummary(j.plan)),
       ...row('Program', prog ? (js.loaded && js.id === prog ? 'loaded in Control' : 'written') : 'not written'),
-      ...row('Cut', j.cut && j.cut.real_done ? 'real cut done' : j.cut && j.cut.air_done ? 'air cut done' : 'not cut'))),
+      ...row('Cut', cutWords(j)))),
       next ? h('div', { class: 'jnext' }, h('span', { class: 'note' }, 'Next:'), button(`${next[1]}`, { icon: 'chevron', kind: 'ghost', onClick: () => select(next[0]) })) : h('div', { class: 'note ok jnext' }, 'Every step is done.'));
+  }
+
+  /** "real cut done", or "1 of 3 programs cut" while the next tool's program waits */
+  function cutWords(j) {
+    const cp = cutPlan(j), cut = j.cut || {};
+    if (cp.all) return 'real cut done';
+    if (cp.list.length > 1 && cp.done.length) return `${cp.done.length} of ${cp.list.length} programs cut`;
+    return cut.air_done ? 'air cut done' : 'not cut';
   }
 
   // ---------------------------------------------------------------- bottom: step boxes
@@ -314,9 +328,14 @@ export function jobView(app) {
     if (!s.doc) return;
     const next = cutFromRun(s.doc.job, s.jobStatus);
     if (!next) return;
-    const what = next.real_done && !(s.doc.job.cut || {}).real_done ? 'real cut done' : 'air cut done';
-    // a real cut of the program written since the last change is the cut: Setup and Cut are done, not "redo"
-    const fresh = next.real_done && !(s.doc.job.cut || {}).real_done;
+    const prev = s.doc.job.cut || {};
+    const newReal = next.real_done && !(prev.job_id === next.job_id && prev.real_done);
+    const after = { ...s.doc.job, cut: next };
+    const cp = cutPlan(after);
+    const what = !newReal ? 'air cut done' : cp.list.length > 1 ? `real cut done: program ${cp.list.indexOf(next.job_id) + 1} of ${cp.list.length}` : 'real cut done';
+    // the real cut of every program written since the last change is the cut: Setup and Cut are done,
+    // not "redo" (never while the plan itself is stale: then the programs are an older part's)
+    const fresh = newReal && cutAllDone(after) && !(s.doc.job.stale || []).includes('plan');
     app.editDoc(`cut: ${what}`, d => Object.freeze({ ...d, job: { ...d.job, cut: next, stale: fresh ? (d.job.stale || []).filter(x => x !== 'setup' && x !== 'cut') : d.job.stale,
       log: [...(d.job.log || []), { step: 'cut', text: what, at: new Date().toISOString() }].slice(-200) } }));
   }

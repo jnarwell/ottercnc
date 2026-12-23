@@ -254,7 +254,8 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
         _setup_continue(p)
 
-        _setup_page(p, "What goes wrong today?")
+        # "Under a year" is a beginner, who may not have cut a part yet: asked what worries them (28cbfd8)
+        _setup_page(p, "What worries you most?")
         p.pg.fill("textarea[aria-label='Your answer']", "Holes come out small")
         p.pg.wait_for_selector(".setup .setup-actions:not(:has(.setup-skip))", timeout=5000)
         _setup_continue(p)

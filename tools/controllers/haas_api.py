@@ -33,7 +33,7 @@ from learn import haas_learn as HL
 from learn import haas_passive as HPV
 from learn import profile as P
 
-PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder"}
+PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder", "probe"}  # probe: no network scans by an agent
 POLL_S = 0.5  # the twin animates from this; MDC reads stay well under the control's pace
 SAVE_EVERY_S = 30.0
 DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
@@ -51,7 +51,23 @@ def load_link(mid: str, root) -> dict:
     try:
         return {**DEFAULT_LINK, **json.loads(link_path(mid, root).read_text())}
     except (OSError, ValueError):
-        raise H.HaasError(f"{mid} is not a Haas machine in OtterCNC") from None
+        pass
+    # a Haas with no link: added from the library, never connected. Its programs are saved to a folder
+    # like any Haas's; nothing reads its control (host "")
+    try:
+        prof = P.load_profile(mid, root)
+    except P.ProfileError:
+        prof = None
+    if prof and str(prof.get("controller") or "").lower().startswith("haas"):
+        return {**DEFAULT_LINK, "host": "", "mtc_port": HP.MTC_DEFAULT_PORT, "mdc_port": HP.MDC_DEFAULT_PORT, "serial": ""}
+    raise H.HaasError(f"{mid} is not a Haas machine in OtterCNC")
+
+
+def _connected(mid: str, ln: dict) -> None:
+    """Reading the control needs its address: a Haas added from the library has none yet."""
+    if not ln.get("host"):
+        raise H.HaasError(f"{mid} is not connected: OtterCNC has no address for its control. Connect it on the "
+                          "machine page (Add a machine, Haas) to read its tools, offsets and limits")
 
 
 def save_link(mid: str, link: dict, root) -> dict:
@@ -143,6 +159,7 @@ def watches(app) -> dict[str, Watch]:
 def watch(app, mid: str) -> Watch:
     ws = watches(app)
     if mid not in ws:
+        _connected(mid, load_link(mid, _root(app)))
         ws[mid] = Watch(app, mid)
     return ws[mid]
 
@@ -242,12 +259,17 @@ def _same_haas(root, host: str, mt: int, md: int, serial: str) -> str | None:
 
 
 def status(app, mid: str) -> dict:
+    ln = load_link(mid, _root(app))
+    if not ln["host"]:   # not connected: no reader polls an address it does not have
+        return {"machine": mid, "host": "", "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
+                "snapshot": None, "error": "", "connected": False, "dnc_enabled": bool(ln["dnc_enabled"]),
+                "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": {},
+                "spindle_max_rpm": _max_rpm(mid, _root(app)), "learned_at": _read_at(mid, _root(app)), "read_only": True}
     w = watch(app, mid)
-    ln = load_link(mid, w.root)
     fit = w.learner.fit() if w.learner is not None else {}
     return {"machine": mid, "host": ln["host"], "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
             "snapshot": w.last, "error": w.error, "dnc_enabled": bool(ln["dnc_enabled"]),
-            "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": fit,
+            "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": fit, "connected": True,
             "spindle_max_rpm": _max_rpm(mid, w.root), "learned_at": _read_at(mid, w.root), "read_only": True}
 
 
@@ -337,6 +359,11 @@ def build(app, mid: str, b: dict):
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
                             stamp=dt.date.today().isoformat())
+    if not ctl and not load_link(mid, root)["host"]:
+        from cam.posts import PostError
+        raise PostError("This Haas is not connected, so OtterCNC has no tool table to check the T numbers and "
+                        "length offsets against. Connect it on the machine page (Add a machine, Haas) and the "
+                        "program can be saved")
     check_tools(prog.tools, ctl.get("tool_table") if ctl else None)
     post = posts.get("haas")
     text = post.write(prog)
@@ -400,6 +427,7 @@ def stream(app, mid: str, b: dict) -> dict:
 def relearn(app, mid: str) -> dict:
     root = _root(app)
     ln = load_link(mid, root)
+    _connected(mid, ln)
     r = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
     try:
         got = HL.learn_on_connect(mid, r, root)
@@ -432,6 +460,7 @@ def learn_run(app, tasks, mid: str, mode: str, root, agent, session: dict, test)
             # before (hunt2 haas N5: relearn() wrote travel and rpm at the read, then Reject said nothing was)
             report(0.1, "reading the control", 5.0)
             ln = load_link(mid, root)
+            _connected(mid, ln)
             r = H.HaasReader(ln["host"], ln["mtc_port"], ln["mdc_port"])
             try:
                 read = HL.read_control(r)

@@ -8,6 +8,7 @@ import { menu, modal, toast } from '../ui/overlay.js';
 import { stockFrame, FINISHES } from '../ws/doc.js';
 import { TOL_UNITS, RA_UNITS, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
 import { MATTERS, mattersIntent } from './part_import.js';
+import { positionDefault } from '../ws/setups.js';
 
 const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
 const FINISH_RA = { any: 6.3, machined: 3.2, smooth: 1.6, fine: 0.8 };
@@ -105,6 +106,8 @@ function featBox(g) {
 export function featureInspector(app, job, f, { onClose }) {
   const g = f.geometry || {};
   const u = app.units();
+  // a fixture's features are designed from the part (intent/fixture.py): shown, never edited or marked
+  if (job.doc().setups[0].role === 'fixture') return fixtureFeature(app, f, onClose);
   // every edit is built from the feature as it is when the edit is sent, not as this form drew it:
   // typing X, Tab, Y, Tab keeps both (each waits for the one before)
   const upd = (patch, label) => job.feature(d => {
@@ -169,6 +172,17 @@ export function featureInspector(app, job, f, { onClose }) {
     field('Name', name), ...rows, h('div', { class: 'sep' }), matters(app, job, f));
 }
 
+/** a feature of a fixture OtterCNC designed: what it is, read only (the server refuses edits and marks on it) */
+function fixtureFeature(app, f, onClose) {
+  const u = app.units(), g = f.geometry || {}, it = f.intent || {};
+  const fb = featBox(g);
+  return h('div', { class: 'card finsp', 'data-fixture-feature': f.id },
+    h('div', { class: 'row between' }, h('span', { class: 'row', style: { gap: '6px' } }, icon(f.kind, 16), h('b', {}, f.name)),
+      iconButton({ icon: 'close', label: 'Close', onClick: onClose })),
+    fb ? h('div', { class: 'note' }, `${sizeText([fb.x1 - fb.x0, fb.y1 - fb.y0], u, 2)}, ${lenText(f.depth, u, 2)} deep, to ±${fmtTol(it.tolerance_mm)}`) : null,
+    h('small', { class: 'muted' }, 'Designed from the part and this machine: its size and tolerance follow the part\'s. Change the part\'s features to change it.'));
+}
+
 /** what matters on the feature, the tolerance and the finish, typed with units; defaults shown */
 function matters(app, job, f) {
   const it = f.intent || {};
@@ -187,20 +201,29 @@ function matters(app, job, f) {
     onChange: v => mark({ tolerance_mm: +v.toFixed(5) }, `${f.name}: ±${+v.toFixed(4)} mm`) });
   const tolWrap = h('span', {}, tolStep());
   const tolPick = picker({ items: TOL_UNITS.map(([u]) => ({ value: u, label: u })), value: tolU, label: 'Tolerance unit', width: '72px',
-    onChange: u => { tolU = u; localStorage.setItem('studio.tolUnit', u); tolWrap.replaceChildren(tolStep()); } });
+    onChange: u => { tolU = u; localStorage.setItem('studio.tolUnit', u); tolWrap.replaceChildren(tolStep()); if (posWrap) posWrap.replaceChildren(posStep()); } });
+  let posWrap = null;
   const finChips = chips(FINISHES.map(x => ({ value: x.value, label: x.label, tip: x.sub })), it.ra_um ? null : (it.finish || 'machined'),
     v => mark({ finish: v, ra_um: undefined }, `${f.name}: ${v} finish`), { label: 'Finish' });
   const raNow = it.ra_um || FINISH_RA[it.finish || 'machined'];
   const raStep = () => stepper({ value: raNow, step: raU === 'µm' ? 0.1 : 4, min: 0.05, max: 50, unit: '', unitScale: raScale(raU), digits: digitsOf(RA_UNITS, raU), label: 'Surface roughness Ra', width: '86px',
     onChange: v => mark({ ra_um: +v.toFixed(3) }, `${f.name}: Ra ${+v.toFixed(2)} µm`) });
   const raWrap = h('span', {}, raStep());
+  // a setup held by a fixture OtterCNC designs: where the feature must sit relative to the faces it
+  // is held by, apart from its size (intent/fixture.py); ISO 2768-m until the person says otherwise
+  const held = ((job.doc() || {}).setups || [])[0] && job.doc().setups[0].held;
+  const posNow = held ? (it.position_mm || positionDefault(held.x, held.y)) : null;
+  const posStep = () => stepper({ value: posNow, step: tolU === 'mm' ? 0.01 : 1, min: 0.001, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Position', width: '96px',
+    onChange: v => job.feature({ op: 'mark', id: f.id, position_mm: +v.toFixed(5) }, `${f.name}: position ±${+v.toFixed(4)} mm`) });
   const raPick = picker({ items: RA_UNITS.map(([u]) => ({ value: u, label: u })), value: raU, label: 'Ra unit', width: '72px',
     onChange: u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); } });
   return h('div', { class: 'col', style: { gap: '8px' } },
     h('div', { class: 'fl' }, 'What matters'), seg,
     h('div', { class: 'row wrap', style: { alignItems: 'flex-end' } },
-      field('Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
+      field(held ? 'Size ±' : 'Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
+      held ? field('Position ±', (posWrap = h('span', { class: 'row', style: { gap: '4px' }, 'data-field': 'position' }, posStep()))) : null,
       field('Ra', h('span', { class: 'row', style: { gap: '4px' } }, raWrap, raPick))),
+    held ? h('small', { class: 'muted' }, `Position: how far it may sit from where it should, measured from the faces this setup is held by. Default ±${fmtTol(positionDefault(held.x, held.y), tolU)} (ISO 2768-m).`) : null,
     h('div', { class: 'fl' }, 'Finish'), finChips,
     h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)}${cur === 'tolerance' ? ' (wider on a machine that cannot hold it)' : ''} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
 }

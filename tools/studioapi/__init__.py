@@ -374,9 +374,9 @@ class Router:
                 pv = {k: v for k, v in (exc.preview or {}).items() if k != "_text"}
                 h._json(409, {**pv, "error": str(exc)})
         elif path == "/api/studio/import/step":
-            from .stepimport import StepError, step_to_draft
+            from .stepimport import StepError, step_to_draft_isolated
             try:
-                h._json(200, step_to_draft(b.get("data_b64"), str(b.get("name") or "part.step")))
+                h._json(200, step_to_draft_isolated(b.get("data_b64"), str(b.get("name") or "part.step")))
             except StepError as exc:
                 h._json(409, {"error": str(exc)})
         elif path.startswith("/api/guide/") and path.endswith("/post"):
@@ -388,6 +388,8 @@ class Router:
                 h._json(400, {"error": str(exc)})
         elif path.startswith("/api/jobs/") and path.endswith("/draft"):
             h._json(*self.draft(path[len("/api/jobs/"):-len("/draft")], b, agent))
+        elif path.startswith("/api/jobs/") and path.endswith("/fixtures"):
+            h._json(*self.fixtures(path[len("/api/jobs/"):-len("/fixtures")], b, agent))
         elif path.startswith("/api/jobs/") and path.endswith("/features"):
             h._json(*self.edit_feature(path[len("/api/jobs/"):-len("/features")], b, agent))
         else:
@@ -462,6 +464,19 @@ class Router:
             svc.apply_rules()
         return {"machine": mid, **MR.resolve(S.machine_entry_rules(self.app, mid)).public()}
 
+    @staticmethod
+    def _vmc_typical(key: str, mid: str, root) -> None:
+        """A Haas VF preset added from the library gets the servo-VMC values (stiffness, lost motion,
+        resolution, feed cap) a Haas gets when it connects (learn.haas_learn.create_haas_machine): the
+        preset file holds spec-sheet values only, and without these the mill template's 2 N/um
+        stiffness and 25 um lost motion plan a VMC like a hobby router."""
+        from learn import haas_learn as HL, profile as P
+        model = HL.model_key(str(key).removeprefix("haas-"))
+        if model is None:
+            return
+        P.apply_update(mid, HL.vmc_typical(model), {"event": "servo-VMC typical values", "model": model,
+                                                     "source": "learn.haas_learn.VMC_TYPICAL"}, "studio", root)
+
     def add_machine(self, b: dict) -> dict:
         from learn import profile as P
         from . import profiles as PR
@@ -500,6 +515,8 @@ class Router:
             prof = PR.import_file(data, root, event="example" if src == "library" else "imported") if not have else {"id": have, "name": data["profile"]["name"]}
             mid, name = prof["id"], prof["name"]
             conn = {"kind": "profile-only"}
+            if src == "library":
+                self._vmc_typical(b["key"], mid, root)
         elif src == "bridge":   # LinuxCNC: pair with studio-bridge (controllers.lcnc_api), then remember it here
             from controllers import lcnc_api
             host, port = str(b.get("host") or ""), int(b.get("port_number") or 0) or lcnc_api.D.DEFAULT_PORT
@@ -598,7 +615,7 @@ class Router:
             return 404, {"error": f"no job document {job!r} ({exc})"}
         base = b.get("base_rev", env["rev"])
         try:
-            doc = apply(env["doc"], b.get("draft"), self.machine_floor(env["doc"]))
+            doc = self.with_fixtures(apply(env["doc"], b.get("draft"), self.machine_floor(env["doc"])))
             r = camdocs.put(root, job, doc, base_rev=base, by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
@@ -609,6 +626,38 @@ class Router:
             self.guide.post(job, {"text": f"Drafted the part: {', '.join(f['name'] for f in feats)[:600]}"}, agent)
         return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats], "t": time.time()}
 
+
+    def machine_kind(self, doc: dict) -> str:
+        from intent import profile as P
+        try:
+            return P.load(str((doc or {}).get("machine")), self.mroot or P.MACHINES).kind
+        except (OSError, ValueError, KeyError):
+            return "router"
+
+    def with_fixtures(self, doc: dict) -> dict:
+        """The document with its fixtures designed again (intent/fixture.py) for its machine and
+        tolerances as they are now; a one-setup job comes back unchanged."""
+        from intent import fixture as FX
+        return FX.design(doc, self.machine_kind(doc), self.machine_floor(doc))[0]
+
+    def fixtures(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
+        """POST /api/jobs/<job>/fixtures: design the workholding of every setup after the first again."""
+        from intent import camdocs, fixture as FX
+        root = camdocs.root_for(self.app)
+        try:
+            env = camdocs.get(root, job)
+        except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
+            return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
+        doc, notes = FX.design(env["doc"], self.machine_kind(env["doc"]), self.machine_floor(env["doc"]))
+        if doc is env["doc"]:
+            return 200, {"name": job, "rev": env["rev"], "changed": False, "refused": [], "setups": len(doc["setups"])}
+        try:
+            r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
+        except camdocs.Conflict as exc:
+            return 409, {"error": str(exc)}
+        except camdocs.DocError as exc:
+            return 400, {"error": str(exc)}
+        return 200, {**r, "changed": True, "refused": notes, "setups": len(doc["setups"])}
 
     def machine_floor(self, doc: dict) -> float | None:
         """The job machine's floor in mm (None when its profile cannot be read)."""
@@ -633,6 +682,7 @@ class Router:
         edit = {k: v for k, v in b.items() if k != "base_rev"}
         try:
             doc, changed = apply(env["doc"], edit, "agent" if agent else "studio", self.machine_floor(env["doc"]))
+            doc = self.with_fixtures(doc)
             r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}

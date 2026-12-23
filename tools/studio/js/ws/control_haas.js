@@ -19,9 +19,11 @@ export function haasActive(s) {
 
 export { modelInfo } from './haas_model.js';
 
+/** a Haas by its model (the server reads the profile's controller: settings family), connected or not:
+ * its Setup and Cut are a Haas's whether or not OtterCNC talks to its control */
 export function isHaas(app, machineId) {
   const m = ((app.settings() || {}).machines || []).find(x => x.id === machineId);
-  return !!(m && m.connection && m.connection.kind === 'haas');
+  return !!(m && ((m.connection && m.connection.kind === 'haas') || m.family === 'haas'));
 }
 
 export function createHaas(app) {

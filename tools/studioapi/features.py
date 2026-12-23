@@ -10,11 +10,14 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
     (any add: "matters"? fit|tolerance|cosmetic|dontcare; without it a hole is a fit, a pocket, slot or
      profile a tolerance, text cosmetic)
     {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, width, text, height, side}
-    {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "finish"?, "ra_um"?}
+    {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "position_mm"?, "finish"?, "ra_um"?}
     {"op": "remove", "id"}
     {"op": "job",    "quantity"?, "deadline"? (YYYY-MM-DD), "priority"?}
+    {"op": "hold",   "setup", "pick": aluminium|steel (soft jaws) | screws|clamps|tape (a plate)}: how a
+                     setup after the first is held (intent/fixture.py designs the fixture again)
 
-All on the top face of setup 1, in mm from the part's front-left corner, Z down from the top.
+Any edit may name "setup" (a setup id): it then applies to that setup (default: setup 1). A
+fixture setup (intent/fixture.py) takes only "job": it is designed from the part, marks included. All on the setup's top face, in mm from the part's front-left corner, Z down from the top.
 apply() returns (a new document, the feature or job it changed); it never mutates its input and
 marks the later steps stale.
 """
@@ -39,7 +42,7 @@ class FeatureError(ValueError):
 
 
 def _stock_depth(doc: dict) -> float:
-    st = doc["setups"][0].get("stock") or {}
+    st = doc.get("_setup", doc["setups"][0]).get("stock") or {}
     return float(st.get("z") or 0) + float(st.get("top") or 0) + float(st.get("bottom") or 0)
 
 
@@ -66,7 +69,7 @@ def _region(b: dict, kind: str) -> dict:
 
 
 def _next_name(doc: dict, stem: str) -> str:
-    names = {f.get("name") for f in doc["setups"][0]["features"]}
+    names = {f.get("name") for f in doc.get("_setup", doc["setups"][0])["features"]}
     n = 1
     while f"{stem}{n}" in names:
         n += 1
@@ -197,6 +200,10 @@ def class_tolerance(m: str, floor_mm: float | None) -> float:
 
 
 def _marked(f: dict, b: dict, floor_mm: float | None = None) -> dict:
+    if b.get("position_mm") is not None and not ({"matters", "tolerance_mm", "finish", "ra_um"} & set(b)):
+        # only the position: the size, its class and finish stay as they are
+        return {**f, "intent": {**(f.get("intent") or {}),
+                                "position_mm": round(_num(b["position_mm"], "position_mm (± mm from the held faces)", 0, 10, True), 4)}}
     m = b.get("matters", f.get("matters") or "dontcare")
     if m not in MATTERS:
         raise DraftError(f"matters: one of {', '.join(MATTERS)}")
@@ -205,6 +212,9 @@ def _marked(f: dict, b: dict, floor_mm: float | None = None) -> dict:
     it.pop("ra_um", None)
     if b.get("tolerance_mm") is not None:
         it["tolerance_mm"] = round(_num(b["tolerance_mm"], "tolerance_mm (± mm)", 0, 10, True), 4)
+    if b.get("position_mm") is not None:
+        # where the feature must sit relative to the faces its setup is held by (intent.fixture)
+        it["position_mm"] = round(_num(b["position_mm"], "position_mm (± mm from the held faces)", 0, 10, True), 4)
     if b.get("finish") is not None:
         if b["finish"] not in FINISHES:
             raise DraftError(f"finish: one of {', '.join(FINISHES)}")
@@ -245,14 +255,34 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
     if not isinstance(doc, dict) or not doc.get("setups"):
         raise FeatureError("the job document has no setup")
     out = copy.deepcopy(doc)
-    s0 = out["setups"][0]
+    sid = b.get("setup")
+    s0 = next((s for s in out["setups"] if s.get("id") == sid), None) if sid else out["setups"][0]
+    if s0 is None:
+        raise FeatureError(f"no setup {sid!r} in this job")
+    # a fixture is designed again from the part before every plan, and its pocket's tolerance is what the
+    # part's locating rests on (intent.fixture.clearance): a mark on it would be thrown away or, kept,
+    # undo the position the setup was promised. Its tolerances follow the part's.
+    if s0.get("role") == "fixture" and op == "mark":
+        raise FeatureError(f"{s0.get('name')} is a fixture OtterCNC designs from the part: its tolerances follow the part's "
+                           "and this machine's. Change what matters on the part's features instead")
+    if s0.get("role") == "fixture" and op != "job":
+        raise FeatureError(f"{s0.get('name')} is a fixture OtterCNC designs from the part: change the part, not the fixture")
     fs = list(s0.get("features") or [])
     try:
         if op == "job":
             out["job"] = _job(out, b)
             return out, out["job"]
-        if op == "add":
-            f = _new(out, b, by, floor_mm)
+        if op == "hold":
+            # how a setup after the first is held (intent.fixture.options): the fixture is designed again
+            pick = b.get("pick")
+            if not s0.get("held"):
+                raise DraftError(f"{s0.get('name')} is held as the job's first setup, not by a fixture OtterCNC designs")
+            if pick not in ("aluminium", "steel", "screws", "clamps", "tape"):
+                raise DraftError("pick: aluminium | steel (soft jaws) or screws | clamps | tape (a router's plate)")
+            s0["fixture_pick"] = pick
+            f = {"setup": s0["id"], "pick": pick}
+        elif op == "add":
+            f = _new({**out, "_setup": s0}, b, by, floor_mm)
             why = off_part(fs, f)
             if why:
                 raise DraftError(why)
@@ -266,7 +296,7 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                 f = cur
                 s0["features"] = [x for x in fs if x is not cur]
             else:
-                f = _updated(out, cur, b) if op == "update" else _marked(cur, b, floor_mm)
+                f = _updated({**out, "_setup": s0}, cur, b) if op == "update" else _marked(cur, b, floor_mm)
                 rest = [x for x in fs if x is not cur]
                 if op == "update":
                     # the edited feature against the outline, and when the outline itself moved, the rest against it
@@ -275,9 +305,15 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                         raise DraftError(why)
                 s0["features"] = [f if x is cur else x for x in fs]
         else:
-            raise DraftError("op: add | update | mark | remove | job")
+            raise DraftError("op: add | update | mark | remove | job | hold")
     except DraftError as exc:
         raise FeatureError(str(exc)) from None
     job = out.get("job") or {}
+    if s0 is not out["setups"][0]:  # a later setup keeps its own step state (job.per_setup)
+        per = dict(job.get("per_setup") or {})
+        st = dict(per.get(s0["id"]) or {})
+        per[s0["id"]] = {**st, "stale": sorted(set((st.get("stale") or []) + LATER))}
+        out["job"] = {**job, "per_setup": per}
+        return out, f
     out["job"] = {**job, "stale": sorted(set((job.get("stale") or []) + LATER))}
     return out, f

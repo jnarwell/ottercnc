@@ -220,7 +220,7 @@ def test_add_this_server_machine_and_page(server):
 
 
 def test_export_import_roundtrip_and_library(server):
-    port, _ = server
+    port, app = server
     _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
     code, f = req(port, "GET", f"/api/studio/machines/{s['added']}/export")
     assert code == 200 and f["format"] == "studio-machine-profile"
@@ -237,6 +237,26 @@ def test_export_import_roundtrip_and_library(server):
     # hunt 2 (beginner P5): a preset reads "Started from the stock profile", not "imported"
     events = lambda mid: [((r.get("evidence") or {}).get("event")) for r in req(port, "GET", f"/api/studio/machines/{mid}/page")[1]["history"]]
     assert "example" in events(s3["added"]) and "imported" not in events(s3["added"])
+    # a Haas VF preset gets the servo-VMC values a connected Haas gets, not the template's 2 N/um
+    code, s4 = req(port, "POST", "/api/studio/machines", {"from": "library", "key": "haas-vf-2"})
+    assert code == 200
+    from learn import profile as LP
+    params = LP.load_profile(s4["added"], app.machines_root)["params"]
+    assert (params["stiffness_x_n_per_mm"]["value"], params["stiffness_y_n_per_mm"]["value"]) == (14800.0, 18400.0)
+    assert "Rosjordet" in params["stiffness_x_n_per_mm"]["source"]
+    # not connected, still a Haas: the page reads its family from the profile, and the Haas routes
+    # (status, the Cut step's program) take it without polling an address it does not have
+    st = req(port, "GET", "/api/studio/settings")[1]
+    fam = {m["id"]: m.get("family") for m in st["machines"]}
+    assert fam[s4["added"]] == "haas" and fam[s3["added"]] is None
+    assert "family" not in next(m for m in st["machines"] if m["id"] == s3["added"])
+    code, hs = req(port, "GET", f"/api/haas/{s4['added']}/status")
+    assert code == 200 and hs["connected"] is False and hs["host"] == "" and hs["snapshot"] is None
+    assert s4["added"] not in getattr(app, "_haas_watches", {})
+    code, r = req(port, "POST", f"/api/haas/{s4['added']}/relearn", {})
+    assert code >= 400 and "not connected" in r["error"]
+    code, r = req(port, "GET", f"/api/haas/{s3['added']}/status")
+    assert code >= 400  # a template mill is not a Haas
 
 
 # ---------------------------------------------------------------- imported G-code

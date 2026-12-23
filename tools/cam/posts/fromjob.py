@@ -288,6 +288,9 @@ def map_tools(parts: list[JobPart], given: dict[str, int], control_tools: dict) 
             continue
         hits = sorted(int(n) for n, t in (control_tools or {}).items()
                       if t.get("diameter_mm") and abs(float(t["diameter_mm"]) - p.diameter_mm) <= DIA_MATCH_MM)
+        if not control_tools:  # nothing read from the control (a Haas not connected, or never read)
+            raise PostError(f"pick the tool number for {p.tool_name} ({p.diameter_mm:.3f} mm): OtterCNC has no "
+                            "tool table from this control to match it against")
         if len(hits) != 1:
             why = "no tool" if not hits else f"tools {', '.join(f'T{h}' for h in hits)}"
             raise PostError(f"pick the tool number for {p.tool_name} ({p.diameter_mm:.3f} mm): {why} in the "

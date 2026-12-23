@@ -292,3 +292,13 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .getmore .gm-sum li { display: flex; gap: 8px; align-items: flex-start; }
 .getmore .gm-sum li svg { flex: 0 0 auto; margin-top: 3px; color: var(--text-3); }
 .getmore .gm-sum.ok li svg { color: var(--ok); }
+/* a job read from several sides: one chip per setup, fixtures marked (ws/setups.js) */
+.setupstrip { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 14px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.setupchip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: inherit; cursor: pointer; font: inherit; font-size: 12px; }
+.setupchip .sn { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bg-2); font-weight: 600; font-size: 11px; }
+.setupchip.fx { border-style: dashed; }
+.setupchip.on { border-color: var(--accent); background: var(--accent-bg); }
+.setupchip.bad small { color: var(--warn); }
+.fxlines { margin: 6px 0 0 18px; padding: 0; }
+.fxlines li { margin: 2px 0; }
+.fxlines small { display: block; color: var(--muted, #777); }

@@ -130,6 +130,24 @@ export function markStale(job, from) {
   return { ...job, stale: [...new Set([...(job.stale || []), ...later])] };
 }
 
+/** where a job's plans are kept: per job and setup */
+export const planRunKey = (name, setupId) => `${name}|${setupId || ''}`;
+/** a setup's plan results, without the chosen alternative when its plan_id is not the one this setup chose */
+export function ownPlanResults(results, chosen) {
+  const r = results || {};
+  if (!chosen || !r[chosen.alt] || r[chosen.alt].plan_id === chosen.plan_id) return r;
+  const { [chosen.alt]: _other, ...rest } = r;   // another setup's plan is not this setup's program
+  return rest;
+}
+
+/** a change that holds for the whole job (machine, material, priority): every setup's later steps
+ *  are stale, the first setup's in job and each later setup's in job.per_setup */
+export function markStaleAll(job, from) {
+  const top = markStale(job, from);
+  if (!top.per_setup) return top;
+  return { ...top, per_setup: Object.fromEntries(Object.entries(top.per_setup).map(([id, st]) => [id, markStale(st || {}, from)])) };
+}
+
 /** how the feature is cut, in passes: "12 passes of 0.50 mm" (the passes form the wall), or
  *  "roughed in 12 passes of 0.50 mm, then finished in 2 passes of 3.00 mm" */
 function passWords(c, depth) {
@@ -277,9 +295,8 @@ export const SETUP_ITEMS = [
 /** a Haas: the machinist jogs, loads tools and sets offsets at the control; OtterCNC writes the program */
 export const HAAS_SETUP_ITEMS = [
   ['material', 'Material', 'Put the stock in the vise or on the table and measure it.'],
-  ['stack', 'Under and around', 'What the stock sits on and what holds it. The plan keeps every cut off the parallels and the jaws.'],
+  ['stack', 'Workholding', 'What the stock sits on and what holds it: vise, parallels, clamps or a fixture. The plan keeps every cut off them, including where the profile breaks through.'],
   ['space', 'Space', 'The stock and its workholding must sit inside the travels, clear of the tool changer.'],
-  ['clamps', 'Workholding', 'Vise jaws, parallels and clamps clear of every cut, including where the profile breaks through.'],
   ['tool', 'Tools', 'Load the plan\'s tools at the control with their length offsets set.'],
   ['zero', 'Work offset', 'Set the work offset at the control on the stock\'s front-left top corner (G54 unless you pick another on Cut).'],
   ['post', 'Program', 'Write the job. Cut saves it as a Haas program for the control.'],

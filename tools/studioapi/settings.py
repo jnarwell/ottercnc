@@ -108,7 +108,24 @@ def load(app) -> dict:
         if k in data:
             out[k] = data[k]
     out["assistant"] = {**DEFAULTS["assistant"], **(data.get("assistant") or {})}
+    root = getattr(app, "machines_root", None)
+    # a Haas carries family "haas"; any other machine's entry is left exactly as saved
+    out["machines"] = [{**{k: v for k, v in m.items() if k != "family"},
+                        **({"family": f} if (f := family(m.get("id"), root)) else {})}
+                       for m in out["machines"] if isinstance(m, dict)]
     return out
+
+
+def family(mid, root) -> str | None:
+    """What kind of machine this is, from its profile, connected or not: "haas" for a profile whose
+    controller is a Haas control (a library preset reads "Haas control", a connected one "Haas NGC ...").
+    Read on every load, never taken from the page (_machine drops it)."""
+    try:
+        from learn import profile as LP
+        prof = json.loads((LP.machine_dir(str(mid), root) / "profile.json").read_text())
+    except (OSError, ValueError, TypeError):
+        return None
+    return "haas" if str(prof.get("controller") or "").lower().startswith("haas") else None
 
 
 def _write_file(p: Path, data: dict) -> None:

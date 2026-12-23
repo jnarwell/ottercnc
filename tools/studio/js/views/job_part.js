@@ -45,6 +45,7 @@ export function partStep(app, job) {
         const r = await app.post('/api/studio/import/step', { name: f.name, data_b64: b64 });
         if (!r.ok) throw new Error(r.error);
         draft = r.data.draft;
+        if ((r.data.setups || []).length > 1) notes.push(`${r.data.setups.length} setups: a 3-axis machine cuts it from ${r.data.setups.length} sides, each held by a fixture OtterCNC designs`);
         if (r.data.skipped.length) notes.push(`Not 2.5D, left out: ${r.data.skipped.join(', ')}`);
       } else if (ext === 'dxf' || ext === 'svg') {
         const text = await f.text();
@@ -147,7 +148,7 @@ export function partStep(app, job) {
   function list(doc) {
     const fs = doc.setups[0].features;
     return h('div', { class: 'featlist' }, h('div', { class: 'panehead row between' }, h('span', {}, `${fs.length} feature${fs.length === 1 ? '' : 's'}`),
-      button('Add', { icon: 'plus', onClick: e => addMenu(job, e.currentTarget, select) })),
+      doc.setups[0].role === 'fixture' ? null : button('Add', { icon: 'plus', onClick: e => addMenu(job, e.currentTarget, select) })),
     fs.map(f => {
       const r = h('button', { class: `frow${f.id === sel ? ' on' : ''}`, type: 'button', 'data-feature': f.id },
         h('span', { class: `swatch m-${f.matters || 'dontcare'}` }), h('span', { class: 'grow' }, f.name, h('small', { class: 'muted' }, ` ${f.kind} · ${lenText(f.depth, app.units(), 1)} deep`)),
@@ -165,10 +166,16 @@ export function partStep(app, job) {
       if (!fs.length) return empty();
       const j = doc.job;
       const cur = sel ? fs.find(f => f.id === sel) || null : null;
+      const s0 = doc.setups[0];
+      const fxSet = s0.role === 'fixture';
+      const fxNote = fxSet ? h('div', { class: 'card' }, h('b', {}, 'A fixture OtterCNC designed'), h('div', { class: 'note' }, 'It holds the next setup. Change the part or its tolerances and it is designed again.'))
+        : (s0.fixture || {}).refused ? h('div', { class: 'card bad' }, h('b', {}, 'This setup cannot be held'), h('div', { class: 'note' }, s0.fixture.refused))
+          : s0.up && (s0.up !== '+Z' || s0.held || / face up\)$/.test(s0.name || '')) ? h('div', { class: 'note' }, `This setup cuts what is reached with the ${({ '+Z': 'top', '-Z': 'bottom', '+X': 'right', '-X': 'left', '+Y': 'back', '-Y': 'front' })[s0.up]} face of the model up.`) : null;
       return h('div', { class: 'partview' },
         h('div', { class: 'partcanvas' }, canvas(doc), h('div', { class: 'legend2' }, MATTERS.map(([v, l]) => h('span', {}, h('span', { class: `swatch m-${v}` }), l)), h('span', { class: 'muted' }, 'Click a feature to edit it'))),
         h('div', { class: 'partside' },
-          h('div', { class: 'row wrap partact' }, button('Replace the part…', { icon: 'import', onClick: pick }),
+          fxNote,
+          h('div', { class: 'row wrap partact' }, fxSet ? null : button('Replace the part…', { icon: 'import', onClick: pick }),
             button('Plan it', { icon: 'solve', kind: 'primary', disabled: j.material ? '' : 'Pick the material first', onClick: () => job.go('plan') })),
           !j.material ? h('div', { class: 'card warn' }, 'Pick the material above: the plan depends on it.') : null,
           cur ? featureInspector(app, job, cur, { onClose: () => select(null) }) : list(doc),

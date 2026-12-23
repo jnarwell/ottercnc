@@ -6,7 +6,7 @@
 import { h, icon, fmt } from '../core/dom.js';
 import { button } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
-import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary } from './flow_logic.js';
+import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults } from './flow_logic.js';
 import { toast } from '../ui/overlay.js';
 import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
@@ -20,13 +20,29 @@ import { searchView, showRemoval } from './plan_extra.js';
 
 export const ALTS = [['fastest', 'Fastest', 'time'], ['balanced', 'Balanced', 'balanced'], ['accurate', 'Safest', 'accuracy']];
 export function planStep(app, job) {
-  const runs = new Map(); // job name -> {tasks: {alt: {t, res}}, results: {alt: data}, err}
+  // job name and setup id -> {tasks: {alt: {t, res}}, results: {alt: data}, err}: each setup has its own
+  // plans, so Setup 3 never shows (or chooses, or posts) the plan made for Setup 2
+  const runs = new Map();
   let hood = false;
-  const mine = () => { const n = job.name(); if (!runs.has(n)) runs.set(n, { tasks: {}, results: {}, err: null }); return runs.get(n); };
+  const mine = () => { const n = planRunKey(job.name(), job.setupId()); if (!runs.has(n)) runs.set(n, { tasks: {}, results: {}, err: null }); return runs.get(n); };
+  const ownResults = () => ownPlanResults(mine().results, job.doc().job.plan);
 
   async function plan() {
+    // a setup after the first is held by a fixture designed from the part as it is now (its
+    // tolerances, the machine): design it again first, so the plan is made against the fixture
+    const s0 = job.doc().setups[0];
+    if (s0.held || s0.role === 'fixture') {
+      const fx = await job.fixtures();
+      if (!fx) return;
+    }
     const doc = job.doc();
     const setup = doc.setups[0];
+    const why = (setup.fixture || {}).refused;
+    job.clearCards('plan:fixture');
+    if (why) {
+      job.card({ key: 'plan:fixture', kind: 'bad', title: 'This setup cannot be held', text: why, actions: [{ label: 'Back to the part', run: () => job.go('part') }] });
+      return;
+    }
     // the shop's tool library decides what the planner may use (Machines > Tool library)
     const lr = app.mock ? null : await app.get(`/api/tools${setup.machine ? `?machine=${encodeURIComponent(setup.machine)}` : ''}`);  // a Haas: its control's tools
     const lib = lr && lr.ok ? lr.data.tools : null;
@@ -92,7 +108,8 @@ export function planStep(app, job) {
     const res = r.results[(job.doc().job.plan || {}).alt] || r.results.balanced || Object.values(r.results)[0];
     if (!res) return;
     // one card per reason, the features that share it named together, and only the actions that can help
-    const canLoosen = loosenTargets(r.results, job.doc()).length > 0;
+    // a fixture's tolerances follow the part's (the server refuses a mark on it): nothing here to loosen
+    const canLoosen = job.doc().setups[0].role !== 'fixture' && loosenTargets(r.results, job.doc()).length > 0;
     const cur = (job.doc().job.plan || {}).alt;
     const safer = r.results.accurate && cur !== 'accurate' && plannedChoices(r.results.accurate).length > plannedChoices(res).length;
     for (const g of refusalGroups(res, job.doc())) {
@@ -132,6 +149,10 @@ export function planStep(app, job) {
     const chosen = doc.job.plan;
     const stale = (doc.job.stale || []).includes('plan');
     const parts = [];
+    const fxw = doc.setups[0].fixture || {};
+    if (fxw.refused) parts.push(h('div', { class: 'card bad', 'data-fixture': 'refused' }, h('b', {}, 'This setup cannot be held'), h('div', {}, fxw.refused)));
+    else if (fxw.kind) parts.push(h('div', { class: 'note' }, `Planned against the ${fxw.kind === 'plate' ? 'fixture plate' : 'soft jaws'} OtterCNC designed for it: no cut goes into them.`));
+    else if (doc.setups[0].role === 'fixture') parts.push(h('div', { class: 'note' }, 'A fixture OtterCNC designed: plan and cut it before the setup it holds.'));
     if (busy.length) {
       const ts = busy.map(([, v]) => v.t).filter(Boolean);
       const t = { progress: ts.length ? ts.reduce((a, x) => a + (+x.progress || 0), 0) / ALTS.length : 0, stage: ts[0] ? ts[0].stage : 'starting', elapsed_s: ts[0] ? ts[0].elapsed_s : 0, eta_s: ts.length ? Math.max(...ts.map(x => +x.eta_s || 0)) : null };
@@ -268,7 +289,7 @@ export function planStep(app, job) {
       return { toolpath: { pts: previewPts, upTo: sm ? sm.idx : previewPts.length - 1, at,
         colorOf: previewColour, dashed: i => (previewTrack.segs[i + 1] || {}).kind === 'air' } };
     },
-    results: () => mine().results,
+    results: () => ownResults(),
     /** the header's priority: the three are planned together, so pick that one when it is planned (true) */
     pick(alt) { if (!mine().results[alt]) return false; choose(alt); job.clearCards('plan:'); questions(); return true; },
     reload,

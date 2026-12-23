@@ -288,6 +288,8 @@ def ensure_examples(root: Path | None = None) -> list[str]:
 
 def load_profile(machine_id: str, root: Path | None = None) -> dict:
     ensure_examples(root)
+    from learn import haas_learn  # a library Haas still on template values gets the servo-VMC ones
+    haas_learn.migrate_template(machine_id, root)
     path = machine_dir(machine_id, root) / "profile.json"
     if not path.exists():
         raise ProfileError(f"no machine {machine_id!r} (no {path})")

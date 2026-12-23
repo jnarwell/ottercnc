@@ -101,6 +101,50 @@ def vmc_typical(model: str | None, date: str | None = None) -> dict[str, dict]:
     return out
 
 
+_MIGRATING: set[tuple[str, str]] = set()
+
+
+def _is_template(p: dict | None, t: dict | None) -> bool:
+    """A param still holding the kind's template value: nobody (person, Learn, the control) set it."""
+    if p is None:
+        return True  # an older profile without the key reads as the template (profile.upgrade_profile)
+    return (isinstance(p, dict) and isinstance(t, dict) and p.get("source") == "template"
+            and p.get("confidence") == "default" and p.get("value") == t.get("value"))
+
+
+def migrate_template(machine_id: str, root: Path | None = None) -> list[str]:
+    """A Haas VF profile that still holds the mill template's stiffness, lost motion, resolution or
+    feed cap (a library Haas added before those values were applied on add) gets the cited servo-VMC
+    values (vmc_typical) for exactly those keys, written with one history line each. A value with any
+    other source (the person's, Learn's, the control's) is never touched. Returns the keys changed;
+    run on every load, it changes nothing the second time."""
+    guard = (str(root), machine_id)
+    if guard in _MIGRATING:
+        return []
+    try:
+        data = json.loads((P.machine_dir(machine_id, root) / "profile.json").read_text())
+    except (OSError, ValueError, P.ProfileError):
+        return []
+    if not isinstance(data, dict) or data.get("kind") != "mill" or not str(data.get("controller") or "").lower().startswith("haas"):
+        return []
+    m = re.search(r"VF-?\d+", f"{data.get('name', '')} {data.get('id', '')}".upper())
+    model = model_key(m.group(0)) if m else None
+    if model is None:
+        return []
+    tmpl, params = P.template("mill"), data.get("params") or {}
+    new = {k: v for k, v in vmc_typical(model).items() if _is_template(params.get(k), tmpl.get(k))}
+    if not new:
+        return []
+    _MIGRATING.add(guard)
+    try:
+        P.apply_update(machine_id, new, {"event": "servo-VMC typical values", "model": model,
+                                         "source": "learn.haas_learn.VMC_TYPICAL, in place of template values only"},
+                       "studio", root)
+    finally:
+        _MIGRATING.discard(guard)
+    return sorted(new)
+
+
 PRESETS = Path(__file__).resolve().parents[1] / "studioapi" / "library"
 
 

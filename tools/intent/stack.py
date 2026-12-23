@@ -12,7 +12,12 @@ The job spec carries it as "stack" (Studio keeps it on the setup, with its versi
      "hold": "clamps" | "vise" | "screws" | "tape" | "vacuum",
      "above_jaws_mm": 0.0,    hold "vise": how far the stock top stands above the jaw tops
                               (jaws on the stock's front and back faces)
-     "around": [{"kind": "clamp" | "screw", "rect": [x0, y0, x1, y1]}]}   stock mm; no cut enters
+     "around": [{"kind": "clamp" | "screw", "rect": [x0, y0, x1, y1]}],   stock mm; no cut enters
+     "fixture": {"kind": "softjaws" | "plate", "top_mm": 30.0,   the workholding OtterCNC designed
+                 "outer": [x0, y0, x1, y1], "pocket": [[x, y], ...] or [[[x, y], ...], ...]}}  (intent/fixture.py):
+                              one pocket polygon, or one per piece the part stands on; the jaws or
+                              plate fill `outer` less the pocket the part sits in, up to top_mm below the
+                              stock top; no cut goes into them
 
 "auto" is the machine kind's default: a router has its spoilboard and leaves the skin; a mill
 holds the stock in a vise on two parallels at the front and back. A job spec with no stack at
@@ -86,7 +91,10 @@ RULES = {
     "hold": {"text": f"under tape or vacuum the last {HOLD_LAST_MM:g} mm of a through-cut is its own pass at "
                      f"{HOLD_FEED_SCALE:.0%} feed, so the part stays held", "source": f"{VECTRIC_LAST}; {WOODWEB_FEED}"},
     "tab_height": {"text": "tabs stand their height above the stock bottom, wherever the cut ends", "source": VECTRIC_TABS},
+    "fixture": {"text": "in soft jaws or a fixture plate OtterCNC designed, no cut goes into the jaws or the plate around "
+                        "the part, below their top", "source": "no source needed: the fixture is not to be cut"},
 }
+FIXTURE = ("softjaws", "plate")
 
 
 class StackError(ValueError):
@@ -105,6 +113,7 @@ class Stack:
     above_jaws_mm: float = 0.0
     around: tuple = ()             # ((kind, (x0, y0, x1, y1)), ...)
     version: int = VERSION
+    fixture: tuple | None = None   # (kind, top_mm, (x0, y0, x1, y1), ((x, y), ...)) or None
 
     def below_mm(self) -> float:
         """How far below the stock bottom a cut may go with this stack."""
@@ -127,7 +136,7 @@ def from_dict(d, stock: dict) -> Stack | None:
         return None
     if not isinstance(d, dict):
         raise StackError("stack must be an object")
-    extra = set(d) - {"version", "under", "layer", "into_mm", "through", "parallels", "hold", "above_jaws_mm", "around"}
+    extra = set(d) - {"version", "under", "layer", "into_mm", "through", "parallels", "hold", "above_jaws_mm", "around", "fixture"}
     if extra:
         raise StackError(f"unknown stack field(s): {', '.join(sorted(extra))}")
     ver = d.get("version", VERSION)
@@ -173,7 +182,39 @@ def from_dict(d, stock: dict) -> Stack | None:
         if r[2] <= r[0] or r[3] <= r[1]:
             raise StackError(f"stack.around[{i}].rect must have x1 > x0 and y1 > y0")
         around.append((a["kind"], r))
-    return Stack(under, hold, through, lmat, lmm, into, tuple(pars), jaws, tuple(around))
+    fx = None
+    if d.get("fixture") is not None:
+        x = d["fixture"]
+        if not isinstance(x, dict) or x.get("kind") not in FIXTURE or set(x) - {"kind", "top_mm", "outer", "pocket"}:
+            raise StackError(f"stack.fixture is {{kind: {'|'.join(FIXTURE)}, top_mm, outer, pocket}}")
+        top = _num(x.get("top_mm"), "fixture.top_mm", 0, 500)
+        o = x.get("outer")
+        if not isinstance(o, (list, tuple)) or len(o) != 4:
+            raise StackError("stack.fixture.outer is [x0, y0, x1, y1]")
+        o = tuple(_num(v, "fixture.outer", -5000, 5000) for v in o)
+        pk = x.get("pocket")
+        # one polygon, or one per piece of a part that stands on more than one (two legs: two pockets)
+        multi = isinstance(pk, (list, tuple)) and bool(pk) and isinstance(pk[0], (list, tuple)) and bool(pk[0]) \
+            and isinstance(pk[0][0], (list, tuple))
+        polys = list(pk) if multi else [pk]
+        if not 1 <= len(polys) <= 50 or any(
+                not isinstance(p, (list, tuple)) or not 3 <= len(p) <= 5000 or
+                any(not isinstance(q, (list, tuple)) or len(q) != 2 for q in p) for p in polys):
+            raise StackError("stack.fixture.pocket is a polygon [[x, y], ...] of 3 or more points, or a list of them")
+        pts = tuple(tuple((_num(a, "fixture.pocket", -5000, 5000), _num(b, "fixture.pocket", -5000, 5000)) for a, b in p)
+                    for p in polys)
+        fx = (x["kind"], top, o, pts if multi else pts[0])
+    return Stack(under, hold, through, lmat, lmm, into, tuple(pars), jaws, tuple(around), VERSION, fx)
+
+
+def _pocket_polys(pk) -> list:
+    """The fixture pocket as a list of polygons, whether it is stored as one or as several."""
+    return list(pk) if pk and isinstance(pk[0][0], (list, tuple)) else [pk]
+
+
+def _pocket_list(pk):
+    polys = [[list(q) for q in p] for p in _pocket_polys(pk)]
+    return polys if len(polys) > 1 or (pk and isinstance(pk[0][0], (list, tuple))) else polys[0]
 
 
 def to_dict(s: Stack) -> dict:
@@ -183,6 +224,9 @@ def to_dict(s: Stack) -> dict:
            "around": [{"kind": k, "rect": list(r)} for k, r in s.around]}
     if s.layer_mm is not None or s.layer_material is not None:
         out["layer"] = {"material": s.layer_material, "thickness_mm": s.layer_mm}
+    if s.fixture is not None:
+        k, top, o, pk = s.fixture
+        out["fixture"] = {"kind": k, "top_mm": top, "outer": list(o), "pocket": _pocket_list(pk)}
     return out
 
 
@@ -380,7 +424,14 @@ def check(st: Stack | None, spec, jobs) -> tuple[list[str], list[str]]:
                     for k, (y0, y1, _h) in enumerate(st.parallels):
                         if lo < y1 - EPS and hi > y0 + EPS:
                             hit.setdefault(q.feature.id, set()).add(k)
-        if hit:
+        if hit and st.fixture is not None and st.fixture[0] == "softjaws":
+            # the "parallels" are the ledges of jaws OtterCNC designed: nothing to move, the cut has to come off them
+            for fid, ks in hit.items():
+                which = ", ".join(f"Y {st.parallels[k][0]:.2f} to {st.parallels[k][1]:.2f}" for k in sorted(ks))
+                errs.append(f"{fid}: goes through the part over the soft jaws' ledge at {which} (the part sits on the ledge "
+                            "and can lie its clearance either way in the pocket): the cut would go into the jaw. Move the "
+                            "feature in from the part's face, or hold this setup another way")
+        elif hit:
             fix = _move_parallels(st, deep, ymax)
             for fid, ks in hit.items():
                 which = ", ".join(f"Y {st.parallels[k][0]:.1f} to {st.parallels[k][1]:.1f}" for k in sorted(ks))
@@ -397,6 +448,28 @@ def check(st: Stack | None, spec, jobs) -> tuple[list[str], list[str]]:
                                 f"vise jaw is (the stock stands {st.above_jaws_mm:g} mm above the jaws): stand it "
                                 "higher in the vise or keep the cut inside the stock")
                     break
+    if st.fixture is not None:
+        from shapely.geometry import LineString, Point, Polygon, box
+        from shapely.ops import unary_union
+        k, top, o, pk = st.fixture
+        body = box(*o).difference(unary_union([Polygon(p).buffer(0) for p in _pocket_polys(pk)]))
+        what = "soft jaws" if k == "softjaws" else "fixture plate"
+        for tj in jobs:
+            r = tj.tool.r
+            for q in tj.ops:
+                mv = q.op.moves
+                for a, b in zip(mv, mv[1:]):
+                    if min(a[2], b[2]) >= -top - EPS:
+                        continue
+                    seg = LineString([a[:2], b[:2]]) if math.dist(a[:2], b[:2]) > 1e-9 else Point(b[:2])
+                    if seg.buffer(r).intersects(body):
+                        errs.append(f"{q.feature.id}: cuts into the {what} near X{b[0]:.1f} Y{b[1]:.1f}, "
+                                    f"{-min(a[2], b[2]):.2f} mm down (their top is {top:g} mm below the part's top): "
+                                    "keep the cut inside the part")
+                        break
+                else:
+                    continue
+                break
     if st.around:
         from shapely.geometry import LineString, Point, box
         boxes = [(k, box(*r)) for k, r in st.around]

@@ -198,6 +198,8 @@ def path_for(machine_id: str, root: Path = MACHINES) -> Path:
 def load(machine_id: str = "shapeoko-4xl", root: Path = MACHINES) -> Profile:
     from learn import profile as LP
     LP.ensure_examples(root)  # a fresh data root starts with the shipped example machines
+    from learn import haas_learn as HL  # a library Haas still on template values gets the servo-VMC ones
+    HL.migrate_template(machine_id, root)
     p = path_for(machine_id, root)
     try:
         d = json.loads(p.read_text())

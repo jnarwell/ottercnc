@@ -68,14 +68,16 @@ export function setupStep(app, job) {
   }
   /** the 3D view turned to the stock and what is under and around it */
   function lookAtStack() {
-    const at = stockAt();
-    if (!at || !app.scene.frameBox || onHaas()) return;
+    const at = onTable() ? tableStockAt() : stockAt();
+    if (!at || !app.scene.frameBox) return;
     const { fr, z, boxes } = at;
     const xs = [0, fr.x, ...boxes.flatMap(b => [b.x0, b.x1])], ys = [0, fr.y, ...boxes.flatMap(b => [b.y0, b.y1])], zz = [0, -fr.z, ...boxes.flatMap(b => [b.z0, b.z1])];
     app.scene.frameBox([z[0] + Math.min(...xs), z[1] + Math.min(...ys), z[2] + Math.min(...zz)], [z[0] + Math.max(...xs), z[1] + Math.max(...ys), z[2] + Math.max(...zz)], [0.5, -1.2, 1.3]);
   }
   const num = (v, label, onChange, opt = {}) => lenStepper(app, { value: v, step: opt.step || 0.5, min: opt.min ?? 0, max: opt.max ?? 500, digits: 2, label, width: opt.width || '96px', onChange });
   function stackBody() {
+    const fx = job.doc().setups[0].fixture;
+    if (fx && !fx.refused) return fixtureBody(fx);
     const kind = machineKind();
     const { stack: s, legacy, auto } = curStack();
     const fr = frame0();
@@ -132,10 +134,35 @@ export function setupStep(app, job) {
       h('span', { class: 'note' }, "From the stock's front-left corner. No move of the plan crosses one.")));
     const said = legacy && kind === 'mill' ? 'Not described yet: the plan cuts 0.25 mm below the stock everywhere and does not check parallels. Change anything here to plan with this stack.'
       : legacy ? 'Read as a bare spoilboard, the default for a router.' : auto ? `The default for a ${kind}. Change anything to make it yours.` : '';
+    const refused = fx && fx.refused;   // no fixture could hold this setup: say why above the stack it falls back to
     return h('div', { class: 'col stackform', style: { gap: '6px' } },
+      refused ? h('div', { class: 'note bad', 'data-refused': '' }, `OtterCNC designed no fixture for this setup. ${refused}.`) : null,
       h('div', { class: 'note' }, h('b', {}, stackWords(s)), said ? ` · ${said}` : ''),
       ...rows,
-      h('div', { class: 'row wrap' }, onHaas() ? null : button('Show it in 3D', { icon: 'layers', onClick: () => lookAtStack() }), button('This is my setup', { icon: 'check', onClick: () => tick('stack') })));
+      h('div', { class: 'row wrap' }, button('Show it in 3D', { icon: 'layers', onClick: () => lookAtStack() }), button('This is my setup', { icon: 'check', onClick: () => tick('stack') })));
+  }
+
+  /** the Setup list's line for what holds the stock: the fixture's own holding when OtterCNC designed one */
+  function holdingHint(hint) {
+    const fx = job.doc().setups[0].fixture;
+    if (fx && !fx.refused && fx.holding) return `This setup is ${fx.holding}. The plan keeps every cut off the fixture${fx.clamps ? ' and the clamps' : ''}.`;
+    return hint;
+  }
+
+  /** a setup held by the soft jaws or plate OtterCNC designed: what it is and where each number comes from */
+  function fixtureBody(fx) {
+    const what = fx.kind === 'plate' ? `a fixture plate (${fx.material === 'mdf' ? 'MDF' : 'aluminium'}, ${fx.blank_mm.join(' x ')} mm)` : `soft jaws (two blanks, ${fx.material})`;
+    const sid = job.doc().setups[0].id;
+    const opts = (fx.options || []).map(o => ({ value: o.value, label: o.label, tip: o.can ? '' : o.why, disabled: !o.can }));
+    const pickRow = opts.length > 1 ? h('div', { class: 'stackrow', 'data-hold': fx.pick || '' }, field('Hold it with',
+      picker({ items: opts.filter(o => !o.disabled), value: fx.pick, label: 'Hold it with', width: '280px',
+        onChange: v => job.feature({ op: 'hold', setup: sid, pick: v }, `held with ${v}`).then(() => job.paint()) })),
+      ...opts.filter(o => o.disabled).map(o => h('span', { class: 'note' }, `${o.label}: ${o.tip}.`))) : null;
+    return h('div', { class: 'col stackform', style: { gap: '6px' } },
+      h('div', { class: 'note' }, h('b', {}, `Held in ${what}`), ' · OtterCNC designed it from the part as it is after the setups before this one. Cut it first: it is its own setup in the list above.'),
+      pickRow,
+      h('ul', { class: 'fxlines' }, (fx.lines || []).map(l => h('li', {}, l.text, h('small', {}, l.source)))),
+      h('div', { class: 'row wrap' }, button('Show it in 3D', { icon: 'layers', onClick: () => lookAtStack() }), button('This is my setup', { icon: 'check', onClick: () => tick('stack') })));
   }
 
   function haasBody(k) {
@@ -257,7 +284,7 @@ export function setupStep(app, job) {
     render() {
       const it = items();
       const pr = setupProgress(job.doc().job.setup, ITEMS_());
-      if (!onHaas()) placeStock();
+      placeStock();
       const stale = programStale(job.doc());
       return h('div', { class: 'setupview' }, h('h3', {}, `Set up the machine · ${pr.done} of ${pr.total}`),
         stale ? h('div', { class: 'card warn' }, h('div', { class: 'note bad' }, `${stale.why}.`),
@@ -265,14 +292,15 @@ export function setupStep(app, job) {
             : button('Write the job again', { icon: 'nc', kind: 'primary', onClick: () => tick('post', false) }))) : null,
         h('ol', { class: 'setuplist' }, ITEMS_().map(([k, label, hint]) => h('li', { class: it[k] ? 'done' : '', 'data-item': k },
           h('div', { class: 'row between' }, h('b', {}, it[k] ? '✓ ' : '', label), it[k] ? h('button', { class: 'linkbtn', type: 'button', onclick: () => tick(k, false) }, 'undo') : null),
-          h('div', { class: 'note' }, hint), it[k] ? null : body(k)))),
+          h('div', { class: 'note' }, k === 'stack' ? holdingHint(hint) : hint), it[k] ? null : body(k)))),
         pr.complete && !stale ? button('Go to Cut', { icon: 'cut', kind: 'primary', onClick: () => job.go('cut') }) : null);
     },
     enter() {},
     leave() { app.scene.setStock(null, null); },
     update(s, ch) {
-      if (onHaas() || !(ch.includes('fixtures') || ch.includes('twin'))) return;
+      if (!(ch.includes('fixtures') || ch.includes('twin'))) return;
       placeStock();
+      if (onHaas()) return;
       // zero set or moved, homed or not: the Zero item says so at once
       const t = s.twin || {};
       const zs = JSON.stringify([t.work_zero, t.box]);
@@ -288,17 +316,48 @@ export function setupStep(app, job) {
     return reachProblems(tw().work_zero, fr, tw().box, depth || fr.z, app.units());
   }
   /** where the stock is drawn: {fr (stock frame), z (machine mm of its top front-left corner), boxes (stack)} */
+  /** the 3D scene is a VMC (any mill profile, connected to a Haas or not): its work group is the table */
+  function onTable() { return !!(app.scene && app.scene.dims && app.scene.dims.kind === 'vmc') && machineKind() === 'mill'; }
+  /** a VMC: the stock, its jaws or plate, the parallels and the vise standing on the table. The scene's
+   * work group is the table's machine-coordinate frame (twin/js/vmc3d.js) and moves with X and Y, so all of
+   * it moves with the table. The control's work offset is not read here (its Z carries the tool length
+   * convention): the stock stands at the table's centre, its lowest part on the table top. */
+  function tableStockAt() {
+    if (!job.doc() || !app.scene || !app.scene.dims || app.scene.dims.kind !== 'vmc') return null;
+    const d = app.scene.dims;
+    const fr = stockFrame(job.doc().setups[0]);
+    const s0 = job.doc().setups[0];
+    const { stack } = stackOf(s0, 'mill', fr);
+    const fx = s0.fixture && !s0.fixture.refused ? s0.fixture : null;
+    const boxes = [...stackBoxes(stack, fr), ...((fx && fx.boxes) || [])];
+    const jaws = boxes.filter(b => /jaw/.test(b.name));
+    if (stack.hold === 'vise' && jaws.length) boxes.push(viseBody(fr, jaws));
+    const bottom = Math.min(-fr.z, ...boxes.map(b => b.z0));
+    return { fr, boxes, z: [-d.travel.X / 2 - fr.x / 2, -d.travel.Y / 2 - fr.y / 2, d.deck - bottom] };
+  }
+  /** the vise under the jaws: Haas 05-0404 (Kurt DX6), haastooling.com/p/05-0404: body 187.73 mm wide (OAW,
+   * along X) and 426.97 mm long (BL, along Y, the screw's direction), 110.74 mm overall height less the
+   * 44.07 mm jaw height = 66.67 mm from the table to the jaw seat; centred under the jaws */
+  function viseBody(fr, jaws) {
+    const seat = Math.min(...jaws.map(b => b.z0));
+    const cx = fr.x / 2, cy = (Math.min(...jaws.map(b => b.y0)) + Math.max(...jaws.map(b => b.y1))) / 2;
+    return { name: 'vise (Haas 05-0404)', x0: cx - 187.73 / 2, y0: cy - 426.97 / 2, x1: cx + 187.73 / 2, y1: cy + 426.97 / 2, z0: seat - 66.67, z1: seat, color: '#3d5a80' };
+  }
   function stockAt() {
     if (!job.doc()) return null;
     const fr = stockFrame(job.doc().setups[0]);
     const wz = tw().work_zero;
-    const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, -app.travel.Z + 20];
-    const { stack } = stackOf(job.doc().setups[0], machineKind(), fr);
-    return { fr, z, boxes: stackBoxes(stack, fr) };
+    const s0 = job.doc().setups[0];
+    const { stack } = stackOf(s0, machineKind(), fr);
+    // the soft jaws or fixture plate OtterCNC designed for this setup (tools/intent/fixture.py)
+    const boxes = [...stackBoxes(stack, fr), ...(((s0.fixture || {}).boxes) || [])];
+    // no work zero yet: the stock top 20 mm up, or higher when the stock and what stands under it are taller
+    const below = Math.max(fr.z, ...boxes.map(b => -b.z0));
+    const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, -app.travel.Z + Math.max(20, below)];
+    return { fr, z, boxes };
   }
   function placeStock() {
-    if (onHaas()) return;   // Studio draws no stock in the Haas scene: its table frame moves with the axes
-    const at = stockAt();
+    const at = onTable() ? tableStockAt() : stockAt();
     if (!at) return;
     app.scene.setStock({ x: at.fr.x, y: at.fr.y, z: at.fr.z, layers: at.boxes }, at.z);
   }

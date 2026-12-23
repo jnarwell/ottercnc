@@ -14,7 +14,8 @@ import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
 import { setupStep, cutStep, checkStep } from './job_shop.js';
 import { createGuide } from './guide.js';
-import { STEPS, PRIORITY, stepStates, markStale, cutFromRun, cutPlan, cutAllDone, planSummary } from './flow_logic.js';
+import { viewDoc, unview, setupRows, pickSetup, setupOfProgram, isFixture } from '../ws/setups.js';
+import { STEPS, PRIORITY, stepStates, markStale, markStaleAll, cutFromRun, cutPlan, cutAllDone, planSummary } from './flow_logic.js';
 
 export { STEPS, PRIORITY, stepStates, markStale };
 
@@ -27,19 +28,26 @@ export function jobView(app) {
   const guide = createGuide(app, () => cur, () => summaryEl());
   const steps = { part: partStep(app, api()), plan: planStep(app, api()), setup: setupStep(app, api()), cut: cutStep(app, api()), check: checkStep(app, api()) };
 
+  // the setup every step works on (a job read from several sides has more than one: ws/setups.js)
+  const sid = () => { const c = cache.get(cur); const d = app.getState().doc; const s = pickSetup(d, c && c.sid); return s ? s.id : null; };
+  const view = d => viewDoc(d, sid());
+  const vedit = (label, fn, opt) => { const id = sid(); return app.editDoc(label, d => unview(fn(viewDoc(d, id)), d, id), opt); };
+  const withSetup = e => (e && sid() && app.getState().doc.setups.length > 1 ? { ...e, setup: sid() } : e);
   function api() {
     return {
-      doc: () => app.getState().doc,
-      edit: (label, fn, opt) => app.editDoc(label, fn, opt),
-      setJob: (label, patch) => app.editDoc(label, d => Object.freeze({ ...d, job: { ...d.job, ...(typeof patch === 'function' ? patch(d.job) : patch) } })),
-      log: (step, text) => app.editDoc(`${step}: ${text}`, d => Object.freeze({ ...d, job: { ...d.job, log: [...(d.job.log || []), { step, text, at: new Date().toISOString() }].slice(-200) } })),
-      stale: from => app.editDoc('later steps need redoing', d => Object.freeze({ ...d, job: markStale(d.job, from) })),
-      unstale: step => app.editDoc(`${step} redone`, d => Object.freeze({ ...d, job: { ...d.job, stale: (d.job.stale || []).filter(x => x !== step) } })),
+      doc: () => view(app.getState().doc),
+      edit: (label, fn, opt) => vedit(label, fn, opt),
+      setJob: (label, patch) => vedit(label, d => Object.freeze({ ...d, job: { ...d.job, ...(typeof patch === 'function' ? patch(d.job) : patch) } })),
+      log: (step, text) => vedit(`${step}: ${text}`, d => Object.freeze({ ...d, job: { ...d.job, log: [...(d.job.log || []), { step, text, at: new Date().toISOString() }].slice(-200) } })),
+      stale: from => vedit('later steps need redoing', d => Object.freeze({ ...d, job: markStale(d.job, from) })),
+      unstale: step => vedit(`${step} redone`, d => Object.freeze({ ...d, job: { ...d.job, stale: (d.job.stale || []).filter(x => x !== step) } })),
+      setupId: () => sid(),
+      fixtures: () => serverFixtures(),
       name: () => cur,
       go: step => select(step),
       paint: () => paint(),
       draft: (d, label) => serverDraft(d, label),
-      feature: (edit, label, opts) => serverFeature(edit, label, opts),
+      feature: (edit, label, opts) => serverFeature(typeof edit === 'function' ? d => withSetup(edit(view(d))) : withSetup(edit), label, opts),
       save: () => save(cur),
       card: c => guide.card(c),
       clearCards: key => guide.clearCards(key),
@@ -169,6 +177,23 @@ export function jobView(app) {
       return r.data;
     });
   }
+  /** the fixtures designed again on the server for the machine and tolerances as they are now
+   *  (POST /api/jobs/<job>/fixtures); {refused: [...]} or null when the server could not */
+  function serverFixtures() {
+    const name = cur;
+    if (app.mock) return Promise.resolve({ refused: [] });
+    return serial(name, async () => {
+      if (!(await saveNow(name))) return null;
+      const c = cache.get(name);
+      const r = await app.post(`/api/jobs/${name}/fixtures`, c.rev != null ? { base_rev: c.rev } : {});
+      if (!r.ok) { toast(r.error, 'bad', { title: 'Fixtures' }); return null; }
+      if (r.data.changed) {
+        const g = await app.get(`/api/cam/docs/${name}`);
+        if (g.ok) landed(name, c, g.data, null, null);
+      }
+      return r.data;
+    });
+  }
   /** an assistant changed the document on the server: take it when nothing local is unsaved */
   async function pull(name) {
     const c = cache.get(name);
@@ -219,7 +244,8 @@ export function jobView(app) {
     const ae = document.activeElement;
     const keep = ae && $('center').contains(ae) && ae.getAttribute('aria-label') && ['INPUT', 'TEXTAREA'].includes(ae.tagName)
       ? { label: ae.getAttribute('aria-label'), value: ae.value, typed: ae.dataset.typed === '1', a: ae.selectionStart, b: ae.selectionEnd } : null;
-    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(doc, mode === 'split'), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
+    const vd = view(doc);
+    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(vd, mode === 'split'), setupStrip(doc), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
     if (keep) {
       const el = [...$('center').querySelectorAll('input, textarea')].find(x => x.getAttribute('aria-label') === keep.label);
       if (el) {
@@ -229,9 +255,25 @@ export function jobView(app) {
       }
     }
     if (mode === 'scene' && step.overlay) $('center').hidden = true;
-    paintSteps(doc, c.step);
+    paintSteps(vd, c.step);
     guide.paint();
     app.scene.invalidate();
+  }
+  /** the job's setups, one chip each, fixtures marked; shown when there is more than one */
+  function setupStrip(doc) {
+    if (!doc || doc.setups.length < 2) return null;
+    const cur2 = sid();
+    const states = id => stepStates(viewDoc(doc, id));
+    return h('div', { class: 'setupstrip', role: 'tablist', 'aria-label': 'Setups' }, setupRows(doc).map(r => {
+      const st = states(r.id);
+      const done = Object.values(st).filter(x => x === 'done').length;
+      const b = h('button', { class: `setupchip${r.fixture ? ' fx' : ''}${r.id === cur2 ? ' on' : ''}${r.refused ? ' bad' : ''}`, type: 'button', role: 'tab',
+        'aria-selected': String(r.id === cur2), 'data-setup': r.id, 'data-tip': r.refused || (r.fixture ? 'A fixture OtterCNC designed: cut it before the setup it holds' : '') },
+      r.fixture ? icon('fixture', 14) : h('span', { class: 'sn' }, String(r.n)), h('span', {}, r.label),
+      h('small', { class: 'muted' }, r.refused ? 'cannot be held' : `${done} of 5 steps`));
+      b.addEventListener('click', () => { const c = cache.get(cur); if (!c || c.sid === r.id) return; if (steps[c.step] && steps[c.step].leave) steps[c.step].leave(); c.sid = r.id; app.player.clear(); guide.clearCards('plan:'); paint(); }); // a plan's cards belong to the setup planned
+      return b;
+    }));
   }
   // compact: the step shares the width with the 3D view (Setup, Cut), so the header keeps to one row:
   // priority becomes a dropdown, Save an icon, the fields narrower
@@ -242,23 +284,30 @@ export function jobView(app) {
     const busy = (app.getState().jobStatus || {}).running ? 'A cut is running: change this after it ends' : '';
     const mp = picker({ disabled: busy, items: machines.map(m => ({ value: m.id, label: m.name, icon: 'machine' })), value: doc.machine, label: 'Machine', placeholder: 'Pick a machine', width: 'auto',
       manage: { label: 'Machines…', run: () => app.setTab('machines') },
-      onChange: id => { app.editDoc('machine', d => Object.freeze({ ...d, machine: id, setups: d.setups.map(s => ({ ...s, machine: id })), job: markStale(d.job, 'part') })); paint(); } });
+      onChange: id => {
+        app.editDoc('machine', d => Object.freeze({ ...d, machine: id, setups: d.setups.map(s => ({ ...s, machine: id })), job: markStaleAll(d.job, 'part') }));
+        // the fixtures were designed for the last machine (soft jaws on a mill, a plate on a router): design them again
+        if (app.getState().doc.setups.some(s => s.held)) serverFixtures().then(() => paint());
+        paint();
+      } });
     const title = h('input', { class: 'tin jobtitle', type: 'text', value: doc.name, 'aria-label': 'Job name', maxlength: '120' });
     title.addEventListener('change', () => { const v = title.value.trim() || 'Job'; app.editDoc('rename', d => Object.freeze({ ...d, name: v })); app.retitle(cur, v); });
-    const mat = picker({ disabled: busy, items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
+    const fxMat = isFixture(doc.setups[0]) ? 'Set by the fixture OtterCNC designed for this setup' : '';
+    const mat = picker({ disabled: busy || fxMat, items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
       value: j.material, label: 'Material', placeholder: 'Material?', width: compact ? '124px' : '150px',
-      onChange: v => { app.editDoc('material', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, stock: { ...s.stock, material: v } })), job: markStale({ ...d.job, material: v }, 'part') })); paint(); } });
+      onChange: v => { app.editDoc('material', d => Object.freeze({ ...d, setups: d.setups.map(s => (isFixture(s) ? s : { ...s, stock: { ...s.stock, material: v } })), job: markStaleAll({ ...d.job, material: v }, 'part') })); paint(); } });
     const qty = stepper({ value: j.quantity || 1, step: 1, min: 1, max: 999, unit: 'pcs', digits: 0, label: 'Quantity', width: compact ? '70px' : '96px', onChange: v => app.editDoc('quantity', d => Object.freeze({ ...d, job: { ...d.job, quantity: Math.max(1, Math.round(v)) } })) });
     const setPri = v => {
       // Fastest, Balanced and Safest are planned together: switching between them picks the plan already made
       if (steps.plan.pick && steps.plan.pick(v)) { paint(); return; }
-      app.editDoc('priority', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, features: s.features.map(f => ({ ...f, intent: { ...f.intent, priority: v } })) })), job: markStale({ ...d.job, priority: v }, 'part') }));
+      app.editDoc('priority', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, features: s.features.map(f => ({ ...f, intent: { ...f.intent, priority: v } })) })), job: markStaleAll({ ...d.job, priority: v }, 'part') }));
       paint();
     };
     const pri = compact
       ? picker({ disabled: busy, items: PRIORITY.map(([v, l]) => ({ value: v, label: l })), value: j.priority || 'balanced', label: 'Priority', width: '96px', onChange: setPri })
       : segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l, disabled: busy })), j.priority || 'balanced', setPri, { label: 'Priority' });
     if (busy) [mp, mat, pri].forEach(el => { el.dataset.why = busy; });
+    if (fxMat && !busy) mat.dataset.why = fxMat;
     const doSave = async () => { if (await save(cur)) toast('Saved', 'ok'); };
     mp.classList.add('jh-machine'); mat.classList.add('jh-mat'); pri.classList.add('jh-pri');
     return h('div', { class: `jobhead${compact ? ' compact' : ''}` }, title, mp, mat, h('label', { class: 'jq' }, qty), pri,
@@ -268,7 +317,7 @@ export function jobView(app) {
 
   // ---------------------------------------------------------------- right: the job at a glance
   function summaryEl() {
-    const doc = app.getState().doc;
+    const doc = view(app.getState().doc);
     if (!doc) return null;
     const j = doc.job, s = stepStates(doc);
     const feats = doc.setups[0].features;
@@ -324,8 +373,12 @@ export function jobView(app) {
   }
 
   /** what the machine did with this job's program goes into the job (C7) */
-  function recordRun(s) {
-    if (!s.doc) return;
+  function recordRun(st) {
+    if (!st.doc) return;
+    // the run belongs to the setup whose program it is (a job with fixtures has one per setup)
+    const id = st.doc.setups.length > 1 ? (setupOfProgram(st.doc, (st.jobStatus || {}).id) || st.doc.setups[0].id) : null;
+    const s = id ? { ...st, doc: viewDoc(st.doc, id) } : st;
+    const put = (label, fn) => (id ? app.editDoc(label, d => unview(fn(viewDoc(d, id)), d, id)) : app.editDoc(label, fn));
     const next = cutFromRun(s.doc.job, s.jobStatus);
     if (!next) return;
     const prev = s.doc.job.cut || {};
@@ -336,7 +389,7 @@ export function jobView(app) {
     // the real cut of every program written since the last change is the cut: Setup and Cut are done,
     // not "redo" (never while the plan itself is stale: then the programs are an older part's)
     const fresh = newReal && cutAllDone(after) && !(s.doc.job.stale || []).includes('plan');
-    app.editDoc(`cut: ${what}`, d => Object.freeze({ ...d, job: { ...d.job, cut: next, stale: fresh ? (d.job.stale || []).filter(x => x !== 'setup' && x !== 'cut') : d.job.stale,
+    put(`cut: ${what}`, d => Object.freeze({ ...d, job: { ...d.job, cut: next, stale: fresh ? (d.job.stale || []).filter(x => x !== 'setup' && x !== 'cut') : d.job.stale,
       log: [...(d.job.log || []), { step: 'cut', text: what, at: new Date().toISOString() }].slice(-200) } }));
   }
 
@@ -369,13 +422,13 @@ export function jobView(app) {
       app.scene.setGhost && app.scene.setGhost(null);
       app.player.clear();
     },
-    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(d, c.step); } }],
+    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }],
     update(s, ch) {
       if (!cur || s.ws !== `job:${cur}`) return;
       if (ch.includes('doc')) {
         const c = cache.get(cur);
         if (c) { c.doc = s.doc; app.markDirty(cur, s.doc !== c.saved); if (s.doc !== c.saved) autosave(cur); }
-        paintSteps(s.doc, c ? c.step : 'part');
+        paintSteps(view(s.doc), c ? c.step : 'part');
         // the drawing and the inspector follow every change to the part (an edit landing, Undo, Redo)
         if (c && c.step === 'part') paint();
         // the tab, the save prompt and the name field say the same name (B12)

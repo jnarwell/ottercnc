@@ -27,6 +27,9 @@ export const PARALLEL_W = 3.175, PARALLEL_H = 12.7;
 export const SHEET_INTO = 0.5;
 
 /** the machine kind's default stack for a stock frame {x, y, z} */
+/** the fixture pocket as numbers: one polygon [[x, y], ...], or one per piece the part stands on */
+export const fixturePocket = pk => (Array.isArray(pk[0] && pk[0][0]) ? pk.map(fixturePocket) : pk.map(p => [+p[0], +p[1]]));
+
 export function defaultStack(kind, fr) {
   if (kind === 'mill') {
     const w = Math.min(PARALLEL_W, fr.y / 4);
@@ -54,6 +57,8 @@ export function stackForApi(s) {
   if (s.under === 'parallels') out.parallels = (s.parallels || []).map(p => ({ y0: +p.y0, y1: +p.y1, height_mm: +(p.height_mm ?? PARALLEL_H) }));
   if (out.hold === 'vise') out.above_jaws_mm = +(s.above_jaws_mm || 0);
   if ((s.around || []).length) out.around = s.around.map(a => ({ kind: a.kind, rect: a.rect.map(Number) }));
+  // soft jaws or a fixture plate OtterCNC designed (tools/intent/fixture.py): no cut goes into them
+  if (s.fixture) out.fixture = { kind: s.fixture.kind, top_mm: +s.fixture.top_mm, outer: s.fixture.outer.map(Number), pocket: fixturePocket(s.fixture.pocket) };
   return out;
 }
 
@@ -79,15 +84,16 @@ export function stackBoxes(s, fr) {
   let z = below;
   if (s.under === 'sheet') { const t = +(s.layer || {}).thickness_mm || 6; wide(t, 'sacrificial sheet', '#d9b98c', z); z -= t; wide(12, 'spoilboard', '#a98a63', z); }
   else if (s.under === 'spoilboard') wide(+(s.layer || {}).thickness_mm || 12, 'spoilboard', '#a98a63', z);
-  else if (s.under === 'plate') wide(+(s.layer || {}).thickness_mm || 12, 'fixture plate', '#8d96a6', z);
-  else if (s.under === 'parallels') {
+  else if (s.under === 'plate' && !s.fixture) wide(+(s.layer || {}).thickness_mm || 12, 'fixture plate', '#8d96a6', z);
+  else if (s.under === 'parallels' && !s.fixture) {
     for (const p of s.parallels || []) out.push({ name: 'parallel', x0: 0, y0: +p.y0, x1: fr.x, y1: +p.y1, z0: z - (+p.height_mm || PARALLEL_H), z1: z, color: '#7f8796' });
   }
-  if (s.hold === 'vise') {
+  if (s.hold === 'vise' && !s.fixture) {
     const jt = -(+s.above_jaws_mm || 0), jb = below - Math.max(...(s.parallels || [{ height_mm: PARALLEL_H }]).map(p => +p.height_mm || PARALLEL_H)) - 5;
     out.push({ name: 'vise jaw', x0: -10, y0: -25, x1: fr.x + 10, y1: 0, z0: jb, z1: jt, color: '#5b6577' });
     out.push({ name: 'vise jaw', x0: -10, y0: fr.y, x1: fr.x + 10, y1: fr.y + 25, z0: jb, z1: jt, color: '#5b6577' });
   }
-  for (const a of s.around || []) out.push({ name: a.kind, x0: a.rect[0], y0: a.rect[1], x1: a.rect[2], y1: a.rect[3], z0: 0, z1: a.kind === 'screw' ? 1 : 12, color: a.kind === 'screw' ? '#c7a23a' : '#3c8f5a' });
+  // a fixture OtterCNC designed draws its own screws and clamps at their real height (fixture.boxes)
+  if (!s.fixture) for (const a of s.around || []) out.push({ name: a.kind, x0: a.rect[0], y0: a.rect[1], x1: a.rect[2], y1: a.rect[3], z0: 0, z1: a.kind === 'screw' ? 1 : 12, color: a.kind === 'screw' ? '#c7a23a' : '#3c8f5a' });
   return out;
 }

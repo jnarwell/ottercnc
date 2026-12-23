@@ -101,7 +101,7 @@ export function newDoc({ title = 'New job', machine = null } = {}) {
 
 export function newSetup(n, from = null) {
   return {
-    id: uid('s'), name: `Setup${n}`, machine: (from && from.machine) || 'shapeoko-4xl', op: 'milling',
+    id: uid('s'), name: `Setup ${n}`, machine: (from && from.machine) || 'shapeoko-4xl', op: 'milling',
     stock: from ? { ...from.stock } : { mode: 'fixed', x: 120, y: 60, z: 12, material: '6061', sides: 2, top: 1, bottom: 0 },
     wcs: { orientation: 'stock', origin: 'top-front-left', probe: [0, 0, 0] },
     fixtures: from ? (from.fixtures || []).map(f => ({ ...f, id: uid('fx') })) : [],

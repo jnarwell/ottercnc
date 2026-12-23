@@ -72,6 +72,7 @@ JOBS_ROOT = ROOT / "jobs"  # jobs/<date>/<name>/job.nc from cam.jobs
 POSITIONS = ROOT / "positions.json"
 TWIN_DIR = HERE / "twin"
 STUDIO_DIR = HERE / "studio"
+MAX_POST_BYTES = 48_000_000  # a 30 MB STEP file as base64 (40 MB) plus its JSON
 ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 TYPES = {".svg": "image/svg+xml", ".jpg": "image/jpeg", ".json": "application/json",
          ".csv": "text/csv; charset=utf-8"}
@@ -699,7 +700,14 @@ def make_handler(app: App):
                     self.rfile.read(n)
                 self._json(415, {"error": "json only"})
                 return
-            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if not 0 <= n <= MAX_POST_BYTES:  # the largest real body: a 30 MB STEP file as base64
+                self.close_connection = True
+                self._json(413, {"error": f"body over {MAX_POST_BYTES // 1_000_000} MB"})
+                return
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
             except json.JSONDecodeError:

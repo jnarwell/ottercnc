@@ -18,11 +18,14 @@ from __future__ import annotations
 import copy
 import itertools
 import math
+import re
 import time
 
 from intent.spec import MATERIALS as _LIB
 
-MATERIALS = tuple(_LIB)  # the materials library (intent/spec.py)
+MATERIALS = tuple(_LIB)
+# the face of the model that points up in a setup (studioapi/stepimport.py's directions)
+FACE_WORDS = {"+Z": "top", "-Z": "bottom", "+X": "right", "-X": "left", "+Y": "back", "-Y": "front"}  # the materials library (intent/spec.py)
 MAX_ITEMS = 5000  # features of one kind in a draft (a drilled panel: thousands of holes); camdocs caps the job
 _seq = itertools.count()
 
@@ -41,6 +44,60 @@ def _num(v, name: str, lo: float = -5000, hi: float = 5000, pos: bool = False) -
     if pos and v <= 0:
         raise DraftError(f"{name}: must be above 0")
     return float(v)
+
+
+HELD_KEYS = {"z", "x", "y", "band_mm", "profile", "profiles", "holes"}
+
+
+def _ring(v, name: str, x: float, y: float) -> list[list[float]]:
+    """A footprint polygon of the held setup: 3 to 5000 points within its box, enclosing an area."""
+    if not isinstance(v, list) or not 3 <= len(v) <= 5000:
+        raise DraftError(f"{name}: a polygon [[x, y], ...] of 3 to 5000 points")
+    pts = [_pt(q, f"{name}[{i}]") for i, q in enumerate(v)]
+    if any(not -0.5 <= a <= x + 0.5 or not -0.5 <= b <= y + 0.5 for a, b in pts):
+        raise DraftError(f"{name}: every point within the setup's {x:g} x {y:g} mm")
+    from shapely.geometry import Polygon
+    if Polygon(pts).buffer(0).area <= 1e-6:
+        raise DraftError(f"{name}: the polygon encloses no area")
+    return pts
+
+
+def held_of(held, where: str) -> dict:
+    """The held block of a later setup, checked: its size, the footprint it stands on (profile, or
+    profiles when more than one piece) and the through-holes cut before it (holes)."""
+    if not isinstance(held, dict):
+        raise DraftError(f"{where}: an object {{x, y, z, profile?, profiles?, holes?}}")
+    extra = set(held) - HELD_KEYS
+    if extra:
+        raise DraftError(f"{where}: unknown {', '.join(sorted(extra))}")
+    out = {k: _num(held.get(k), f"{where}.{k}", 0.1, 3000, True) for k in ("x", "y", "z")}
+    if held.get("band_mm") is not None:
+        out["band_mm"] = _num(held["band_mm"], f"{where}.band_mm", 0, 3000)
+    if held.get("profile"):
+        out["profile"] = _ring(held["profile"], f"{where}.profile", out["x"], out["y"])
+    elif "profile" in held:
+        out["profile"] = []
+    if held.get("profiles") is not None:
+        ps = held["profiles"]
+        if not isinstance(ps, list) or not 1 <= len(ps) <= 50:
+            raise DraftError(f"{where}.profiles: a list of 1 to 50 polygons")
+        out["profiles"] = [_ring(p, f"{where}.profiles[{i}]", out["x"], out["y"]) for i, p in enumerate(ps)]
+    hs = held.get("holes") or []
+    if not isinstance(hs, list) or len(hs) > 500:
+        raise DraftError(f"{where}.holes: a list of at most 500 holes")
+    out["holes"] = []
+    for i, h in enumerate(hs):
+        if not isinstance(h, dict) or set(h) - {"x", "y", "dia", "setup"}:
+            raise DraftError(f"{where}.holes[{i}]: {{x, y, dia, setup?}}")
+        hole = {"x": _num(h.get("x"), f"{where}.holes[{i}].x"), "y": _num(h.get("y"), f"{where}.holes[{i}].y"),
+                "dia": _num(h.get("dia"), f"{where}.holes[{i}].dia", 0.1, 500, True)}
+        if h.get("setup") is not None:
+            sv = h["setup"]
+            if not isinstance(sv, int) or isinstance(sv, bool) or not 1 <= sv <= 6:
+                raise DraftError(f"{where}.holes[{i}].setup: the setup it was cut in, 1 to 6")
+            hole["setup"] = sv
+        out["holes"].append(hole)
+    return out
 
 
 def _pt(v, name: str) -> list[float]:
@@ -229,6 +286,41 @@ def apply(doc: dict, spec: dict, floor_mm: float | None = None) -> dict:
     replace = spec.get("replace", True) is not False
     s0["features"] = fs if replace else list(s0.get("features") or []) + fs
     s0["stock"] = {**(s0.get("stock") or {}), **stock}
+    later = spec.get("setups") or []
+    if not isinstance(later, list) or len(later) > 5:
+        raise DraftError("setups: a list of at most 5 later setups (each a draft with up and held)")
+    if replace:
+        # a part brought in again replaces every setup after the first, its fixtures with them
+        out["setups"] = setups = [s0]
+        for k in ("up", "frame"):
+            s0.pop(k, None)
+        (out.get("job") or {}).pop("per_setup", None)
+    if replace and re.fullmatch(r"Setup 1 \((?:%s) face up\)" % "|".join(FACE_WORDS.values()), str(s0.get("name") or "")):
+        s0["name"] = "Setup 1"   # the name an earlier import gave it; a name the person typed is kept
+    if spec.get("up") in FACE_WORDS:
+        s0["up"], s0["frame"] = spec["up"], spec.get("frame")
+        if later:
+            s0["name"] = f"Setup 1 ({FACE_WORDS[spec['up']]} face up)"
+    for n, sub in enumerate(later, 2):
+        if not isinstance(sub, dict) or sub.get("up") not in FACE_WORDS or not isinstance(sub.get("held"), dict):
+            raise DraftError(f"setups[{n - 2}]: a draft with up ({', '.join(FACE_WORDS)}) and held")
+        _sk, sfs, _st = build({**sub, "outline": None}, floor_mm)
+        held = held_of(sub["held"], f"setups[{n - 2}].held")
+        z, x, y = held["z"], held["x"], held["y"]
+        st = {**s0["stock"], "mode": "fixed", "x": x, "y": y, "z": z, "sides": 0, "top": 0, "bottom": 0}
+        # where each feature must sit relative to the faces this setup is held by: ISO 2768-m for their
+        # size until the person says otherwise (intent.fixture.position_default); its size keeps the class
+        from intent.fixture import position_default
+        pos = position_default(x, y)
+        for f in sfs:
+            f["intent"] = {**f["intent"], "position_mm": pos}
+        sid = _uid("s")
+        setups.append({**copy.deepcopy({k: v for k, v in s0.items() if k not in ("features", "stack", "fixture")}),
+                       "id": sid, "name": f"Setup {n} ({FACE_WORDS[sub['up']]} face up)", "role": "part",
+                       "up": sub["up"], "frame": sub.get("frame"), "held": held, "stock": st, "features": sfs,
+                       "post": {**(s0.get("post") or {}), "program": f"{(s0.get('post') or {}).get('program', '1001')}-op{n}",
+                                "comment": f"{FACE_WORDS[sub['up']]} face up"},
+                       "stack": {"version": 1, "under": "auto"}})
     des = out.get("design") or {"sketches": [], "regions": [], "history": []}
     des["sketches"] = sk if replace else list(des.get("sketches") or []) + sk
     out["design"] = des

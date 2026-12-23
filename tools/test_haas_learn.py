@@ -173,3 +173,54 @@ def test_reconnect_with_nothing_changed_adds_no_history(sim, tmp_path):
     HL.learn_on_connect("vf2", r, tmp_path)
     HL.learn_on_connect("vf2", r, tmp_path)
     assert len(P.read_history("vf2", tmp_path)) == n
+
+
+# ---------------------------------------------------------------- library Haas added before the VMC values
+def _old_library_haas(root, mid="haas-vf-2"):
+    """A Haas VF-2 as the library added it before f84ceb1: the preset file as is, template stiffness."""
+    from pathlib import Path
+    prof = json.loads((Path(HL.PRESETS) / "haas-vf-2.json").read_text())["profile"]
+    prof["id"] = mid
+    (root / mid).mkdir(parents=True)
+    (root / mid / "profile.json").write_text(json.dumps(prof))
+    return prof
+
+
+def test_an_old_library_haas_gets_the_vmc_values_on_load(tmp_path):
+    from intent import profile as IP
+    old = _old_library_haas(tmp_path)
+    assert old["params"]["stiffness_x_n_per_mm"]["value"] == 2000.0
+    prof = P.load_profile("haas-vf-2", tmp_path)
+    for k, (v, src) in HL.VMC_TYPICAL.items():
+        assert prof["params"][k]["value"] == v and prof["params"][k]["source"] == src, k
+    keys = {r["key"] for r in P.read_history("haas-vf-2", tmp_path) if (r.get("evidence") or {}).get("event") == "servo-VMC typical values"}
+    assert set(HL.VMC_TYPICAL) <= keys
+    # spec-sheet values from the preset are left as they were
+    assert prof["params"]["travel_x_mm"] == old["params"]["travel_x_mm"]
+    # the second load changes nothing, and the planner's loader reads the same machine
+    n = len(P.read_history("haas-vf-2", tmp_path))
+    assert HL.migrate_template("haas-vf-2", tmp_path) == [] and len(P.read_history("haas-vf-2", tmp_path)) == n
+    assert IP.load("haas-vf-2", tmp_path).to_dict()["params"]["stiffness_y_n_per_mm"]["value"] == 18400.0
+
+
+def test_a_measured_value_on_an_old_library_haas_is_never_overwritten(tmp_path):
+    from intent import profile as IP
+    prof = _old_library_haas(tmp_path)
+    mine = P.make_param("stiffness_x_n_per_mm", 9100.0, confidence="measured", sigma=400.0,
+                        source="tap test 2026-12-20 (Learn)", date="2026-12-20")
+    learned = P.make_param("lost_motion_y_um", 11.0, confidence="estimated", source="Learn: reversal test", date="2026-12-20")
+    prof["params"]["stiffness_x_n_per_mm"], prof["params"]["lost_motion_y_um"] = mine, learned
+    (tmp_path / "haas-vf-2" / "profile.json").write_text(json.dumps(prof))
+    # loaded first by the planner this time
+    got = IP.load("haas-vf-2", tmp_path).to_dict()["params"]
+    assert got["stiffness_x_n_per_mm"]["value"] == 9100.0 and got["stiffness_x_n_per_mm"]["confidence"] == "measured"
+    assert got["lost_motion_y_um"]["value"] == 11.0
+    assert got["stiffness_y_n_per_mm"]["value"] == 18400.0 and got["lost_motion_x_um"]["value"] == 2.2  # still template: migrated
+
+
+def test_a_router_or_a_non_vf_mill_is_not_migrated(tmp_path):
+    prof = _old_library_haas(tmp_path, "my-mill")
+    prof["controller"], prof["name"] = "LinuxCNC 2.9", "Bridgeport"
+    (tmp_path / "my-mill" / "profile.json").write_text(json.dumps(prof))
+    assert HL.migrate_template("my-mill", tmp_path) == []
+    assert P.load_profile("my-mill", tmp_path)["params"]["stiffness_x_n_per_mm"]["value"] == 2000.0

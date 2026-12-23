@@ -98,8 +98,10 @@ def haas(app, mid: str | None) -> dict:
     from controllers import haas_api
     from controllers.haas import HaasError
     try:
-        haas_api.load_link(mid, haas_api._root(app))
+        ln = haas_api.load_link(mid, haas_api._root(app))
     except HaasError:  # not a Haas in this Studio
+        return none
+    if not ln["host"]:  # a Haas added from the library, not connected: nothing answers
         return none
     w = haas_api.watch(app, mid)
     fit = w.learner.fit() if w.learner is not None else {}

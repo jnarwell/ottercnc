@@ -13,6 +13,7 @@ cam.gcode.parse before anything is written, and the dfm verdict is cam.dfm.check
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from cam import dfm, gcode, geom
@@ -24,6 +25,14 @@ from intent.solve import Plan, ToolJob
 
 class EmitRefused(ValueError):
     pass
+
+
+def program_dir_name(name: str) -> str:
+    """A tool job's folder: its name with anything but letters, digits, '_', '.' and '-' made '-'. The
+    program id is this folder's path and the runner reads ids as one word ("job <id> (air)"), so a
+    setup named "Setup 2 (top face up)" posts as Setup-2-top-face-up-201. A name already safe is kept."""
+    s = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name)).strip("-")
+    return s if s.strip(".") else "program"  # "." or ".." would put the program a folder up
 
 
 def write_gcode(name: str, moves: list, header: list[str], pauses: dict[int, str], decimals: int = 3) -> str:
@@ -132,7 +141,7 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         segs = gcode.parse(text)  # refuses anything outside the runner's subset
         if not segs:
             raise EmitRefused(f"{tj.name}: empty program")
-        d = out_dir / tj.name
+        d = out_dir / program_dir_name(tj.name)
         d.mkdir(parents=True, exist_ok=True)
         (d / "job.nc").write_text(text)
         lines = [rep.text(),

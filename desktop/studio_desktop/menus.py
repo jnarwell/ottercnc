@@ -71,7 +71,6 @@ def menubar() -> list[tuple[str, list]]:
         Item("Paste", "sel:paste:", "v"),
         Item("Select All", "sel:selectAll:", "a"),
         SEP,
-        Item("Repeat Last Command", "cmd:studio.edit.repeat", mods=0),
         Item("Command Palette…", "cmd:studio.view.palette", "k"),
     ]
     view = [Item(name, f"ws:{wid}", str(i + 1)) for i, (wid, name) in enumerate(WORKSPACES)]

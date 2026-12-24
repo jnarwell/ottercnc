@@ -151,11 +151,9 @@ def scale_block(t: TouchSpec = TY, clear: float = 60.0, short_of: float = 2.0) -
     come_in = clear - dl - 0.15 - short_of  # stop `short_of` mm before the long side's contact
     cin = [10.0] * int(come_in // 10) + ([round(come_in % 10, 4)] if come_in % 10 else [])
     steps: list = [
-        Prompt(f"Setup: 1-2-3 block standing on the table between pin and indicator tip, its "
-               f"{BLOCK_SHORT_IN:g} in side along {t.axis} (3 in side across, 2 in tall), square to "
-               f"the axis, touching the tip without moving the needle. Pin within ~4 mm of the "
-               f"block, at a height that meets its face. Then check {clear + 15:g} mm of clear "
-               f"travel {_dir(t, -1)}. Continue when ready."),
+        Prompt(f"1-2-3 block in place, its {BLOCK_SHORT_IN:g} in side along {t.axis}, touching the dial "
+               f"tip without moving the needle. The pin at a height that meets its face, and "
+               f"{clear + 15:g} mm clear toward {_dir(t, -1)}."),
         TouchOff(), Read("short 1"), away(t, 1.0, 60), TouchOff(), Read("short 2"),
         Path(tuple(away(t, c, 1000) for c in chunks)),
         Prompt(f"Turn the block so its {BLOCK_LONG_IN:g} in side runs along {t.axis} (1 in across, "
@@ -325,8 +323,7 @@ LISTEN_S = 25.0
 
 def sound_tests() -> list[Test]:
     """Guided sound baselines: nothing moves, every manual step is a prompt (Jamie, 2026-12-19)."""
-    steps = [Prompt("Router OFF to start. Bit in the collet, clear of the plate, machine still. "
-                    "Ear protection for the higher dials. Continue when ready.")]
+    steps = [Prompt("Router OFF to start, the machine still.")]
     for d in range(1, 7):
         steps += [Prompt(f"Set the router dial to {d}, switch it ON, wait ~5 s for it to settle, then Continue. "
                          f"It records {LISTEN_S:g} s; keep quiet and still."),
@@ -339,8 +336,8 @@ def sound_tests() -> list[Test]:
     tap = Test("S2-tap", "Tap test: the spindle and bit's ringing frequencies",
                "Where chatter would sit: the bit/collet and router modes, from free ringing.",
                "Router OFF and stopped.", "sound",
-               (Prompt("Router OFF and stopped. After Continue, tap the SIDE of the bit near its tip firmly "
-                       "with a screwdriver handle: 5 taps, about 2 s apart."),
+               (Prompt("After Continue, tap the SIDE of the bit near its tip firmly with a screwdriver "
+                       "handle: 5 taps, about 2 s apart."),
                 Listen("tap bit", 14.0),
                 Prompt("After Continue, tap the router BODY near the collet 3 times, about 2 s apart."),
                 Listen("tap router body", 9.0)),
@@ -353,9 +350,8 @@ def motion_sound() -> Test:
     and down above the start, and short start-stop moves. Everything returns to the start;
     Z first goes up 5 mm and never below the start. Diagonal moves need a combined-axis step
     (not in the suite language yet)."""
-    steps: list = [Prompt("Router OFF. The bit at least 10 mm above the plate and 25 mm clear of "
-                          "anything in every X/Y direction (no clamps, no fixtures). Keep quiet during "
-                          "the moves. Continue to start moving."),
+    steps: list = [Prompt("Router OFF, the bit at least 10 mm above the plate with 25 mm clear all round. "
+                          "Stay quiet while it moves."),
                    Move("Z", 5.0, 600.0)]
     for axis in ("X", "Y"):
         for feed in (300.0, 1000.0, 2500.0):

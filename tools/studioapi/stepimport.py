@@ -370,25 +370,45 @@ def read_setups(bd, shape) -> dict:
     order = {u: i for i, u in enumerate(DIRS)}
     keys = {u: {c["key"] for c in cands[u]} for u in usable}
     first = max(usable, key=lambda u: (round(foot[u], 3), len(keys[u]), -order[u]))
-    chosen, left = [first], set().union(*keys.values()) - keys[first]
-    while left:
-        best = max((u for u in usable if u not in chosen), key=lambda u: (len(keys[u] & left), round(foot[u], 3), -order[u]))
-        if not keys[best] & left:
-            break
-        chosen.append(best)
-        left -= keys[best]
-    taken, per = set(), {}
-    for u in chosen:
-        per[u] = []
-        for c in cands[u]:
-            if c["key"] in taken:
-                continue
-            taken.add(c["key"])
-            per[u].append(c)
-    # the part rebuilt from the setups: blank minus every cut; what is left over was not reached
     f1 = frames[first]
     outline = _outline(bd, f1, sils[first])
     blank = bd.Box(*frames["+Z"].size, align=(bd.Align.MIN, bd.Align.MIN, bd.Align.MIN))
+    # A feature seen from another side may be one the setups so far already cut: a step on the top
+    # edge is a floor seen from the top and a wall's floor seen from the side. Its own key differs,
+    # so it is only needed while its removal still holds material left by the setups chosen so far
+    # (a machinist would reject a flip and soft jaws to cut air: Haas walk, 2026-12-23).
+    left_after = blank - f1.back(outline["removal"]) if outline else blank
+
+    def needed(u, c, after) -> bool:
+        try:
+            x = after & frames[u].back(c["removal"])
+        except Exception:  # noqa: BLE001 - a failed boolean keeps the feature
+            return True
+        return x is not None and bool(x.solids()) and x.volume > VOL_TOL * 10
+
+    taken, per, chosen = set(), {}, []
+
+    def take(u):
+        nonlocal left_after
+        chosen.append(u)
+        per[u] = []
+        for c in cands[u]:
+            if c["key"] in taken or (len(chosen) > 1 and not needed(u, c, left_after)):
+                continue
+            taken.add(c["key"])
+            per[u].append(c)
+        for c in per[u]:
+            left_after = left_after - frames[u].back(c["removal"])
+
+    take(first)
+    while True:
+        left = {u: {c["key"] for c in cands[u] if c["key"] not in taken and needed(u, c, left_after)}
+                for u in usable if u not in chosen}
+        if not any(left.values()):
+            break
+        best = max(left, key=lambda u: (len(left[u]), round(foot[u], 3), -order[u]))
+        take(best)
+    # the part rebuilt from the setups: blank minus every cut; what is left over was not reached
     removed = {u: [frames[u].back(c["removal"]) for c in per[u]] for u in chosen}
     if outline:
         removed[first].insert(0, f1.back(outline["removal"]))

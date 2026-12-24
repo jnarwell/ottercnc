@@ -352,7 +352,7 @@ def design_one(setup: dict, first: dict, kind: str, floor_mm: float | None) -> t
                       f"{'this machine ±' + format(cl['floor_mm'], 'g') if cl.get('floor_known', True) else 'no machine picked yet, so not its error'}); the tightest, {cl['position_feature']}, allows ±{cl['position_mm']:g} mm",
               "source": f"OtterCNC's choice: locating on two walls takes the clearance out of the position; {pos_src}"}]
     base = {k: copy.deepcopy(v) for k, v in setup.items()
-            if k not in ("features", "stack", "fixture", "held", "frame", "up", "fixture_pick")}
+            if k not in ("features", "stack", "fixture", "held", "frame", "up", "fixture_pick", "faceoff")}
     fid = f"fx{setup['id']}"
     opts = options(setup, kind)
     if kind == "mill":
@@ -521,10 +521,193 @@ def _plate_boxes(L, W, zp, grip, B, th, c, around, mat="6061") -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- a mill: the part cut free in a vise
+# A vise holds the blank by its sides, so a cut-out (an outside profile through the whole part) cannot
+# go through the blank the vise holds: the tool would go into the parallels and the jaws. A machinist
+# leaves stock under the part for the vise and faces it off in a second operation, the part flipped
+# into soft jaws. On a mill OtterCNC does the same (Haas walk, 2026-12-23):
+FACEOFF_MM = 6.35         # 0.250 in left under the part: the blank is the part plus this. OtterCNC's choice,
+                          # the top of NILSSON's grip range, so the vise grips it with room to spare
+VISE_GRIP_MM = 3.175      # how much of it the vise jaws grip: 0.125 in, inside NILSSON's 0.100 to 0.250 in;
+                          # the deepest cut of the part then stays FACEOFF_MM - VISE_GRIP_MM above the jaws
+FLIP = {"+Z": "-Z", "-Z": "+Z", "+X": "-X", "-X": "+X", "+Y": "-Y", "-Y": "+Y"}
+NUMBERS["faceoff_mm"] = {"value": FACEOFF_MM, "source": f"OtterCNC's choice: the top of the grip range ({NILSSON})"}
+NUMBERS["vise_grip_mm"] = {"value": VISE_GRIP_MM, "source": NILSSON}
+
+
+def _outline_feature(setup: dict) -> dict | None:
+    """The setup's outside profile (the part's cut-out), when it has one."""
+    for f in setup.get("features") or []:
+        if f.get("kind") == "profile" and not f.get("suppressed") and (f.get("geometry") or {}).get("side", "outside") != "inside":
+            return f
+    return None
+
+
+def _outline_ring(f: dict) -> list[list[float]]:
+    g = f.get("geometry") or {}
+    if g.get("polygon"):
+        return [[float(x), float(y)] for x, y in g["polygon"]]
+    x0, y0, x1, y1 = (float(v) for v in g["rect"])
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+# How a part whose outline goes through it is held: the person's answer (intent/fixture.hold_question,
+# asked on the Plan step; the plan waits for it). Kept on the first setup as "outline_hold".
+#   softjaws  FACEOFF_MM under it; Setup 2 flips it into soft jaws OtterCNC designs, and faces it off
+#   vise      FACEOFF_MM under it; Setup 2 flips it onto parallels in the vise (a part with square sides)
+#   mine      FACEOFF_MM under it, one setup: the outline stops at the part's bottom, the person takes the
+#             rest off their own way
+#   blank     no stock added: the outline cuts through the blank on whatever Setup says is under it
+OUTLINE_HOLD = ("softjaws", "vise", "mine", "blank")
+
+
+def _case(doc: dict, kind: str) -> dict | None:
+    """The first setup when it is the face-off case (a mill, one part setup, an outside profile through
+    the part, held in a vise or not said yet), else None."""
+    if kind != "mill":
+        return None
+    setups = doc.get("setups") or []
+    parts = [s for s in setups if s.get("role") != "fixture"]
+    mine = [s for s in parts if s.get("faceoff")]
+    if not parts or len(parts) - len(mine) != 1 or len(mine) > 1:
+        return None
+    s0 = parts[0]
+    st0 = s0.get("stack") or {}
+    if (st0 and st0.get("under") != "auto" and st0.get("hold") != "vise") or st0.get("fixture"):
+        return None
+    ol = _outline_feature(s0)
+    stock = s0.get("stock") or {}
+    part_z = float(stock.get("z") or 0) + float(stock.get("top") or 0)
+    if ol is None or part_z <= 0 or float(ol.get("depth") or 0) < part_z - 1e-6:
+        return None
+    choice = s0.get("outline_hold")
+    if choice not in OUTLINE_HOLD:
+        choice = "blank" if s0.get("faceoff") is False else None
+    return {"s0": s0, "st0": st0, "ol": ol, "part_z": part_z, "bottom": float(stock.get("bottom") or 0),
+            "mine": mine, "choice": choice}
+
+
+def _rect(ring: list) -> bool:
+    """An outline with square sides a vise can hold flipped (an axis-aligned rectangle)."""
+    pts = [tuple(p) for p in ring]
+    if len(pts) != 4:
+        return False
+    xs, ys = sorted({round(p[0], 4) for p in pts}), sorted({round(p[1], 4) for p in pts})
+    return len(xs) == 2 and len(ys) == 2
+
+
+def hold_question(doc: dict, kind: str) -> dict | None:
+    """The question the Plan step asks before a mill plans a part whose outline goes through it:
+    how it is held (OUTLINE_HOLD), with the options this part allows and the answer so far (None:
+    not answered, the plan waits). None when there is nothing to ask (a router, a part not cut out,
+    a blank the person set the bottom of themselves)."""
+    c = _case(doc, kind)
+    if c is None:
+        return None
+    if c["choice"] is None and c["bottom"] and c["bottom"] != FACEOFF_MM and not c["mine"]:
+        return None
+    opts = [o for o in OUTLINE_HOLD if o != "vise" or _rect(_outline_ring(c["ol"]))]
+    return {"key": "outline_hold", "setup": c["s0"].get("id"), "answer": c["choice"], "options": opts,
+            "faceoff_mm": FACEOFF_MM, "part_mm": c["part_z"], "outline": c["ol"].get("name") or c["ol"].get("id")}
+
+
+def faceoff(doc: dict, kind: str) -> dict:
+    """On a mill, a one-setup part cut out of a blank held in a vise is held the way the person
+    answered (outline_hold, hold_question): FACEOFF_MM of stock under it (the vise grips VISE_GRIP_MM
+    of that) and a second setup, flipped, that faces that stock off to the part's thickness, held in
+    the soft jaws design() then makes for it or in the vise; or the stock left and no second setup;
+    or nothing added. Not answered: nothing is added (the plan waits for the answer). The stack the
+    first setup is planned with is set to match when the person has not set one. Anything else
+    comes back unchanged: a router, a part already in several setups, a setup held another way."""
+    c = _case(doc, kind)
+    if c is None:
+        if kind != "mill":
+            return doc
+        parts = [s for s in (doc.get("setups") or []) if s.get("role") != "fixture"]
+        return _drop_faceoff(doc) if any(s.get("faceoff") for s in parts) else doc
+    s0, st0, ol, part_z, mine, choice = c["s0"], c["st0"], c["ol"], c["part_z"], c["mine"], c["choice"]
+    bottom = c["bottom"]
+    if choice is None and bottom and bottom != FACEOFF_MM and not mine:
+        return doc   # a bottom the person set: their blank, their plan
+    if choice in (None, "blank"):
+        return _drop_faceoff(doc) if mine or bottom == FACEOFF_MM else doc
+    stock = s0.get("stock") or {}
+    out = copy.deepcopy(doc)
+    s0 = next(s for s in out["setups"] if s.get("id") == s0["id"])
+    s0["stock"] = {**s0["stock"], "bottom": FACEOFF_MM}
+    fr = stock_frame(s0)
+    if not st0 or st0.get("under") == "auto":
+        w = min(3.175, fr["y"] / 4)   # intent.stack.PARALLEL_W_MM
+        s0["stack"] = {"version": 1, "under": "parallels", "hold": "vise", "through": "skin",
+                       "above_jaws_mm": _r(fr["z"] - VISE_GRIP_MM, 3),
+                       "parallels": [{"y0": 0.0, "y1": _r(w, 3), "height_mm": 12.7},
+                                     {"y0": _r(fr["y"] - w, 3), "y1": _r(fr["y"], 3), "height_mm": 12.7}],
+                       "around": []}
+    if choice == "mine":   # one setup: the stock under the part stays for the person to take off
+        gone = {s["id"] for s in mine}
+        out["setups"] = [s for s in out["setups"] if s["id"] not in gone and s.get("serves") not in gone]
+        return out
+    ring = _outline_ring(ol)
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    L, W = max(xs) - min(xs), max(ys) - min(ys)
+    # turned over about X: the part's front stays at the front, its bottom comes up
+    prof = [[_r(x - min(xs)), _r(max(ys) - y)] for x, y in reversed(ring)]
+    zt = part_z + FACEOFF_MM
+    sd = float(stock.get("sides") or 0) if stock.get("mode") == "model" else max(0.0, (fr["x"] - L) / 2)
+    from studioapi.draft import feature
+    face = feature("face", "Face to thickness", {"rect": [_r(-sd), _r(-sd), _r(L + sd), _r(W + sd)]}, FACEOFF_MM,
+                   "tolerance", "fixture")
+    face["intent"] = {**face["intent"], "position_mm": position_default(L, W)}
+    old = mine[0] if mine else None
+    if old is not None:
+        face["id"] = ((old.get("features") or [{}])[0]).get("id", face["id"])
+    sid = old["id"] if old else f"{s0['id']}-faceoff"
+    up = FLIP.get(s0.get("up") or "+Z", "-Z")
+    words = {"+Z": "top", "-Z": "bottom", "+X": "right", "-X": "left", "+Y": "back", "-Y": "front"}
+    new = {**copy.deepcopy({k: v for k, v in s0.items()
+                            if k not in ("features", "stack", "fixture", "faceoff", "frame", "outline_hold")}),
+           "id": sid, "name": f"Setup 2 ({words[up]} face up)", "role": "part", "faceoff": True, "up": up,
+           "stock": {**s0["stock"], "mode": "fixed", "x": _r(L), "y": _r(W), "z": _r(zt), "sides": 0, "top": 0, "bottom": 0},
+           "features": [face],
+           "post": {**(s0.get("post") or {}), "program": f"{(s0.get('post') or {}).get('program', '1001')}-op2",
+                    "comment": f"{words[up]} face up: face to thickness"}}
+    if choice == "softjaws":
+        new["held"] = {"x": _r(L), "y": _r(W), "z": _r(zt), "band_mm": min(6.35, zt), "profile": prof, "holes": []}
+        new["stack"] = (old or {}).get("stack") if old is not None and old.get("held") else {"version": 1, "under": "auto"}
+    else:  # flipped onto two parallels in the vise, gripped by its machined sides below the face-off
+        grip = max(GRIP_MIN_MM, min(zt - FACEOFF_MM - 1.0, 0.5 * zt))
+        w = min(3.175, W / 4)
+        keep = (old or {}).get("stack") if old is not None and not old.get("held") else None
+        new["stack"] = keep or {"version": 1, "under": "parallels", "hold": "vise", "through": "skin",
+                                "above_jaws_mm": _r(zt - grip, 3),
+                                "parallels": [{"y0": 0.0, "y1": _r(w, 3), "height_mm": 12.7},
+                                              {"y0": _r(W - w, 3), "y1": _r(W, 3), "height_mm": 12.7}],
+                                "around": []}
+    if old is not None:   # in its place, so design() finds the jaws it made before and keeps their plan
+        out["setups"] = [new if s.get("faceoff") and s.get("role") != "fixture" else s for s in out["setups"]]
+        if choice == "vise":   # no jaws for a setup held in the vise
+            out["setups"] = [s for s in out["setups"] if s.get("serves") != sid]
+    else:
+        out["setups"].append(new)
+    return out
+
+
+def _drop_faceoff(doc: dict) -> dict:
+    out = copy.deepcopy(doc)
+    gone = {s["id"] for s in out["setups"] if s.get("faceoff")}
+    out["setups"] = [s for s in out["setups"] if s["id"] not in gone and s.get("serves") not in gone]
+    for s in out["setups"]:
+        if s.get("role") != "fixture" and not s.get("faceoff") and float((s.get("stock") or {}).get("bottom") or 0) == FACEOFF_MM:
+            s["stock"] = {**s["stock"], "bottom": 0}
+    return out
+
+
 def design(doc: dict, kind: str, floor_mm: float | None) -> tuple[dict, list[str]]:
     """A new document: a fixture setup before every part setup that has "held", and that setup's
     stack set from it; refusals on the setup as fixture.refused. Old one-setup jobs come back
-    unchanged. A fixture whose features did not change keeps its plan; one that did is stale."""
+    unchanged, except on a mill, where a part cut out of a vise-held blank gets its face-off setup
+    first (faceoff). A fixture whose features did not change keeps its plan; one that did is stale."""
+    doc = faceoff(doc, kind)
     setups = doc.get("setups") or []
     if not any(s.get("held") for s in setups):
         return doc, []

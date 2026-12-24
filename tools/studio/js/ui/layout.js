@@ -68,7 +68,7 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
       b.addEventListener('dblclick', () => { maxed = !maxed; sizes = { ...sizes, dock: maxed ? 480 : DEFAULTS.dock }; apply(); });
       return b;
     }), h('span', { class: 'spacer' }),
-    h('button', { class: 'ib sm', type: 'button', 'aria-label': flags.dock ? 'Collapse dock (Ctrl+J)' : 'Expand dock (Ctrl+J)', 'data-tip': 'Collapse / expand (Ctrl+J)', onclick: () => toggle('dock') },
+    h('button', { class: 'ib sm', type: 'button', 'aria-label': flags.dock ? 'Hide the bottom panel (Ctrl+J)' : 'Show the bottom panel (Ctrl+J)', 'data-tip': 'Hide or show the bottom panel (Ctrl+J)', onclick: () => toggle('dock') },
       icon(flags.dock ? 'chevdown' : 'chevron', 14)));
     const body = $('dockBody');
     body.replaceChildren();

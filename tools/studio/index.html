@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/mfg.css">
 <link rel="stylesheet" href="css/flow.css">
 <link rel="stylesheet" href="css/features.css">
+<link rel="stylesheet" href="css/setup.css">
 </head>
 <body>
 <div id="app">
@@ -23,7 +24,6 @@
     </div>
     <div class="tb-right">
       <div id="approvalHost"></div>
-      <button class="ib" id="bell" data-tip="Notifications" aria-label="Notifications"><i data-i="bell"></i><span class="dot" hidden></span></button>
       <div id="machineSwitch"></div>
       <span id="stateChip" class="state-chip" role="status"><i></i><b>Connecting</b></span>
       <button id="stop" class="stop" data-tip="STOP: feed hold + reset (Esc while anything can move). Home again afterwards." aria-label="STOP"><span class="sq"></span>STOP</button>
@@ -32,7 +32,7 @@
   <nav id="toolbar" aria-label="Commands"></nav>
   <div id="body">
     <aside id="browser" aria-label="Browser">
-      <div class="panehead"><span id="browserTitle">Browser</span><button class="ib sm" id="browserMore" aria-label="Browser options"><i data-i="more"></i></button></div>
+      <div class="panehead"><span id="browserTitle">Browser</span></div>
       <div id="browserBody" class="scroll"></div>
       <div class="hsplit" data-split="browserLower" hidden></div>
       <div id="browserLower" class="scroll" hidden></div>
@@ -42,7 +42,6 @@
       <div id="scene"></div><canvas id="overlay"></canvas><div id="labels"></div>
       <div id="center" hidden></div>
       <div id="viewcube"></div>
-      <div id="navbar"></div>
       <div id="legend" hidden></div>
       <div id="readout" hidden></div>
       <div id="pips"></div>

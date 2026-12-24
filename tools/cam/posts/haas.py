@@ -103,7 +103,8 @@ class _Block:
         tb, fm = self.tb, self.fm
         x0, y0 = _first_xy(tb)
         self.xy_mm = (x0, y0)
-        self.out += [comment(f"T{tb.number} {tb.name or tb.plan_tool}"), f"T{tb.number} M06",
+        what = f"T{tb.number} {tb.name or tb.plan_tool}" + (f" - {tb.does}" if tb.does else "")
+        self.out += [comment(what), f"T{tb.number} M06",
                      f"G00 G90 {self.p.work_offset} X{fm.c(x0)} Y{fm.c(y0)}", f"S{tb.rpm:.0f} M03"]
         self.pos.update(X=fm.c(x0), Y=fm.c(y0))
         cool = COOLANT_ON[tb.coolant]

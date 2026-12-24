@@ -6,8 +6,6 @@
 //              re-entry (retract, XY, spindle prompt, plunge): POST /api/job/run {from_line}.
 //   Demos      placed and sized before planning (cx, cy and the demo's own params); refused here
 //              with a reason and a fix when the shape leaves the homed box, and by the server anyway.
-//   Sequence   a list of moves (the server's step kinds) planned by /api/move/plan {steps},
-//              saved sets in this browser.
 import { h, icon, fmt } from '../core/dom.js';
 import { segmented, chips, stepper, button } from '../ui/components.js';
 import { toast, holdToConfirm } from '../ui/overlay.js';
@@ -15,12 +13,6 @@ import { toast, holdToConfirm } from '../ui/overlay.js';
 const MDI_HISTORY = 50;
 const DEMO_NUM = ['size', 'dia', 'feed', 'depth', 'step', 'above', 'dwell_s', 'margin'];
 const DEMO_LIMITS = { size: [1, 400], dia: [2, 400], feed: [10, 10000], depth: [0.1, 50], step: [0.05, 50], above: [0.5, 50], dwell_s: [0, 10], margin: [0, 20] };
-const SEQ_KINDS = [
-  { value: 'to', label: 'To', axes: ['x', 'y', 'z'] }, { value: 'xy', label: 'XY', axes: ['x', 'y'] },
-  { value: 'lift', label: 'Lift', axes: ['z'] }, { value: 'down', label: 'Down', axes: ['z'] },
-  { value: 'by', label: 'By', axes: ['dx', 'dy', 'dz'] }, { value: 'wait', label: 'Wait', axes: ['s'] },
-];
-const SETS_KEY = 'studio.seq.sets';
 
 export function createTools(app, run, onChange) {
   const tw = () => app.getState().twin || {};
@@ -175,54 +167,8 @@ export function createTools(app, run, onChange) {
       button('Preview', { icon: 'simulate', kind: 'primary', disabled: f.why ? f.why : '', onClick: previewDemo }));
   }
 
-  // ================================================================ sequence
-  let seq = loadSeq();
-  function loadSeq() { try { const v = JSON.parse(localStorage.getItem('studio.seq.v1') || 'null'); return v && Array.isArray(v.steps) ? v : { name: 'Sequence', frame: 'machine', steps: [] }; } catch { return { name: 'Sequence', frame: 'machine', steps: [] }; } }
-  function saveSeq(n) { seq = n; localStorage.setItem('studio.seq.v1', JSON.stringify(seq)); paintSeq(); }
-  const sets = () => { try { const v = JSON.parse(localStorage.getItem(SETS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
-  let seqHost = null;
-  function newStep(kind) {
-    const t = tw(), p = (seq.frame === 'work' ? t.wpos : t.mpos) || [0, 0, 0];
-    const k = SEQ_KINDS.find(x => x.value === kind);
-    const st = { kind };
-    for (const a of k.axes) st[a] = a === 's' ? 1 : a.startsWith('d') ? 0 : p['xyz'.indexOf(a)];
-    return st;
-  }
-  function stepRow(st, i) {
-    const k = SEQ_KINDS.find(x => x.value === st.kind);
-    const upd = (key, v) => saveSeq({ ...seq, steps: seq.steps.map((s, j) => (j === i ? { ...s, [key]: v } : s)) });
-    const move = d => { const s = [...seq.steps]; const [x] = s.splice(i, 1); s.splice(Math.max(0, Math.min(s.length, i + d)), 0, x); saveSeq({ ...seq, steps: s }); };
-    return h('div', { class: 'seqrow' }, h('span', { class: 'mono dim' }, String(i + 1)), h('b', {}, k.label),
-      ...k.axes.map(a => stepper({ value: st[a], step: a === 's' ? 0.5 : 1, unit: a === 's' ? 's' : 'mm', digits: a === 's' ? 1 : 2, label: `${k.label} ${a}`, width: '92px', onChange: v => upd(a, v) })),
-      st.kind !== 'wait' ? stepper({ value: st.feed ?? null, step: 100, min: 10, unit: 'F', digits: 0, label: 'Feed (empty = default)', allowEmpty: true, placeholder: 'feed', width: '84px', onChange: v => upd('feed', v ?? undefined) }) : null,
-      h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Up', onclick: () => move(-1) }, icon('chevup', 12)),
-      h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Down', onclick: () => move(1) }, icon('chevdown', 12)),
-      h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Delete step', onclick: () => saveSeq({ ...seq, steps: seq.steps.filter((_, j) => j !== i) }) }, icon('trash', 12)));
-  }
-  function seqPane(host) {
-    seqHost = host;
-    paintSeq();
-  }
-  function paintSeq() {
-    if (!seqHost || !seqHost.isConnected) return;
-    const add = chips(SEQ_KINDS.map(k => ({ value: k.value, label: `+ ${k.label}` })), null, v => saveSeq({ ...seq, steps: [...seq.steps, newStep(v)] }), { label: 'Add a step' });
-    const frame = segmented([{ value: 'machine', label: 'Machine' }, { value: 'work', label: 'Work' }], seq.frame, v => saveSeq({ ...seq, frame: v }), { label: 'Coordinates' });
-    const name = h('input', { class: 'tin', type: 'text', value: seq.name, maxlength: '60', 'aria-label': 'Sequence name' });
-    name.addEventListener('change', () => saveSeq({ ...seq, name: name.value.trim() || 'Sequence' }));
-    const saved = sets();
-    const body = (seq.steps || []).map((s, i) => s && s.kind ? s : null).filter(Boolean).map(s => Object.fromEntries(Object.entries(s).filter(([, v]) => v != null)));
-    seqHost.replaceChildren(...[h('div', { class: 'panebar' }, name, frame, h('span', { class: 'grow' }),
-      button('Save set', { icon: 'save', tip: 'Keep this sequence in this browser', disabled: seq.steps.length ? '' : 'empty', onClick: () => { const s = [...sets().filter(x => x.name !== seq.name), { ...seq }]; localStorage.setItem(SETS_KEY, JSON.stringify(s)); toast(`Saved "${seq.name}"`, 'ok'); paintSeq(); } }),
-      button('Clear', { kind: 'ghost', disabled: seq.steps.length ? '' : 'empty', onClick: () => saveSeq({ ...seq, steps: [] }) }),
-      button('Preview', { icon: 'simulate', kind: 'primary', disabled: seq.steps.length ? '' : 'add a step first', onClick: () => run.requestPlan({ path: '/api/move/plan', body: { name: seq.name, frame: seq.frame, steps: body }, title: seq.name, source: 'sequence' }) })),
-      saved.length ? h('div', { class: 'row wrap' }, h('span', { class: 'note' }, 'Saved:'), ...saved.map(x => h('button', { class: 'chip', type: 'button', onclick: () => saveSeq({ ...x }) }, x.name)),
-        h('button', { class: 'chip', type: 'button', 'data-tip': 'Delete the saved set with this name', onclick: () => { localStorage.setItem(SETS_KEY, JSON.stringify(sets().filter(x => x.name !== seq.name))); paintSeq(); } }, icon('trash', 12))) : null,
-      h('div', { class: 'seqlist scroll' }, seq.steps.length ? seq.steps.map(stepRow) : h('div', { class: 'empty' }, 'No steps. Add To / XY / Lift / Down / By / Wait; Preview plans it on the server; Run is in the Run section after the preview played.')),
-      h('div', { class: 'row seqadd' }, add)].filter(Boolean));
-  }
-
   return {
-    mdiView, sendMdi, resumeCard, openDemo, demoCard, seqPane, demoOpen: () => !!demoSet,
+    mdiView, sendMdi, resumeCard, openDemo, demoCard, demoOpen: () => !!demoSet,
     openResume() { resumeOpen = true; onChange(); },
     uiSig: () => [resumeLine, resumeMode, resumeOpen, ops && ops.ops && ops.ops.length, opsFor, demoSet],
     jobChanged() { const j = app.getState().jobStatus || {}; if (!j.loaded || j.id !== opsFor) { opsFor = ''; ops = null; resumeLine = null; } },

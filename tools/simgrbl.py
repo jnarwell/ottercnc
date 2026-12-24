@@ -39,8 +39,10 @@ OVR_STEP = {b"\x91": 10, b"\x92": -10, b"\x93": 1, b"\x94": -1}
 
 def settings_of(params: MachineParams) -> dict[int, float]:
     """What Grbl's $$ would report for these axes: $100-$102 steps/mm, $110-$112 max rate
-    (mm/min), $120-$122 acceleration (mm/s^2), $130-$132 travel (mm)."""
-    out: dict[int, float] = {}
+    (mm/min), $120-$122 acceleration (mm/s^2), $130-$132 travel (mm); and what the simulator does
+    about limits: $22=1 (it homes), $20=0 and $21=0 (it has no soft or hard limits), as a real Grbl
+    1.1 reports them (without them Get more said "Not known" for a machine that had just homed)."""
+    out: dict[int, float] = {20: 0, 21: 0, 22: 1}
     for i, a in enumerate(AXES):
         p = params.axis(a)
         out.update({100 + i: p.steps_per_mm, 110 + i: p.max_rate_mm_min, 120 + i: p.accel_mm_s2,
@@ -117,6 +119,10 @@ class SimGrbl(FakeGrbl):
         # set to a list to record (line, motor end, carriage) for every finished block: where the
         # tool really stopped (lost motion and all), for checking compensation end to end
         self.trace: list | None = None
+        # how long a feed hold reports Hold:1 (still decelerating) before Hold:0. 0 = at once (the
+        # default). Above grbl.STOP_WAIT_S it makes STOP reset mid-deceleration: ALARM:3, position
+        # lost, as on the real controller (gnea/grbl#413). The simulator's "unclean stop" switch.
+        self.hold_decel_s = 0.0
 
     # -- motion
     def _limits(self, deltas: list[float]) -> tuple[float, float]:
@@ -273,7 +279,7 @@ class SimGrbl(FakeGrbl):
         if self.state == "Alarm":
             state = "Alarm"
         elif self.hold_since is not None:
-            state = "Hold:0"
+            state = "Hold:1" if self.clock() - self.hold_since < self.hold_decel_s else "Hold:0"
         elif self.blocks:
             state = "Jog" if self.blocks[0].jog else "Run"
         else:
@@ -311,9 +317,21 @@ class SimGrbl(FakeGrbl):
                 self._stop_here()
             return
         if data == b"\x18":
+            # Grbl 1.1 (mc_reset): a reset while the steppers run aborts the cycle with ALARM:3 and
+            # the position is no longer trusted; a reset once stopped (Hold:0, Idle) keeps MPos and
+            # comes back Idle (the real Shapeoko, 2026-12-17 session-115539)
+            moving = bool(self.blocks) and (self.hold_since is None or self.clock() - self.hold_since < self.hold_decel_s)
             self._stop_here() if self.blocks else None
             self.hold_since, self.pending, self.feed_ovr = None, [], 100  # reset: overrides back to 100 %
-            super().write(data)
+            self.received.append("\x18")
+            if self.hung:
+                return
+            if moving:
+                self.out.put(b"ALARM:3\r\n")
+                self.state = "Alarm"
+            self.out.put(b"Grbl 1.1f ['$' for help]\r\n")
+            if self.state == "Alarm":
+                self.out.put(b"[MSG:'$H'|'$X' to unlock]\r\n")
             return
         if data == b"?":
             super().write(data)

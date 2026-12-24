@@ -5,6 +5,8 @@ cam/tools.py, which the solver and the chip-load maths use, says 3). This is the
 """
 from __future__ import annotations
 
+import re
+
 from cam.tools import TOOLS, Tool
 from intent import spec as SP
 
@@ -20,6 +22,11 @@ def _frac(mm: float) -> str:
     return f"{mm:g} mm"
 
 
+def _tag(key: str) -> str:
+    """The tool as a label shows it: a Haas's tools are already T<n> (not "TT5")."""
+    return str(key) if re.fullmatch(r"T\d+", str(key)) else f"T{key}"
+
+
 def describe(t: Tool) -> dict:
     cuts = [k for k in SP.KINDS
             if (t.kind == "vee" and k in ("engrave", "vcarve", "chamfer"))
@@ -27,7 +34,7 @@ def describe(t: Tool) -> dict:
     shape = f"{t.angle:g}° V" if t.kind == "vee" else t.kind
     return {"key": t.key, "name": t.name, "kind": t.kind, "dia_mm": t.dia, "flutes": t.flutes,
             "flute_len_mm": t.flute_len, "angle_deg": t.angle or None,
-            "label": f"T{t.key} · {_frac(t.dia)} {t.flutes}FL {shape}",
+            "label": f"{_tag(t.key)} · {_frac(t.dia)} {t.flutes}FL {shape}",
             "chart": {"feed_mm_min": t.feed, "plunge_mm_min": t.plunge, "doc_mm": t.doc, "stepover": t.stepover,
                       "material": "6061", "source": "cam/tools.py (Carbide 3D Shapeoko chart, scaled)"},
             "plans": cuts}
@@ -40,10 +47,14 @@ def tools() -> list[dict]:
 def _lib_row(e: dict) -> dict:
     from intent import toollib as TL
     t = TL.to_cam(e)
+    # a twist drill drills through holes, a spot drill starts them (intent/drilling.py: speeds from the
+    # drill maker's chart, so no end-mill chart row here)
+    word = {"drill": "drill", "spot": "spot drill"}.get(e["kind"], "drill")
     row = describe(t) if t.kind in ("flat", "vee", "ball") else {
         "key": t.key, "name": t.name, "kind": e["kind"], "dia_mm": t.dia, "flutes": t.flutes,
-        "flute_len_mm": t.flute_len, "angle_deg": None, "label": f"T{t.key} · {_frac(t.dia)} {t.flutes}FL drill",
-        "chart": None, "plans": []}
+        "flute_len_mm": t.flute_len, "angle_deg": e.get("angle_deg"),
+        "label": f"{_tag(t.key)} · {_frac(t.dia)} " + (f"{e['angle_deg']:g}° {word}" if e.get("angle_deg") else word),
+        "chart": None, "plans": ["bore"] if e["kind"] == "drill" else []}
     if e["kind"] == "chamfer":
         row["label"] = row["label"].replace(" V", " chamfer")
     return {**row, "kind": e["kind"], "name": e["name"], "in_library": True,
@@ -108,7 +119,10 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     ?machine=<id> (or "machine" in the body): a Haas's own library, from its control's tool table
     (edit kind, flutes, stick-out and so on; adding and removing happen at the control);
     POST /api/tools/<key>/measure {dia_mm?, stickout_mm?, runout_um?, by}; DELETE /api/tools/<key>;
-    POST /api/tools/check {tools: [keys], material?} -> {missing, for_material}."""
+    POST /api/tools/check {tools: [keys], material?} -> {missing, for_material};
+    POST /api/tools/shelf {keys: [catalog keys]}: the shop's cutters as chosen in setup;
+    {add: [key], remove: [key]}: one cutter on or off the shelf (Machines > Equipment on hand), the
+    rest of the library as it is."""
     from intent import toollib as TL
     b = body if isinstance(body, dict) else {}
     route = path[len("/api/tools"):].strip("/")
@@ -136,6 +150,15 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if b.get("material"):
                 out["for_material"] = TL.for_material(lib, str(b["material"]))
             return 200, out
+        if method == "POST" and route == "shelf":   # setup's shop page: the cutters on the shelf
+            keys = b.get("keys")
+            if keys is None and ("add" in b or "remove" in b):
+                add, rem = list(b.get("add") or []), set(b.get("remove") or [])
+                cur = [e["key"] for e in TL.load(TL.path_for(app))] if TL.path_for(app).exists() else []
+                keys = [k for k in dict.fromkeys(cur + add) if k not in rem and (k in TL.CATALOG or k in TL._EXTRA)]
+            lib = TL.set_shelf(TL.path_for(app), keys)
+            TL.sync(lib)
+            return 200, {"library": [e["key"] for e in lib]}
         if method == "POST" and not route:
             new = b.get("tool") if isinstance(b.get("tool"), dict) else b
             # the reach check trusts the flute length: a new cutter must say it (round 2, N3), a

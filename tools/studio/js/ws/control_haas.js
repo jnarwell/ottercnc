@@ -6,6 +6,7 @@ import { button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import { identityRows, optionChips, readAt } from '../views/machine_haas.js';
 import { haasWorkZero } from './dro.js';
+import { fmtLen } from './units.js';
 
 const STATE_CLS = { Run: 'run', Idle: 'ok', Hold: 'warn', Alarm: 'bad' };
 const CONF_CLS = { high: 'ok', medium: 'info', low: '' };
@@ -61,9 +62,11 @@ export function createHaas(app) {
 
   // values that change while a program runs: updated in place (refresh), so the panel and its
   // buttons are not rebuilt on every poll
+  // lengths in the person's units (Settings > Units): the control's own values are mm on the wire
+  const L = v => fmtLen(v, app.units(), 3);
   const LIVE = {
-    m0: s => fmt((s.machine_mm || [])[0], 3), m1: s => fmt((s.machine_mm || [])[1], 3), m2: s => fmt((s.machine_mm || [])[2], 3),
-    ...Object.fromEntries([0, 1, 2].map(i => [`w${i}`, (s, z) => { const v = (s.machine_mm || [])[i]; return z && z[i] != null && Number.isFinite(v) ? fmt(v - z[i], 3) : '-'; }])),
+    m0: s => L((s.machine_mm || [])[0]), m1: s => L((s.machine_mm || [])[1]), m2: s => L((s.machine_mm || [])[2]),
+    ...Object.fromEntries([0, 1, 2].map(i => [`w${i}`, (s, z) => { const v = (s.machine_mm || [])[i]; return z && z[i] != null && Number.isFinite(v) ? L(v - z[i]) : '-'; }])),
     rpm: s => `${fmt(s.rpm || 0, 0)} rpm`, load: s => (s.load_pct == null ? '-' : `${fmt(s.load_pct, 1)} %`),
     program: s => s.program || '-', parts: s => (s.parts == null ? '-' : String(s.parts)),
   };
@@ -94,7 +97,7 @@ export function createHaas(app) {
     return h('div', { class: 'lcnc haas' }, head,
       S.error ? h('div', { class: 'note bad' }, S.error) : null,
       (s.alarms || []).length ? sec('Alarms', h('div', {}, s.alarms.map(a => h('div', { class: 'note bad' }, a.text || `Alarm ${a.code}`)))) : null,
-      sec('Position (mm)', h('div', { class: 'pg pg3' }, h('div', { class: 'l' }), h('div', { class: 'l', 'data-tip': 'Machine coordinates (G53)' }, 'Machine'),
+      sec(`Position (${app.units()})`, h('div', { class: 'pg pg3' }, h('div', { class: 'l' }), h('div', { class: 'l', 'data-tip': 'Machine coordinates (G53)' }, 'Machine'),
         h('div', { class: 'l', 'data-tip': 'Machine minus the control\'s G54 and, on Z, the length offset of the tool in the spindle' }, 'Work G54'),
         ...['X', 'Y', 'Z'].flatMap((a, i) => [h('div', { class: 'l' }, h('b', { class: `ax-${a.toLowerCase()}` }, a)),
           h('div', { class: 'v mono', 'data-live': `m${i}` }, LIVE[`m${i}`](s, z)),
@@ -105,8 +108,8 @@ export function createHaas(app) {
         ...row('Tool', s.tool ? `T${s.tool}` : '-'),
         ...liveRow('Program', 'program', s, z),
         ...liveRow('Parts', 'parts', s, z, 'M30 counter #1'))),
-      sec('Tool offsets (mm)', toolTable(s.tool)),
-      sec('Work offsets (mm)', workOffsets()),
+      sec(`Tool offsets (${app.units()})`, toolTable(s.tool)),
+      sec(`Work offsets (${app.units()})`, workOffsets()),
       sec('Learned from cutting', learned(S.passive || {})),
       sec('Machine', about()));
   }
@@ -116,16 +119,16 @@ export function createHaas(app) {
     const ns = Object.keys(t).sort((a, b) => a - b);
     if (!ns.length) return h('div', { class: 'note muted' }, 'The control reported no tool offsets.');
     return h('table', { class: 'kvt', 'data-tip': at() }, h('tr', {}, h('th', {}, 'T'), h('th', { class: 'n' }, 'Length'), h('th', { class: 'n' }, 'Diameter')),
-      ns.map(n => { const r = t[n] || {}; const L = (r.length_mm ?? 0) + (r.length_wear_mm || 0), D = (r.diameter_mm ?? 0) + (r.diameter_wear_mm || 0);
+      ns.map(n => { const r = t[n] || {}; const Ln = (r.length_mm ?? 0) + (r.length_wear_mm || 0), D = (r.diameter_mm ?? 0) + (r.diameter_wear_mm || 0);
         return h('tr', { class: String(inSpindle) === n ? 'on' : '' }, h('td', {}, h('b', {}, `T${n}`), String(inSpindle) === n ? h('span', { class: 'muted' }, ' in spindle') : null),
-          h('td', { class: 'n mono' }, r.length_mm == null ? '-' : fmt(L, 3)), h('td', { class: 'n mono' }, r.diameter_mm == null ? '-' : fmt(D, 3))); }));
+          h('td', { class: 'n mono' }, r.length_mm == null ? '-' : fmtLen(Ln, app.units(), 3)), h('td', { class: 'n mono' }, r.diameter_mm == null ? '-' : fmtLen(D, app.units(), 3))); }));
   }
   function workOffsets() {
     const w = (control && control.work_offsets) || {};
     const gs = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'].filter(g => Array.isArray(w[g]));
     if (!gs.length) return h('div', { class: 'note muted' }, 'The control reported no work offsets.');
     return h('table', { class: 'kvt', 'data-tip': `${at()}. Set them at the control.` }, h('tr', {}, h('th', {}, ''), ...['X', 'Y', 'Z'].map(a => h('th', { class: 'n' }, a))),
-      gs.map(g => h('tr', {}, h('td', {}, h('b', {}, g)), ...w[g].slice(0, 3).map(v => h('td', { class: 'n mono' }, fmt(v, 3))))));
+      gs.map(g => h('tr', {}, h('td', {}, h('b', {}, g)), ...w[g].slice(0, 3).map(v => h('td', { class: 'n mono' }, fmtLen(v, app.units(), 3))))));
   }
   function learned(fit) {
     const ks = Object.keys(fit);
@@ -150,7 +153,7 @@ export function createHaas(app) {
   }
   const sig = () => {
     const S = getState().haas;
-    return JSON.stringify(S && [S.id, S.error, !!S.snapshot, S.snapshot && [S.snapshot.state, S.snapshot.alarms, S.snapshot.tool], S.passive, control && control.read_at]);
+    return JSON.stringify(S && [app.units(), S.id, S.error, !!S.snapshot, S.snapshot && [S.snapshot.state, S.snapshot.alarms, S.snapshot.tool], S.passive, control && control.read_at]);
   };
 
   return { current, start, stop, poll, inspector, sig, refresh };

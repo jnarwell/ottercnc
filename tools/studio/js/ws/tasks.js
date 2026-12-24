@@ -25,7 +25,7 @@ export function runTask(app, path, body, { poll = '/api/intent/tasks', onUpdate 
     if (ctl.id) await app.post(`${poll}/${ctl.id}/cancel`, {});
   };
   ctl.promise = (async () => {
-    onUpdate({ state: 'starting', progress: 0, stage: 'sending to the server', elapsed_s: 0, eta_s: null });
+    onUpdate({ state: 'starting', progress: 0, stage: 'starting', elapsed_s: 0, eta_s: null });
     const r = await app.post(path, { ...body, async: true });
     if (ctl.cancelled && r.ok && !(r.data && r.data.task)) return { ok: false, cancelled: true, error: 'cancelled' };
     if (!r.ok) return { ok: false, error: r.error, status: r.status };
@@ -57,7 +57,7 @@ export function taskBar(t, { label = 'Working', onCancel = null, compact = false
   const eta = t && t.eta_s != null && Number.isFinite(+t.eta_s) ? `about ${fmtSecs(+t.eta_s)} left` : p > 0.02 && t && t.elapsed_s ? `about ${fmtSecs((t.elapsed_s / p) * (1 - p))} left` : 'estimating time left';
   return h('div', { class: `taskbar${compact ? ' compact' : ''}`, role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(p * 100)) },
     h('div', { class: 'tb-head' }, h('b', {}, label), h('span', { class: 'tb-pct mono' }, `${Math.round(p * 100)}%`), h('span', { class: 'grow' }),
-      onCancel ? button('Cancel', { icon: 'close', kind: 'ghost', onClick: onCancel, tip: 'Stop this task on the server' }) : null),
+      onCancel ? button('Cancel', { icon: 'close', kind: 'ghost', onClick: onCancel, tip: 'Stop this task' }) : null),
     h('div', { class: 'tb-track' }, h('i', { style: { width: `${(p * 100).toFixed(1)}%` } })),
     h('div', { class: 'tb-foot note' }, h('span', { class: 'tb-stage' }, (t && t.stage) || 'starting'), h('span', { class: 'grow' }),
       h('span', { class: 'mono' }, `${fmtSecs(t ? t.elapsed_s : 0)} elapsed · ${eta}`)));
@@ -71,5 +71,5 @@ export async function soft(method, path, body) {
     let data = null;
     try { data = await r.json(); } catch { data = null; }
     return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data && (data.error || data.detail)) || `${r.status} ${r.statusText || ''}`.trim() };
-  } catch { return { ok: false, status: 0, data: null, error: 'server unreachable' }; }
+  } catch { return { ok: false, status: 0, data: null, error: 'OtterCNC is not answering' }; }
 }

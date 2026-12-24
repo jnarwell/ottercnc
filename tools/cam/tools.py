@@ -14,11 +14,11 @@ from dataclasses import dataclass
 class Tool:
     key: str
     name: str
-    kind: str  # "flat", "vee" or "ball"
+    kind: str  # "flat", "vee", "ball", "drill" (twist drill) or "spot" (spot drill)
     dia: float  # mm: cutting diameter (vee: largest diameter)
     flutes: int
     flute_len: float  # mm
-    angle: float = 0.0  # vee: included angle, degrees
+    angle: float = 0.0  # vee: included angle; drill / spot: point angle, degrees
     # cutting data for 6061 (mm, mm/min)
     feed: float = 600.0
     plunge: float = 150.0
@@ -32,6 +32,7 @@ class Tool:
     helix_deg: float | None = None     # recorded only: no effect on the plan yet
     compliance_mm_per_n: float | None = None  # measured on this assembly (Learn), at stickout_mm
     compliance_source: str = ""
+    tool_material: str = ""            # carbide | HSS | cobalt | diamond (the library's); "" = not recorded
 
     @property
     def r(self) -> float:

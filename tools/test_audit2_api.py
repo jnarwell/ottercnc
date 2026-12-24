@@ -125,7 +125,7 @@ def test_launch_link_works_once(gated):
 def test_c17_refusal_names_the_real_menu_item(gated):
     port, _ = gated
     code, raw, _ = _raw(port, "GET", "/api/agent/status")
-    assert b"Help > AI assistant" in raw and b"Connect an assistant" not in raw
+    assert b"Settings > AI assistant" in raw and b"Connect an assistant" not in raw
 
 
 # ---------------------------------------------------------------- C13: no owner's machine id by default

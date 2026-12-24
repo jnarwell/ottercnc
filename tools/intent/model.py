@@ -61,6 +61,8 @@ RESTS_ON = {
     # dial 1), held as rpm changes; no measured force or chatter model for V-bits yet
     "chip_chart": ["tool library (cam/tools.py)", "spindle_dial_rpm"],
     "pin": ["the feature's pin (your choice)"],
+    # twist and spot drills: the drill maker's chart speed and feed (intent/drilling.py), no force model
+    "drill_chart": ["drill maker's chart (intent/drilling.py)", "spindle_max_rpm"],
 }
 
 

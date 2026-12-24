@@ -15,6 +15,7 @@ from typing import Callable
 
 import machine_rules
 import speeds
+import stoprec
 from grbl import GrblLink
 from policy import Limits, Policy
 from safety import SafetyAbort, Watchdog, connect_gate, settled_position
@@ -43,19 +44,19 @@ def homed_box(home: tuple[float, float, float], rules=None) -> dict[str, tuple[f
     return out
 
 
-# ---- STOP and position: the single switch point (OWNER'S OPEN DECISION, docs/prior-art/
-# proposed-patches-senders.md P13). STOP waits for the hold to finish before the soft reset
-# (grbl.GrblLink.stop_now, firmware P4), so after a clean stop Grbl keeps MPos and homing and work
-# zero COULD survive it (CNCjs #137). Today's design forgets both after every STOP or trip, and
-# re-arm leaves the machine un-homed. False = today's behaviour. Flipping it is Jamie's call, and
-# would also need the watchdog's box restored on re-arm and tests for a STOP mid-job.
-KEEP_POSITION_AFTER_STOP = False
+# ---- STOP and position: the single switch point (docs/prior-art/proposed-patches-senders.md P13).
+# STOP waits for the hold to finish before the soft reset (grbl.GrblLink.stop_now, firmware P4), so
+# after a clean stop Grbl keeps MPos, and homing and work zero survive it (CNCjs #137). Decided by
+# Jamie 2026-12-23: "capture place and carry it forward". Only a stop the record calls clean
+# (stoprec.classify: the hold finished, no alarm, same position after the reset) keeps them; any
+# other stop forgets both and re-arm leaves the machine un-homed, as before. False = forget always.
+KEEP_POSITION_AFTER_STOP = True
 
 
-def stop_keeps_position(link) -> bool:
-    """Whether a re-arm after STOP may keep homing and work zero. Never after an alarm (ALARM:3 =
-    reset while moving, ALARM:1/2 = limit): position is lost then whatever the decision."""
-    if not KEEP_POSITION_AFTER_STOP:
+def stop_keeps_position(link, record: dict | None = None) -> bool:
+    """Whether a re-arm after STOP may keep homing and work zero: the last stop's record says clean,
+    and no alarm is in force now (ALARM:3 = reset while moving, ALARM:1/2 = limit)."""
+    if not KEEP_POSITION_AFTER_STOP or record is None or record.get("clean") is not True:
         return False
     return link is not None and link.alarm is None and getattr(link, "critical", None) is None
 
@@ -65,9 +66,8 @@ def stop_keeps_position(link) -> bool:
 # Configuring one means: a probe entry in the machine profile, a policy that admits exactly the
 # probing.probe_plan lines, and the same connect / box / watchdog gates as any move.
 PROBE_CONFIGURED = False
-PROBE_WHY = ("Probing is off in this version of Studio: it never sends probe moves (G38.2). Record your "
-             "BitSetter or touch plate in Machines > Probe to see what enabling it would do. Zero Z by paper "
-             "or Zero meanwhile.")
+PROBE_WHY = ("Probing is off in this version of OtterCNC: it never sends probe moves (G38.2). Zero Z by paper "
+             "or with Zero Z here meanwhile.")
 
 
 def probe_why() -> str:
@@ -195,6 +195,16 @@ class MachineService:
         # "air cut done" and "preview watched" records on it, so they expire then.
         self.epoch = 0
         self.epoch_why = "start"
+        # stop records (stoprec.py): the last one, the app's context for a new one, who wants them
+        self.last_stop: dict | None = None
+        self.stop_context: Callable[[dict, int], dict] | None = None  # (stop event, epoch): on the stopping thread
+        self.stop_listeners: list[Callable[[dict, dict], None]] = []  # (record, context) once classified
+        self._stop_reason: str | None = None
+        self._stop_epoch: int | None = None  # the epoch before STOP bumped it: what the gates were keyed on
+        self._stop_done = threading.Event()
+        self._stop_done.set()
+        self.lost_since_home = False  # a stop that was not clean, and no $H since: nothing may keep position
+        self.homes = 0  # successful $H so far: a resume after a stop that lost position needs one more
 
     def bump_epoch(self, why: str) -> None:
         self.epoch += 1
@@ -225,6 +235,8 @@ class MachineService:
 
     # ---- connection
     def connect(self) -> None:
+        if self.link is not None and self.st.connected:
+            return   # already connected: there is nothing to open (every caller wants "be connected"; a 409 here was noise)
         self._begin("connect")
         try:
             if self.link is not None:
@@ -245,6 +257,7 @@ class MachineService:
             self.jog_policy = self._jog_policy(False)
             link.policy = self.jog_policy
             self.link = link
+            link.on_stop = self._on_stop
             self.wd = Watchdog(link, period=self.period)
             self.wd.start()
             self.st.connected, self.st.last_error = True, None
@@ -313,12 +326,55 @@ class MachineService:
         """Feed hold + soft reset now, whatever else is happening."""
         if self.link is None or self.link.t is None:
             return
+        self._stop_epoch, self._stop_reason = self.epoch, reason
         self.bump_epoch("STOP")
         if self.wd is not None and self.wd.is_alive():
             self.wd.trip(reason)
         else:
             self.link.stop_now()
         self.note(f"STOP: {reason}")
+
+    def _on_stop(self, ev: dict) -> None:
+        """grbl.stop_now has sent the reset: capture what was running now (on the stopping thread,
+        before anything moves on), then classify and record it on a thread of its own."""
+        link = self.link
+        if not self._stop_done.is_set():  # a second reset while the first is being recorded (STOP pressed
+            self.note(f"STOP again ({ev.get('outcome')}) while the last stop is being recorded")  # twice, abort + STOP)
+            return
+        reason = (self.wd.tripped if self.wd is not None and self.wd.tripped else None) or self._stop_reason or "STOP"
+        self._stop_reason = None
+        epoch = self._stop_epoch if self._stop_epoch is not None else self.epoch
+        self._stop_epoch = None
+        ctx: dict = {"work_zero": dict(self.work_zero), "homed": self.box is not None, "epoch": epoch,
+                     "homes": self.homes}
+        if self.stop_context is not None:
+            try:
+                ctx.update(self.stop_context(ev, epoch) or {})
+            except Exception as exc:  # the record is never in the way of the stop
+                self.note(f"stop record: context failed: {exc!r}")
+        self._stop_done.clear()
+
+        def work() -> None:
+            try:
+                after = stoprec.settle(link, ev) if link is not None else None
+                since = list(link.messages[ev.get("n_msgs", 0):]) if link is not None else []
+                clean, why = stoprec.classify(ev, after, since, getattr(link, "critical", None))
+                if clean and self.lost_since_home:
+                    clean, why = False, "an earlier stop lost position and the machine has not been homed since"
+                rec = stoprec.build(ev, reason, ctx, clean, why, after)
+                if not clean:
+                    self.lost_since_home = True
+                self.last_stop = rec
+                self.note(f"STOP record {rec['id']}: {'clean' if clean else 'NOT clean (' + why + ')'}; "
+                          f"{stoprec.words(rec)}; by {rec['by']} ({reason})")
+                for fn in list(self.stop_listeners):
+                    try:
+                        fn(rec, ctx)
+                    except Exception as exc:
+                        self.note(f"stop record: listener failed: {exc!r}")
+            finally:
+                self._stop_done.set()
+        threading.Thread(target=work, daemon=True, name="stop-record").start()
 
     def rearm(self) -> None:
         """After a STOP or trip: prove the machine is still, then watch again."""
@@ -333,9 +389,15 @@ class MachineService:
                 seen.append(self.link.status)
             if any(s is None for s in seen) or len({s.mpos for s in seen}) != 1:
                 raise SafetyAbort("machine not still; not re-arming")
-            if not stop_keeps_position(self.link):  # the STOP decision lives in this one place
-                self._unhome("STOP or watchdog trip resets the controller")
+            self._stop_done.wait(stoprec.SETTLE_S + 1.0)  # the last stop's record is classified first
+            keep = stop_keeps_position(self.link, self.last_stop) and not self.lost_since_home  # the STOP decision lives in this one place
+            if not keep:
+                self._unhome("STOP or watchdog trip reset the controller" if self.last_stop is None
+                             else f"the stop may have lost position: {self.last_stop.get('why_not_clean') or 'not known'}")
             self.wd = Watchdog(self.link, period=self.period)
+            if keep:
+                self.wd.box = self.box  # the homed box still names the same places
+                self.note("clean stop: homing and work zero kept")
             self.wd.start()
             self.bump_epoch("re-arm")
             self.note(f"re-armed at MPos {seen[-1].mpos}")
@@ -415,6 +477,8 @@ class MachineService:
                 wd.box = self.box
             self.jog_policy = self._jog_policy(True)
             link.policy = self.jog_policy
+            self.homes += 1
+            self.lost_since_home = False
             self.note(f"homed: MPos {s.mpos}; allowed X {self.box['X'][0]:.0f}..{self.box['X'][1]:.0f}, "
                       f"Y {self.box['Y'][0]:.0f}..{self.box['Y'][1]:.0f} ({rules.label()}), "
                       f"Z {self.box['Z'][0]:.0f}..{self.box['Z'][1]:.0f}")
@@ -758,6 +822,7 @@ class MachineService:
             "speeds": self.speed_status(),
             "hold_jog": self.holdjog.status(),
             "jog_room": self.jog_room(),
-            "epoch": self.epoch, "epoch_why": self.epoch_why,
+            "epoch": self.epoch, "epoch_why": self.epoch_why, "homes": self.homes,
+            "last_stop": self.last_stop,
             "session_dir": str(self.session_dir) if self.session_dir else None,
         }

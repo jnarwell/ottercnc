@@ -1,4 +1,4 @@
-// Floating things: popovers, tooltips, context menus, toasts + notification history, the modal
+// Floating things: popovers, tooltips, context menus, toasts, the modal
 // (blocking choices only, never over STOP) and hold-to-confirm (every start of real motion).
 import { h, icon } from '../core/dom.js';
 import * as C from '../core/commands.js';
@@ -112,9 +112,7 @@ export function menu(items, anchor, { at = null, align } = {}) {
   return el;
 }
 
-// ---------------------------------------------------------------- toasts + notification centre
-const history = [];
-const histListeners = new Set();
+// ---------------------------------------------------------------- toasts
 // every toast leaves on its own: errors stay longest, a pointer over one holds it; the same message
 // again counts up on the one already shown instead of stacking a copy. Only an explicit
 // sticky: true (a STOP that Studio cannot carry out itself) waits for the person.
@@ -131,7 +129,6 @@ export function toast(text, kind = 'info', { title = '', sticky = false, actions
     if (c) { c.textContent = `×${n}`; c.hidden = false; }
     host.append(same);   // the newest is at the bottom of the stack
     same._arm && same._arm();
-    note(text, kind, title);
     return same;
   }
   const close = iconBtn('close', 'Dismiss', () => el.remove());
@@ -147,16 +144,8 @@ export function toast(text, kind = 'info', { title = '', sticky = false, actions
     el.addEventListener('pointerleave', () => el._arm());
     el._arm();
   }
-  note(text, kind, title);
   return el;
 }
-function note(text, kind, title) {
-  history.unshift({ t: new Date(), text, kind, title });
-  history.length = Math.min(history.length, 100);
-  histListeners.forEach(fn => fn(history[0]));
-}
-export const notifications = () => history.slice();
-export function onNotify(fn) { histListeners.add(fn); }
 function iconBtn(ic, label, fn) { return h('button', { class: 'ib sm', type: 'button', 'aria-label': label, onclick: fn }, icon(ic, 14)); }
 
 // ---------------------------------------------------------------- modal

@@ -359,7 +359,7 @@ export function setupSheet(app, plan, doc, setup) {
     h('div', {}, `${new Date().toISOString().slice(0, 10)} · machine ${plan.machine} · profile ${plan.profile_fingerprint}`),
     h('h2', {}, 'Stock and zero'),
     h('div', {}, `${fmt(fr.x, 1)} × ${fmt(fr.y, 1)} × ${fmt(fr.z, 1)} mm ${setup.stock.material}${setup.stock.mode === 'model' ? ` (from the model, +${setup.stock.sides} sides, +${setup.stock.top} top)` : ''}.`),
-    h('div', {}, `Work zero (${setup.post.wcs || 'G54'}): ${originLabel(setup.wcs)}.${!echoed && !wcsIsDefault(setup) ? ' This server posts from the stock top front-left corner: zero the machine there.' : ''}`),
+    h('div', {}, `Work zero (${setup.post.wcs || 'G54'}): ${originLabel(setup.wcs)}.${!echoed && !wcsIsDefault(setup) ? ' OtterCNC writes the program from the stock top front-left corner: zero the machine there.' : ''}`),
     h('div', {}, `Clearance ${setup.heights.clearance} mm, retract ${setup.heights.retract} mm above the stock top.`),
     h('h2', {}, 'Tools'), h('div', {}, (plan.jobs || []).map(j => `T${j.tool} (${toolLabel(j.tool)}; dials ${Array.isArray(j.dials) ? j.dials.join(' → ') : j.dials}, ${j.moves} moves)`).join(' · ')),
     h('h2', {}, 'Features'), h('table', { class: 'kvt' }, h('tr', {}, ['Feature', 'Kind', 'Tol mm', 'Choice', 'Pred. error', 'Binding', 'Time'].map(x => h('th', {}, x))), rows),

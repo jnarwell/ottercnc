@@ -9,7 +9,7 @@ import { button } from '../ui/components.js';
 
 const POLL_MS = 1500;
 
-export function createGuide(app, curName, summary = () => null) {
+export function createGuide(app, curName) {
   const cards = new Map(); // key -> {key, title, text, kind, actions:[{label, run, kind}]}
   let entries = [], last = 0, timer = 0, job = null, agents = [], err = null, draft = '';
   const on = () => !!(app.settings().assistant || {}).enabled;
@@ -89,10 +89,13 @@ export function createGuide(app, curName, summary = () => null) {
         err ? h('div', { class: 'note bad' }, err) : null, list, h('div', { class: 'gsend' }, input, button('Send', { icon: 'send', kind: 'primary', onClick: () => send(input.value) }))));
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     }
-    // the job at a glance under the cards (B9: the panel is never one grey line)
-    if (!on()) parts.push(h('div', { class: 'gconnect' }, icon('agent', 16), h('div', { class: 'grow' }, h('b', {}, 'Plan this job with Claude'), h('div', { class: 'note' }, 'Connect your own Claude to help with feeds, setups and parts.')),
-      button('Connect', { onClick: () => app.openAssistant() })), summary());
+    // no "Plan this job with Claude" card and no job summary: the assistant has one door (Settings),
+    // and the step boxes say where the job stands (UX inventory G16, G17). With nothing to decide
+    // the panel closes, so the part and the machine get the width.
     host.replaceChildren(...parts.filter(Boolean));
+    const empty = !host.children.length;
+    const frame = $('body');   // the app's panel grid (#body), as ui/layout.js toggles it
+    if (frame && frame.classList.contains('no-inspector') !== empty) { frame.classList.toggle('no-inspector', empty); window.dispatchEvent(new Event('resize')); }
     if (had && box.isConnected) { box.focus({ preventScroll: true }); box.setSelectionRange(had[0], had[1]); }
   }
 

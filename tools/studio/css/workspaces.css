@@ -75,6 +75,11 @@
 .player .ptitle { margin-left: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player .psep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .player .spd { min-width: 34px; text-align: center; font-size: 11px; }
+/* the speed buttons stay on the row (they stacked above and below "max" in the Cut step) */
+.player .speed { display: inline-flex; align-items: center; flex: none; }
+/* in the Cut step's narrower column the title gets its own line instead of being cut off */
+.cutplayer .player .prow { flex-wrap: wrap; height: auto; min-height: 32px; }
+.cutplayer .player .ptitle { order: -1; flex: 1 0 100%; margin: 4px 0 2px 2px; white-space: normal; }
 .player .ptime { font-size: 11px; color: var(--text-2); min-width: 120px; text-align: right; }
 .player .tlwrap { position: relative; flex: none; height: 48px; margin: 6px 8px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
 .player .tl { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
@@ -257,8 +262,8 @@
 .lcnc .pg.pg3 { grid-template-columns: 32px 1fr 1fr; }
 /* Control's right panel: the machine line, then Jog first (one surface, 8 px grid) */
 .secbare { padding: 8px; border-bottom: 1px solid var(--line); }
-.mline { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.mline .mtext { flex: 1; min-width: 0; font-size: var(--fs-head); }
+.mline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
+.mline .mtext { flex: 1 1 140px; min-width: 140px; font-size: var(--fs-head); }   /* a long state wraps the buttons to the next line, never one word per line */
 .mline.bad .mtext { color: var(--err); } .mline.warn .mtext { color: #9a6700; }
 .mline .btn { flex: none; }
 .dsub { margin: 16px 0 8px; font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); font-weight: 600; }
@@ -296,3 +301,13 @@
 .hclist { display: grid; gap: 4px; }
 #inspector { overflow-anchor: none; } /* a run bar appearing under Jog must not scroll Jog away */
 #inspector .runbar { position: sticky; top: 0; z-index: 3; box-shadow: 0 4px 8px rgba(0,0,0,.06); } /* while anything runs, Hold and Abort stay in reach however far the panel scrolls */
+/* Machines > Equipment on hand: first run's shop tiles (ui/setup.js .sa-tile), in the app's colours */
+.eqtiles { display: grid; grid-template-columns: repeat(auto-fill, 124px); gap: 10px; margin-top: 14px; }
+.eqtile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 96px; padding: 8px;
+  border: 0; border-radius: 12px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font: inherit; cursor: pointer; outline: none; }
+.eqtile:hover { background: var(--bg-3, var(--bg-2)); }
+.eqtile b { font-size: 12px; font-weight: 600; line-height: 1.2; text-align: center; }
+.eqtile svg.ic { width: 28px; height: 28px; }
+.eqtile[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--bg-2)); box-shadow: inset 0 0 0 2px var(--accent); }
+.eqtile:focus-visible { outline: 3px solid rgba(0, 122, 255, .55); outline-offset: 2px; }
+.eqtile:disabled { opacity: .6; cursor: default; }

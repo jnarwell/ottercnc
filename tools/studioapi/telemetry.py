@@ -55,8 +55,9 @@ CAPTURE_MAX_BYTES = 4_000_000        # raw, per capture
 CAPTURE_PART_BYTES = 45_000          # base64 text per event (the site caps an event at 64 KB)
 CAPTURE_MAX_PARTS = 40
 CAPTURE_SOURCE_NAMES = ("controllers.haas:captures_for_upload",)
-USAGE_NAMES = ("app_open", "tab", "first_run_step", "plan_view", "plan_step", "learn_start", "job_new",
-               "settings_open")
+# every name the app sends (app.track in tools/studio/js); website/functions/api/telemetry.js keeps the same list
+USAGE_NAMES = ("app_open", "tab", "first_run_step", "first_run_done", "add_machine_step", "plan_view", "plan_step",
+               "learn_start", "job_new", "settings_open")
 MAX_BATCH_EVENTS = 200
 MAX_BATCH_BYTES = 200_000
 MAX_EVENT_BYTES = 60_000

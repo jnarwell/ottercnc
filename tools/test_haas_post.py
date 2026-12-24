@@ -241,7 +241,8 @@ def run_program(text: str, clear_z: float) -> dict:
     lines = [ln.strip() for ln in text.splitlines()]
     assert lines[0] == "%" and lines[-1] == "%" and lines[-2] == "M30", "program must end M30 then %"
     mode, pos, tool, h_on = None, [None, None, None], None, False
-    arcs = rapids = feeds = 0
+    arcs = rapids = feeds = holes = 0
+    cycle = None   # a canned drilling cycle in effect: each X/Y line until G80 is one more hole
     eps = 1e-4
     for n, ln in enumerate(lines[1:-1], 2):
         body = ln.split("(")[0].strip()
@@ -250,6 +251,7 @@ def run_program(text: str, clear_z: float) -> dict:
         w = _words(body)
         gs = [int(g) for g in re.findall(r"G(\d+)", body)]
         if "M" in w and int(w["M"]) == 6:
+            assert cycle is None, f"line {n}: tool change with G{cycle} still in effect (no G80)"
             tool, h_on = int(w["T"]), False
             continue
         if 43 in gs:
@@ -260,8 +262,23 @@ def run_program(text: str, clear_z: float) -> dict:
         for g in gs:
             if g in (0, 1, 2, 3):
                 mode = g
-        if 80 in gs or any(g in (81, 83, 73) for g in gs):
-            mode = None if 80 in gs else mode
+        if 80 in gs:
+            cycle, mode = None, None
+            continue
+        if any(g in (81, 83, 73) for g in gs):
+            cycle = next(g for g in gs if g in (81, 83, 73))
+            assert h_on, f"line {n}: a drilling cycle with no length offset (G43)"
+            assert all(a in w for a in "XYZRF"), f"line {n}: G{cycle} needs X Y Z R F: {ln}"
+            assert cycle == 81 or "Q" in w, f"line {n}: G{cycle} needs its peck Q: {ln}"
+            assert w["R"] > w["Z"], f"line {n}: R below the hole bottom: {ln}"
+            assert 98 in gs or 99 in gs, f"line {n}: say G98 or G99 with the cycle: {ln}"
+            holes += 1
+            pos = [w["X"], w["Y"], pos[2]]
+            continue
+        if cycle is not None:
+            assert not ({"Z", "R"} & set(w)) and ({"X", "Y"} & set(w)), f"line {n}: in G{cycle}, a hole is X/Y only: {ln}"
+            holes += 1
+            pos = [w.get("X", pos[0]), w.get("Y", pos[1]), pos[2]]
             continue
         new = [w.get(a, pos[i]) for i, a in enumerate("XYZ")]
         if not any(a in w for a in "XYZ"):
@@ -286,7 +303,8 @@ def run_program(text: str, clear_z: float) -> dict:
         else:
             raise AssertionError(f"line {n}: a move with no motion code: {ln}")
         pos = new
-    return {"arcs": arcs, "rapids": rapids, "feeds": feeds, "min_z": None}
+    assert cycle is None, "program ends with a drilling cycle in effect (no G80)"
+    return {"arcs": arcs, "rapids": rapids, "feeds": feeds, "holes": holes, "min_z": None}
 
 
 def test_arcs_replace_chords_and_polygons_stay_straight():

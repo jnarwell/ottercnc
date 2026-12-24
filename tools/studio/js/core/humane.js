@@ -8,6 +8,7 @@ const KNOWN = [
   // the runner's travel check: which axes, in words (beginner M11)
   [/\b([XYZ](?:\/[XYZ])*) outside the allowed region/,
     m => `the cut runs past the machine's ${m[1].split('/').join(', ')} travel at this work zero`],
+  [/^already connected$/i, 'it is connected already'],
 ];
 
 /** a reason or error as a person reads it */
@@ -16,6 +17,7 @@ export function plainError(text) {
   let s = String(text);
   for (const [re, say] of KNOWN) if (re.test(s)) return typeof say === 'function' ? say(s.match(re)) : say;
   s = s
+    .replace(/\s*\(?<urlopen error [^>]*>\)?/g, '')
     .replace(/\[Errno \d+\]\s*/g, '')
     .replace(/\b(TypeError|ValueError|KeyError|AttributeError|RuntimeError|IndexError|AssertionError|ZeroDivisionError|Exception)\b:?\s*/g, '')
     .replace(/'?(\/(private|Users|home|tmp|var|opt|Volumes|Applications)[^\s'",)]*)'?/g, (_, p) => `"${p.split('/').filter(Boolean).pop()}"`)
@@ -45,6 +47,14 @@ export function plainNote(text) {
 }
 
 /** a profile value as a person reads it: a number, or a list or table as its numbers (never "6 values") */
+/** "value ± sigma" with the uncertainty to two significant figures and the reading to the same
+ * decimal place, so the ± never shows more digits than the reading (3.01 ± 0.185 was shown). */
+export function fmtPm(v, sigma) {
+  if (typeof v !== 'number' || typeof sigma !== 'number' || !(sigma > 0)) return sigma ? `${fmtVal(v)} ± ${fmtVal(sigma)}` : fmtVal(v);
+  const dp = Math.max(0, Math.min(6, 1 - Math.floor(Math.log10(sigma))));
+  return `${v.toFixed(dp)} ± ${sigma.toFixed(dp)}`;
+}
+
 export function fmtVal(v) {
   if (v == null) return '-';
   if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1).replace(/\.0$/, '') : Math.abs(v) >= 1 ? v.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') : v.toPrecision(3);

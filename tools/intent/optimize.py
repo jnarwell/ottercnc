@@ -122,6 +122,10 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
     has_walls = kinds.walls(f)
     for tk in (list(swap) if swap else kinds.tools_for(f, spec)):
         tool = swap[tk] if swap else TOOLS[tk]
+        if tool.kind == "drill":
+            from intent import drilling
+            drilling.drill_grid(f, spec, m, tool, dials, cols, pin)
+            continue
         if tool.kind == "vee":
             depth_v = kinds.depth_for(f, tool)
             aps = np.array(_grid_values(AP_GRID, pin.get("ap"), depth_v) or [depth_v])
@@ -649,6 +653,8 @@ def _public(r: dict | None) -> dict | None:
            "binding": r["bind"], "time_s": round(r["time"], 1), "pred_error_mm": round(r["err"], 4),
            "wall_drift_mm": round(r["delta"], 4), "tool_wear": float(f"{r['wear']:.3g}"),
            "chatter_risk": round(r["risk"], 3)}
+    if r["bind"] == "drill_chart":  # a drilled hole: ap is the peck (or the whole depth for G81)
+        out["strategy"] = "drill"
     if r["allow"]:
         out["finish_ap_mm"] = round(r["ap_f"], 3)
         out["finish_passes"] = int(r["n_f"])

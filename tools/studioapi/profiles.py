@@ -14,6 +14,7 @@ an existing id gets -2, -3 ...
 from __future__ import annotations
 
 import copy
+import functools
 import datetime as dt
 from pathlib import Path
 
@@ -175,6 +176,30 @@ def import_file(data, root: Path | None, actor: str = "user", event: str = "impo
     return prof
 
 
+# the short names people know the presets by, and the line under each on the machine grid; the
+# library file keeps its long name ("Shapeoko 4 XL (Carbide 3D, stock spec)") for the profile itself
+SHORT_NAMES = {
+    "shapeoko-4-xl": ("Shapeoko 4 XL", "Carbide 3D"), "shapeoko-5-pro-4x4": ("Shapeoko 5 Pro", "Carbide 3D"),
+    "longmill-mk2-30x30": ("LongMill MK2", "Sienci"), "onefinity-elite-journeyman": ("Onefinity Elite", "Journeyman"),
+    "x-carve-pro-4x4": ("X-Carve Pro", "Inventables"), "haas-vf-2": ("Haas VF-2", "Vertical mill"),
+    "tormach-1100mx": ("Tormach 1100MX", "PathPilot"),
+}
+
+
+@functools.lru_cache(maxsize=1)
+def short_for_long() -> dict[str, str]:
+    """Each preset's long library name -> its short name (machines added before short names keep
+    the long one in settings; they are shown by the short one)."""
+    import json
+    out = {}
+    for key, (short, _sub) in SHORT_NAMES.items():
+        try:
+            out[json.loads((LIBRARY / f"{key}.json").read_text())["profile"]["name"]] = short
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
 def library(root: Path | None) -> list[dict]:
     """Starting templates: profile files shipped in studioapi/library/ plus a template per machine kind."""
     out = []
@@ -187,7 +212,8 @@ def library(root: Path | None) -> list[dict]:
         except (OSError, ValueError, KeyError, P.ProfileError):
             continue
         meas = sum(1 for p in pr["params"].values() if p["confidence"] == "measured")
-        out.append({"key": f.stem, "name": pr["name"], "kind": pr["kind"], "controller": pr["controller"],
+        short, sub = SHORT_NAMES.get(f.stem, (None, None))
+        out.append({"key": f.stem, "name": pr["name"], "short": short, "sub": sub, "kind": pr["kind"], "controller": pr["controller"],
                     "measured": meas, "params": len(pr["params"]), "source": "shared file", "file": d})
     for kind in P.KINDS:
         pr = {"id": f"my-{kind}", "name": f"Generic {kind}", "kind": kind, "controller": "",
@@ -207,6 +233,21 @@ def create(machine_id: str, name: str, kind: str, controller: str, root: Path | 
 def ensure_equipment(machine_id: str, owned: list[str], root: Path | None) -> None:
     known = set(CAT.EQUIPMENT)
     PG.set_equipment_owned(machine_id, [e for e in owned if e in known], root)
+
+
+def share_equipment(app, owned: list[str], root: Path | None, skip: str | None = None) -> list[str]:
+    """The shop's equipment is one list (settings "equipment"): written there, and to every machine's
+    Learn state so each machine's tests read the same list. skip: a machine already written."""
+    from . import settings as S
+    known = [e for e in dict.fromkeys(owned) if e in CAT.EQUIPMENT]
+    st = S.update(app, {"equipment": known})
+    for m in st["machines"]:
+        if m["id"] != skip:
+            try:
+                PG.set_equipment_owned(m["id"], known, root)
+            except Exception:  # noqa: BLE001 - a machine whose profile is gone keeps no state
+                pass
+    return known
 
 
 def next_tests(machine_id: str, goals: list[str], root: Path | None, limit: int = 6) -> dict:

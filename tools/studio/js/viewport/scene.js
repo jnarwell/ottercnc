@@ -11,7 +11,7 @@ import { machineDims } from '/twin/js/machine3d.js';
 import { vmcDims } from '/twin/js/vmc3d.js';
 import { studioEnvironment, floor, stockModel, ghostTool, clampModels } from '/twin/js/fixtures3d.js';
 import { drawTravel, drawPath, drawJobPath, nearestSegment, drawFixtures } from '/twin/js/overlay.js';
-import { drawToolpath, drawStockBox, drawKeepouts, drawZones } from './draw.js';
+import { drawToolpath, drawStockBox, drawKeepouts, drawZones, drawStopMark } from './draw.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const VIEWS = {
@@ -279,6 +279,7 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     if (spec.stockBox) drawStockBox(g2, proj, spec.stockBox);
     if (spec.keepouts) drawKeepouts(g2, proj, spec.keepouts);
     if (st.layers.path && spec.job) drawJobPath(g2, proj, spec.job);
+    if (spec.stopMark) drawStopMark(g2, proj, spec.stopMark);
     if (st.layers.path && spec.toolpath) st.segs = drawToolpath(g2, proj, spec.toolpath);
     if (st.layers.path && spec.plan && spec.plan.pts.length > 1) st.segs = drawPath(g2, proj, spec.plan);
     placePins();

@@ -5,17 +5,16 @@
 // The document is the server's CAM document /api/cam/docs/<job name> (doc.js format plus
 // doc.job: material, quantity, priority, plan, setup, cut, check, stale steps, log).
 import { h, icon, $ } from '../core/dom.js';
-import { button, iconButton, segmented, stepper, picker, section } from '../ui/components.js';
+import { iconButton } from '../ui/components.js';
 import { toast, menu } from '../ui/overlay.js';
-import { newDoc, normalizeDoc, MATERIALS, stockFrame } from '../ws/doc.js';
-import { fmtSecs } from '../ws/tasks.js';
-import { sizeText } from '../ws/units.js';
+import { newDoc, normalizeDoc, MATERIALS } from '../ws/doc.js';
+import { runSetup } from '../ui/setup.js';
 import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
 import { setupStep, cutStep, checkStep } from './job_shop.js';
 import { createGuide } from './guide.js';
 import { viewDoc, unview, setupRows, pickSetup, setupOfProgram, isFixture } from '../ws/setups.js';
-import { STEPS, PRIORITY, stepStates, markStale, markStaleAll, cutFromRun, cutPlan, cutAllDone, planSummary } from './flow_logic.js';
+import { STEPS, PRIORITY, stepStates, markStale, markStaleAll, cutFromRun, cutPlan, cutAllDone, cutLock, defaultMaterial } from './flow_logic.js';
 
 export { STEPS, PRIORITY, stepStates, markStale };
 
@@ -25,7 +24,7 @@ export function jobView(app) {
   // which field holds typing not yet committed (a repaint carries it over: paint())
   document.addEventListener('input', e => { if (e.target && e.target.dataset) e.target.dataset.typed = '1'; }, true);
   document.addEventListener('change', e => { if (e.target && e.target.dataset) delete e.target.dataset.typed; }, true);
-  const guide = createGuide(app, () => cur, () => summaryEl());
+  const guide = createGuide(app, () => cur);
   const steps = { part: partStep(app, api()), plan: planStep(app, api()), setup: setupStep(app, api()), cut: cutStep(app, api()), check: checkStep(app, api()) };
 
   // the setup every step works on (a job read from several sides has more than one: ws/setups.js)
@@ -33,22 +32,33 @@ export function jobView(app) {
   const view = d => viewDoc(d, sid());
   const vedit = (label, fn, opt) => { const id = sid(); return app.editDoc(label, d => unview(fn(viewDoc(d, id)), d, id), opt); };
   const withSetup = e => (e && sid() && app.getState().doc.setups.length > 1 ? { ...e, setup: sid() } : e);
+  // the part cannot change under the program cutting it: an edit says why instead (UX inventory G43)
+  const locked = label => { const w = cutLock(view(app.getState().doc).job, app.getState().jobStatus); if (w) toast(`${w}.`, 'warn', { title: label || 'Part' }); return !!w; };
   function api() {
     return {
       doc: () => view(app.getState().doc),
       edit: (label, fn, opt) => vedit(label, fn, opt),
       setJob: (label, patch) => vedit(label, d => Object.freeze({ ...d, job: { ...d.job, ...(typeof patch === 'function' ? patch(d.job) : patch) } })),
-      log: (step, text) => vedit(`${step}: ${text}`, d => Object.freeze({ ...d, job: { ...d.job, log: [...(d.job.log || []), { step, text, at: new Date().toISOString() }].slice(-200) } })),
+      log: (step, text, extra = {}) => vedit(`${step}: ${text}`, d => Object.freeze({ ...d, job: { ...d.job, log: [...(d.job.log || []), { step, text, at: new Date().toISOString(), ...extra }].slice(-200) } })),
       stale: from => vedit('later steps need redoing', d => Object.freeze({ ...d, job: markStale(d.job, from) })),
       unstale: step => vedit(`${step} redone`, d => Object.freeze({ ...d, job: { ...d.job, stale: (d.job.stale || []).filter(x => x !== step) } })),
       setupId: () => sid(),
       fixtures: () => serverFixtures(),
       name: () => cur,
       go: step => select(step),
+      // Part's "Plan it": open Plan, which plans by itself when nothing is planned; a plan made
+      // before the part changed is made again
+      planNow: () => { select('plan'); const d = view(app.getState().doc); if ((d.job.stale || []).includes('plan') && Object.keys(steps.plan.results()).length) steps.plan.run(); },
       paint: () => paint(),
-      draft: (d, label) => serverDraft(d, label),
-      feature: (edit, label, opts) => serverFeature(typeof edit === 'function' ? d => withSetup(edit(view(d))) : withSetup(edit), label, opts),
+      draft: (d, label) => (locked(label) ? Promise.resolve(false) : serverDraft(d, label)),
+      feature: (edit, label, opts) => (locked(label) ? Promise.resolve(false) : serverFeature(typeof edit === 'function' ? d => withSetup(edit(view(d))) : withSetup(edit), label, opts)),
       save: () => save(cur),
+      // why the part and plan cannot change now ('' = they can): this job's program is being cut
+      lock: () => cutLock(view(app.getState().doc).job, app.getState().jobStatus),
+      // plan again from another step (Setup's assistant): true when the chosen plan holds everything
+      replan: async () => { await steps.plan.run(); const p = view(app.getState().doc).job.plan; return !!(p && p.ok); },
+      planWhy: () => steps.plan.why(),
+      openSetup: () => { select('setup'); return steps.setup.open(); },
       card: c => guide.card(c),
       clearCards: key => guide.clearCards(key),
     };
@@ -57,7 +67,11 @@ export function jobView(app) {
   // ---------------------------------------------------------------- the server's document
   async function create(name, title) {
     const machine = app.settings().active_machine;
-    const doc = newDoc({ title, machine });
+    let doc = newDoc({ title, machine });
+    // the main material the person gave in setup is the new job's material (UX inventory G3, A13)
+    const intake = app.mock ? null : await app.get('/api/tester').then(r => (r.ok ? r.data.intake : null)).catch(() => null);
+    const mat = defaultMaterial(app.settings(), intake, MATERIALS);
+    if (mat) doc = Object.freeze({ ...doc, setups: doc.setups.map(s => ({ ...s, stock: { ...s.stock, material: mat } })), job: { ...doc.job, material: mat } });
     if (!app.mock) {
       const r = await app.put(`/api/cam/docs/${name}`, { doc });
       if (!r.ok) { toast(r.error, 'bad', { title: 'New job' }); return false; }
@@ -245,7 +259,7 @@ export function jobView(app) {
     const keep = ae && $('center').contains(ae) && ae.getAttribute('aria-label') && ['INPUT', 'TEXTAREA'].includes(ae.tagName)
       ? { label: ae.getAttribute('aria-label'), value: ae.value, typed: ae.dataset.typed === '1', a: ae.selectionStart, b: ae.selectionEnd } : null;
     const vd = view(doc);
-    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(vd, mode === 'split'), setupStrip(doc), c.missing ? h('div', { class: 'card warn' }, `Could not load this job from the server (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: 'jobstep' }, step.render())));
+    $('center').replaceChildren(h('div', { class: 'jobpane' }, header(vd), setupStrip(doc), c.missing ? h('div', { class: 'card warn' }, `Could not load this job (${c.missing}). Edits stay in this tab until Save works.`) : null, h('div', { class: `jobstep${c.step === 'part' && cutLock(vd.job, app.getState().jobStatus) ? ' locked' : ''}` }, step.render())));
     if (keep) {
       const el = [...$('center').querySelectorAll('input, textarea')].find(x => x.getAttribute('aria-label') === keep.label);
       if (el) {
@@ -256,6 +270,7 @@ export function jobView(app) {
     }
     if (mode === 'scene' && step.overlay) $('center').hidden = true;
     paintSteps(vd, c.step);
+    machineCard(vd);
     guide.paint();
     app.scene.invalidate();
   }
@@ -275,75 +290,62 @@ export function jobView(app) {
       return b;
     }));
   }
-  // compact: the step shares the width with the 3D view (Setup, Cut), so the header keeps to one row:
-  // priority becomes a dropdown, Save an icon, the fields narrower
-  function header(doc, compact = false) {
+  // The job bar: the job's name, its material, Save. The machine is the one in the title bar (a job
+  // made for another one says so in a card), quantity and priority live on the Plan step where they
+  // decide something (UX inventory G2, G4, G5).
+  function header(doc) {
     const j = doc.job;
-    const machines = app.settings().machines || [];
-    // the machine, material and priority are what the running program was made from: locked while it runs (beginner N17)
+    // the material is what the running program was made from: locked while it runs (beginner N17)
     const busy = (app.getState().jobStatus || {}).running ? 'A cut is running: change this after it ends' : '';
-    const mp = picker({ disabled: busy, items: machines.map(m => ({ value: m.id, label: m.name, icon: 'machine' })), value: doc.machine, label: 'Machine', placeholder: 'Pick a machine', width: 'auto',
-      manage: { label: 'Machines…', run: () => app.setTab('machines') },
-      onChange: id => {
-        app.editDoc('machine', d => Object.freeze({ ...d, machine: id, setups: d.setups.map(s => ({ ...s, machine: id })), job: markStaleAll(d.job, 'part') }));
-        // the fixtures were designed for the last machine (soft jaws on a mill, a plate on a router): design them again
-        if (app.getState().doc.setups.some(s => s.held)) serverFixtures().then(() => paint());
-        paint();
-      } });
     const title = h('input', { class: 'tin jobtitle', type: 'text', value: doc.name, 'aria-label': 'Job name', maxlength: '120' });
     title.addEventListener('change', () => { const v = title.value.trim() || 'Job'; app.editDoc('rename', d => Object.freeze({ ...d, name: v })); app.retitle(cur, v); });
     const fxMat = isFixture(doc.setups[0]) ? 'Set by the fixture OtterCNC designed for this setup' : '';
-    const mat = picker({ disabled: busy || fxMat, items: MATERIALS.map(m => ({ ...m, badge: (app.settings().equipment || []).includes(m.value === '6061' ? 'plate_6061' : m.value.includes('steel') ? 'plate_steel' : '') ? { text: 'on hand', kind: 'ok' } : null })),
-      value: j.material, label: 'Material', placeholder: 'Material?', width: compact ? '124px' : '150px',
-      onChange: v => { app.editDoc('material', d => Object.freeze({ ...d, setups: d.setups.map(s => (isFixture(s) ? s : { ...s, stock: { ...s.stock, material: v } })), job: markStaleAll({ ...d.job, material: v }, 'part') })); paint(); } });
-    const qty = stepper({ value: j.quantity || 1, step: 1, min: 1, max: 999, unit: 'pcs', digits: 0, label: 'Quantity', width: compact ? '70px' : '96px', onChange: v => app.editDoc('quantity', d => Object.freeze({ ...d, job: { ...d.job, quantity: Math.max(1, Math.round(v)) } })) });
-    const setPri = v => {
-      // Fastest, Balanced and Safest are planned together: switching between them picks the plan already made
-      if (steps.plan.pick && steps.plan.pick(v)) { paint(); return; }
-      app.editDoc('priority', d => Object.freeze({ ...d, setups: d.setups.map(s => ({ ...s, features: s.features.map(f => ({ ...f, intent: { ...f.intent, priority: v } })) })), job: markStaleAll({ ...d.job, priority: v }, 'part') }));
-      paint();
-    };
-    const pri = compact
-      ? picker({ disabled: busy, items: PRIORITY.map(([v, l]) => ({ value: v, label: l })), value: j.priority || 'balanced', label: 'Priority', width: '96px', onChange: setPri })
-      : segmented(PRIORITY.map(([v, l]) => ({ value: v, label: l, disabled: busy })), j.priority || 'balanced', setPri, { label: 'Priority' });
-    if (busy) [mp, mat, pri].forEach(el => { el.dataset.why = busy; });
-    if (fxMat && !busy) mat.dataset.why = fxMat;
+    const m = MATERIALS.find(x => x.value === j.material);
+    const why = busy || fxMat;
+    const mat = h('button', { class: `jobmat${m ? '' : ' none'}`, type: 'button', 'aria-label': 'Material', 'data-tip': why || 'The stock this part is cut from', 'data-why': why || null,
+      onclick: () => { if (!why) pickMaterial(); } }, h('small', {}, 'Material'), h('b', {}, m ? m.label : 'Choose…'));
+    if (why) mat.setAttribute('aria-disabled', 'true');
     const doSave = async () => { if (await save(cur)) toast('Saved', 'ok'); };
-    mp.classList.add('jh-machine'); mat.classList.add('jh-mat'); pri.classList.add('jh-pri');
-    return h('div', { class: `jobhead${compact ? ' compact' : ''}` }, title, mp, mat, h('label', { class: 'jq' }, qty), pri,
-      h('span', { class: 'grow' }),
-      compact ? iconButton({ icon: 'save', label: 'Save', tip: 'Save', onClick: doSave }) : button('Save', { icon: 'save', onClick: doSave }));
+    return h('div', { class: 'jobhead' }, title, mat, h('span', { class: 'grow' }), iconButton({ icon: 'save', label: 'Save', tip: 'Save (a job also saves itself a moment after each change)', onClick: doSave }));
   }
-
-  // ---------------------------------------------------------------- right: the job at a glance
-  function summaryEl() {
-    const doc = view(app.getState().doc);
-    if (!doc) return null;
-    const j = doc.job, s = stepStates(doc);
-    const feats = doc.setups[0].features;
-    const fr = feats.length ? stockFrame(doc.setups[0]) : null;
-    const m = (app.settings().machines || []).find(x => x.id === doc.machine);
-    const mat = MATERIALS.find(x => x.value === j.material);
-    const js = app.getState().jobStatus || {};
-    const prog = j.setup && j.setup.job_id;
-    const row = (l, v) => [h('div', { class: 'l' }, l), h('div', { class: 'v' }, v)];
-    const next = STEPS.find(([k]) => s[k] !== 'done');
-    return h('div', { class: 'jobsum' }, section('j-sum', 'This job', h('div', { class: 'pg' },
-      ...row('Machine', m ? m.name : 'not chosen'), ...row('Material', mat ? mat.label : 'not chosen'),
-      ...row('Blank', fr ? sizeText([fr.x, fr.y, fr.z], app.units(), 1) : 'no part yet'),
-      ...row('Features', feats.length ? String(feats.length) : 'none'),
-      ...row('Plan', planSummary(j.plan)),
-      ...row('Program', prog ? (js.loaded && js.id === prog ? 'loaded in Control' : 'written') : 'not written'),
-      ...row('Cut', cutWords(j)))),
-      next ? h('div', { class: 'jnext' }, h('span', { class: 'note' }, 'Next:'), button(`${next[1]}`, { icon: 'chevron', kind: 'ghost', onClick: () => select(next[0]) })) : h('div', { class: 'note ok jnext' }, 'Every step is done.'));
+  /** the material as two setup pages (the family, then the stock): no dropdown (UX inventory G3) */
+  function pickMaterial() {
+    const j = view(app.getState().doc).job;
+    const groups = [...new Set(MATERIALS.map(x => x.group))];
+    const cur0 = MATERIALS.find(x => x.value === j.material);
+    const sub = g => { const l = MATERIALS.filter(x => x.group === g).map(x => x.label); return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
+    const inGroup = (g = {}) => { return MATERIALS.filter(x => x.group === g.group).map(x => ({ value: x.value, title: x.label, sub: x.confidence === 'default' ? 'Typical values: the plan keeps wider margins' : '' })); };
+    return runSetup(app, { id: 'job-material', title: 'Material', state: { group: cur0 ? cur0.group : null, material: j.material || null },
+      steps: [
+        { id: 'group', title: 'What is the stock made of?', line: 'The plan\'s tools, feeds and speeds follow the material.',
+          body: { type: 'choice', key: 'group', options: groups.map(g => ({ value: g, title: g, sub: sub(g) })) } },
+        { id: 'material', title: 'Which one?', line: 'Pick the closest one.',
+          body: { type: 'choice', key: 'material', options: st => inGroup(st) },
+          canContinue: st => (MATERIALS.some(x => x.value === st.material && x.group === st.group) ? true : 'Choose one.'),
+          next: 'Done' },
+      ],
+      onDone: st => setMaterial(st.material) });
   }
-
-  /** "real cut done", or "1 of 3 programs cut" while the next tool's program waits */
-  function cutWords(j) {
-    const cp = cutPlan(j), cut = j.cut || {};
-    if (cp.all) return 'real cut done';
-    if (cp.list.length > 1 && cp.done.length) return `${cp.done.length} of ${cp.list.length} programs cut`;
-    return cut.air_done ? 'air cut done' : 'not cut';
+  function setMaterial(v) {
+    if (!v || v === view(app.getState().doc).job.material) return;
+    vedit('material', d => Object.freeze({ ...d, setups: d.setups.map(s => (isFixture(s) ? s : { ...s, stock: { ...s.stock, material: v } })), job: markStaleAll({ ...d.job, material: v }, 'part') }));
+    paint();
+  }
+  /** a job made for another machine than the one in use: one card, one action (the job bar no longer picks machines) */
+  function machineCard(doc) {
+    const active = app.settings().active_machine;
+    const ms = app.settings().machines || [];
+    const a = ms.find(x => x.id === active), mine = ms.find(x => x.id === doc.machine);
+    const key = 'job:machine';
+    if (!a || doc.machine === active || cutLock(doc.job, app.getState().jobStatus)) { guide.clearCards(key); return; }
+    guide.card({ key, kind: 'warn', title: `This job is for ${mine ? mine.name : 'another machine'}`,
+      text: `The machine in use is ${a.name}. Plan the job for it to cut it there.`,
+      actions: [{ label: `Use ${a.name}`, kind: 'primary', run: () => {
+        app.editDoc('machine', d => Object.freeze({ ...d, machine: active, setups: d.setups.map(s => ({ ...s, machine: active })), job: markStaleAll(d.job, 'part') }));
+        // the fixtures were designed for the last machine (soft jaws on a mill, a plate on a router): design them again
+        if (app.getState().doc.setups.some(s => s.held)) serverFixtures().then(() => paint());
+        guide.clearCards(key); paint();
+      } }] });
   }
 
   // ---------------------------------------------------------------- bottom: step boxes
@@ -368,7 +370,7 @@ export function jobView(app) {
     const r = await app.get('/api/cam/docs');
     const docs = r.ok ? r.data.docs : [];
     const open = new Set(app.getState().tabs.tabs.map(t => t.name).filter(Boolean));
-    menu([{ head: 'Jobs on this server' }, ...(docs.length ? docs.slice(0, 30).map(d => ({ label: `${d.title || d.name}`, sub: `${d.features} features · ${String(d.saved || '').slice(0, 16)}`, icon: 'job', disabled: open.has(d.name) ? 'already open' : '', run: () => app.openJob(d.name, d.title || d.name) }))
+    menu([{ head: 'Saved jobs' }, ...(docs.length ? docs.slice(0, 30).map(d => ({ label: `${d.title || d.name}`, sub: `${d.features} features · ${String(d.saved || '').slice(0, 16)}`, icon: 'job', disabled: open.has(d.name) ? 'already open' : '', run: () => app.openJob(d.name, d.title || d.name) }))
       : [{ label: r.ok ? 'No jobs saved yet' : `Could not list jobs: ${r.error}`, icon: 'info', disabled: 'empty' }])], $('appMenu'));
   }
 

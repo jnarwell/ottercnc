@@ -1,12 +1,13 @@
-// Settings: units, theme, the AI assistant and the setup answers (each the same control as its
-// menu command), then data sharing (the switch, the data notice, the anonymous install id) and "What we sent":
+// Settings: units, theme, the AI assistant and the setup answers (their only place outside the
+// command palette), what the 3D view shows, then data sharing (the switch, the data notice, the anonymous install id) and "What we sent":
 // every batch the app posted to ottercnc.org, with its time and the events in it, plus what is still
 // waiting (GET /api/tester/sent). Reading only; the switch is the one control that changes anything.
 import { h, icon } from '../core/dom.js';
-import { button, segmented } from '../ui/components.js';
+import { button, segmented, checkbox } from '../ui/components.js';
 import * as C from '../core/commands.js';
 import { testerState, sharingSwitch, noticeLink, dataLists } from './firstrun_tester.js';
 
+const LAYERS = [['machine', 'Machine'], ['stock', 'Stock'], ['fixtures', 'Fixtures and clamps'], ['path', 'Toolpaths and plans'], ['travel', 'Travel box and keep-outs'], ['pins', 'Saved positions']];
 const when = ms => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 // times in the payload are epoch ms: shown as local date and time, the rest exactly as sent
 const isTime = (k, v) => typeof v === 'number' && v > 1e12 && v < 1e13 && (k === 't' || k === 'ts' || /(_at|_ms|time)$/.test(k));
@@ -63,6 +64,11 @@ export function openSettings(app) {
           button('AI assistant…', { onClick: () => { close(); C.run('studio.help.assistant'); } })),
         h('div', { class: 'row between' }, h('span', { class: 'note' }, 'Your setup answers'),
           button('First-time setup…', { onClick: () => { close(); C.run('studio.help.firstrun'); } })),
+        h('h3', { class: 'subh' }, '3D view shows'),
+        h('div', { class: 'layerset' }, LAYERS.map(([k, label]) => checkbox(label, app.scene.layers[k] !== false, v => {
+          app.scene.setLayers({ [k]: v });
+          localStorage.setItem('studio.layers', JSON.stringify(app.scene.layers));
+        }))),
         h('h3', { class: 'subh' }, 'Data sharing'),
         h('div', { class: 'row between' }, sharingSwitch(tester, load), noticeLink()),
         h('div', { class: 'note' }, status()),

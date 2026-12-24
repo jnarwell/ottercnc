@@ -165,14 +165,57 @@ def motion_timing(result: dict, ctx: dict) -> list[dict]:
 
 
 def travel(result: dict, ctx: dict) -> list[dict]:
-    """result: {"ends": {"x": [mpos at one end, mpos at the other], ...}} jogged by the operator
-    to each end after homing (machine coordinates)."""
+    """result: {"axes": {"x": {check, reached_mpos, set_mm}}} from the travel check (learn.catalog
+    TRAVEL_VERIFY: each axis driven to 10 mm short of its configured end, the person says how it went),
+    or the older {"ends": {"x": [mpos at one end, mpos at the other], ...}} jogged by the operator.
+    Machine coordinates: home is 0, the configured end is -travel."""
+    if result.get("axes"):
+        return _travel_checked(result["axes"], ctx)
     out = []
     for a, (p, q) in (result.get("ends") or {}).items():
         out.append(_prop(f"travel_{a.lower()}_mm", round(abs(float(q) - float(p)), 3), ctx, sigma=0.5,
                          note="jogged end to end after homing; +-0.5 mm for where the operator stopped"))
     if not out:
         raise NoData("need 'ends' per axis")
+    return out
+
+
+def _travel_checked(axes: dict, ctx: dict) -> list[dict]:
+    from learn.catalog import TRAVEL_VERIFY
+    from service import END_MARGIN_MM
+    short, out, why = TRAVEL_VERIFY["short_mm"], [], []
+    on = f"verified {ctx['date']}" if ctx.get("date") else "verified"
+    for a, r in axes.items():
+        key, A = f"travel_{a.lower()}_mm", a.upper()
+        cp = (ctx.get("profile") or {}).get("params", {}).get(key) or {}
+        conf = cp.get("value") if cp.get("confidence") != "default" else None  # a typical value is not configured
+        reach = round(abs(float(r["reached_mpos"])), 3)
+        if r["check"] == "touched":
+            if r.get("set_mm") is None:
+                why.append(f"{A} touched or nearly did {reach:g} mm from home; its travel was left as it was")
+                continue
+            out.append(_prop(key, round(float(r["set_mm"]), 3), ctx, note=(
+                f"touched or nearly did {reach:g} mm from home; set "
+                f"{reach - float(r['set_mm']):g} mm short of that, as the person confirmed")))
+            continue
+        if conf is None:
+            why.append(f"{A}: no configured travel to check against: read the controller's settings first")
+            continue
+        if r["check"] == "clear":
+            if reach < conf - short - 0.5:  # it never got near the configured end: nothing is verified
+                why.append(f"{A} got only {reach:g} mm of the configured {conf:g} mm (OtterCNC's own limit is shorter)")
+                continue
+            out.append(_prop(key, conf, ctx, note=f"{on}: driven to {short:g} mm short of the configured end, "
+                             "clear of everything (travel check)"))
+        else:  # "more": stepped on toward the hard stop
+            if reach >= conf - END_MARGIN_MM - 0.5:  # stepped to OtterCNC's limit: more room than configured
+                out.append(_prop(key, conf, ctx, note=f"{on}: more room than configured; stepped to {reach:g} mm, "
+                                 "OtterCNC's limit"))
+            else:
+                out.append(_prop(key, reach, ctx, sigma=0.5,
+                                 note="stepped to just short of the hard stop after homing; +-0.5 mm for where the person stopped"))
+    if not out:
+        raise NoData("; ".join(why) or "no axis checked")
     return out
 
 

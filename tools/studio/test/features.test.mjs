@@ -26,8 +26,9 @@ test('materials: the library offers wood, sheet goods, plastics and FR4, uncited
 });
 
 test('tool library: a plan chooses tools on the shelf that suit the material', () => {
-  assert.deepEqual(forMaterial(LIB, '6061'), ['102', '201', '501']);
-  assert.deepEqual(forMaterial(LIB, 'pine'), ['102', '201', '251', '501']);
+  // a twist drill is planned too (tools/intent/drilling.py): the planner drills a hole it fits
+  assert.deepEqual(forMaterial(LIB, '6061'), ['102', '201', '501', 'T1001']);
+  assert.deepEqual(forMaterial(LIB, 'pine'), ['102', '201', '251', '501', 'T1001']);
   assert.deepEqual(missingTools(LIB, ['102', '112', '999']), ['112', '999']);
   assert.match(toolLabel(LIB[1]), /T201/);
   assert.match(toolLabel(LIB[4]), /drill/);
@@ -143,4 +144,14 @@ test('directionLine: the plan says it cuts climb and that conventional is an ope
   assert.match(d.text, /^Cuts climb\./);
   assert.match(d.tip, /no direction term.*Test: cut both/);
   assert.equal(directionLine({}), null);
+});
+
+test('the outline question: one choice per way the planner can hold the part, in the person\'s units', async () => {
+  const { holdQuestion } = await import('../js/views/flow_logic.js');
+  const q = holdQuestion({ options: ['softjaws', 'vise', 'mine', 'blank'], faceoff_mm: 6.35, part_mm: 19.05 }, 'in');
+  assert.match(q.title, /outline goes through the part/);
+  assert.deepEqual(q.options.map(o => o.value), ['softjaws', 'vise', 'mine', 'blank']);
+  assert.match(q.options[0].title, /0\.2500 in/);
+  assert.ok(q.options.every(o => o.sub && o.sub.length < 140));
+  assert.deepEqual(holdQuestion({ options: ['softjaws', 'mine'], faceoff_mm: 6.35, part_mm: 19.05 }, 'mm').options.map(o => o.value), ['softjaws', 'mine']);
 });

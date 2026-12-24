@@ -54,6 +54,7 @@ from camera import DEVICE_NAME, CameraFeed
 from recorder import Recorder
 from dialmeter import DialMeter
 from executor import DIAL_STEPS, Aborted, Executor
+from grbl import GrblError
 from policy import Refused
 from program import Prompt, preflight
 from safety import SafetyAbort
@@ -165,6 +166,111 @@ class App:
         from twin import Twin
         self.twin = Twin(self, positions_path, twin_dir, machine=positions_machine)
         self.audio = None
+        # stop records (stoprec.py): what was running is read at the stop, the record kept with the
+        # run log (runs/stops.jsonl) and with the job (its folder's stops.jsonl)
+        self.stop_control: str | None = None  # the control that sent the last /api/stop (Esc, button)
+        if hasattr(svc, "stop_listeners"):  # a portd proxy has none: no records there (yet)
+            svc.stop_context = self._stop_context
+            svc.stop_listeners.append(self._on_stop_record)
+
+    # ---- stop records
+    def _stop_context(self, ev: dict, epoch: int) -> dict:
+        """On the stopping thread, before anything moves on: what was running and how."""
+        ctx = {"control": self.stop_control, "simulator": hasattr(self, "sim_bench")}
+        self.stop_control = None
+        try:
+            ctx["feed_override"] = self.jobs._ovr()
+        except Exception:
+            pass
+        run = self.jobs.stop_context(ev.get("mpos"), epoch)
+        if run is None or run.get("kind") != "job":
+            # a Learn test drives the machine through plain moves too (to the test spot): the open
+            # test is what was running, the move is its step
+            other = run or self._other_running()
+            test = self._test_running(moving=other is not None)
+            run = {**test, **({"move": other} if other else {})} if test is not None else other
+        if run is not None:
+            ctx["running"] = run
+        return ctx
+
+    def _test_running(self, moving: bool = False) -> dict | None:
+        """A Learn run the server is doing; or, when a move or jog was stopped, the Learn test a person
+        has open (its moves to the test spot are plain moves). An open test with nothing moving is
+        not what was running: the sheet stays open between tests' steps."""
+        try:
+            from agentapi.tasks import SHARED
+            for t in SHARED.list("learn-run"):
+                if t.get("state") == "running":
+                    m = t.get("meta") or {}
+                    return {"kind": "test", "mode": "test", "name": m.get("test") or m.get("test_id") or t.get("title"),
+                            "machine": m.get("machine"), "task": t.get("id")}
+        except Exception:
+            pass
+        sess = self._open_learn_session() if moving else None
+        if sess is not None:
+            return sess
+        st = self.ex.state
+        if st.get("running"):
+            return {"kind": "test", "mode": "test", "name": st.get("test") or st.get("suite"),
+                    "step": st.get("step"), "of_steps": st.get("steps")}
+        return None
+
+    def _open_learn_session(self) -> dict | None:
+        """The Learn test a person has open on a machine of this server, if any (learn/programme.py)."""
+        try:
+            from learn import profile as P, programme as PG
+            root = getattr(self, "machines_root", None)
+            base = P._root(root)
+            if not base.is_dir():
+                return None
+            for d in sorted(base.iterdir()):
+                s = PG.current(d.name, root) if (d / "learn_state.json").exists() else None
+                if s and s.get("phase") not in ("done", "aborted", "failed"):
+                    return {"kind": "test", "mode": "test", "name": s.get("test_id"), "machine": d.name,
+                            "session": s.get("id"), "phase": s.get("phase")}
+        except Exception:
+            pass
+        return None
+
+    def _other_running(self) -> dict | None:
+        busy = self.svc.st.busy
+        if busy:
+            return {"kind": "jog" if str(busy).startswith(("jog", "hold-jog")) else "move", "name": busy}
+        return None
+
+    def stops_file(self) -> Path:
+        return self.runs / "stops.jsonl"
+
+    def _on_stop_record(self, rec: dict, ctx: dict) -> None:
+        import stoprec
+        stoprec.append(self.stops_file(), rec)
+        j = self.jobs.job
+        run = rec.get("running") or {}
+        if j is not None and run.get("job") == j.id:
+            stoprec.append(j.dir / "stops.jsonl", rec)
+        self.jobs.on_stop_record(rec, ctx)
+
+    def stops(self, job: bool = False, limit: int = 20) -> list[dict]:
+        import stoprec
+        if job:
+            j = self.jobs.job
+            return stoprec.read(j.dir / "stops.jsonl", limit) if j is not None else []
+        return stoprec.read(self.stops_file(), limit)
+
+    def stop_text(self, stop_id: str, text: str) -> dict:
+        """The person's "What happened?" on a stop record, in every file that holds it."""
+        import stoprec
+        files = [self.stops_file()] + ([self.jobs.job.dir / "stops.jsonl"] if self.jobs.job is not None else [])
+        out = None
+        for f in files:
+            out = stoprec.set_text(f, stop_id, text) or out
+        if out is None:
+            raise KeyError(f"no stop record {stop_id!r}")
+        last = getattr(self.svc, "last_stop", None)
+        if last is not None and last.get("id") == stop_id:
+            self.svc.last_stop = {**last, "what_happened": out["what_happened"]}
+        self.svc.note(f"STOP record {stop_id}: what happened: {out['what_happened']!r}")
+        return out
 
     # ---- audio (audio.py, acoustic.py, governor.py)
     def attach_audio(self, feed) -> None:
@@ -450,7 +556,9 @@ def job_post(app: App, what: str, body: dict, by: str | None = None) -> None:
             raise ValueError("gov must be true or false")
         jobs.start(str(body["mode"]), confirm=body.get("confirm") is True, comp=comp, gov=gov,
                    gov_threshold=body.get("gov_db"), require_gates=body.get("require_gates") is True,
-                   from_line=_line(body.get("from_line")))
+                   from_line=_line(body.get("from_line")),
+                   after_stop=str(body["after_stop"]) if body.get("after_stop") else None,
+                   untouched=body.get("untouched") is True)
     elif what == "previewed":
         jobs.mark_previewed(body.get("played_s"), body.get("total_s"))
     elif what == "hold":
@@ -612,6 +720,25 @@ def make_handler(app: App):
                     self._send(200, (d / "job.nc").read_bytes(), "text/plain; charset=utf-8")
                 except (JobRefused, OSError) as exc:
                     self._json(404, {"error": str(exc)})
+            elif path == "/api/stops":  # stop records: ?job=1 the loaded job's, else today's run log's
+                from urllib.parse import parse_qs
+                q = parse_qs(query)
+                self._json(200, {"stops": app.stops(q.get("job", ["0"])[0] == "1")})
+            elif path == "/api/job/lines":  # job.nc lines around one (the stop card's program excerpt)
+                from urllib.parse import parse_qs
+                q = parse_qs(query)
+                j = app.jobs.job
+                if j is None:
+                    self._json(409, {"error": "no job loaded"})
+                else:
+                    try:
+                        at, n = int(q.get("at", ["1"])[0]), min(10, max(0, int(q.get("n", ["3"])[0])))
+                        text = (j.dir / "job.nc").read_text().splitlines()
+                        lo, hi = max(1, at - n), min(len(text), at + n)
+                        self._json(200, {"at": at, "of": len(text),
+                                         "lines": [{"line": k, "text": text[k - 1][:160]} for k in range(lo, hi + 1)]})
+                    except (ValueError, OSError) as exc:
+                        self._json(400, {"error": str(exc)})
             elif path == "/api/job/ops":  # where a resume may start (resume.py)
                 from jobrun import JobRefused
                 try:
@@ -736,7 +863,22 @@ def make_handler(app: App):
                     src = (body or {}).get("source") if isinstance(body, dict) else None
                     svc.note(f"STOP request from {src or 'unknown control'} on "
                              f"{self.headers.get('Referer', 'no page')} ({self.headers.get('User-Agent', '')[:40]})")
+                    app.stop_control = str(src)[:80] if src else None
                     app.stop(stop_reason(by))
+                elif p == "/api/stop/reason":  # the person's own words; never an agent's
+                    if by:
+                        return self._json(403, {"error": "what happened at a stop is the person's to say"})
+                    return self._json(200, app.stop_text(str(body["id"]), str(body.get("text", ""))))
+                elif p == "/api/sim/stop_decel":  # simulator only: a hold that takes this long to stop
+                    bench = getattr(app, "sim_bench", None)
+                    if bench is None:
+                        return self._json(404, {"error": "simulator only"})
+                    s_ = float(body.get("s", 0.0))
+                    if not 0.0 <= s_ <= 10.0:
+                        raise ValueError("s: 0 to 10 seconds")
+                    bench.grbl.hold_decel_s = s_
+                    svc.note(f"SIM: feed hold now takes {s_:g} s to stop (STOP after 1 s resets while moving)")
+                    return self._json(200, {"hold_decel_s": s_})
                 elif p == "/api/camera/restart":
                     app.cam.stop()
                     app.cam.start(app.cam.record_dir)
@@ -785,6 +927,9 @@ def make_handler(app: App):
                     return self._json(404, {"error": "not found"})
                 self._json(200, app.status())
             except (SafetyAbort, Refused, Busy, KeyError, ValueError) as exc:
+                self._json(409, {"error": str(exc)})
+            except GrblError as exc:   # the controller said no (alarm, error:, no reply): e.g. STOP during homing
+                svc.note(f"controller: {exc}")
                 self._json(409, {"error": str(exc)})
             except Exception as exc:
                 svc.note(f"error: {exc!r}")
@@ -932,7 +1077,24 @@ def close(app: App, svc) -> None:
         app.audio.stop()
 
 
+KNOWN_FLAGS = {"--camera", "--flutes", "--ideal", "--idle-close", "--mic", "--no-mic", "--no-record", "--port",
+               "--portd-idle-close", "--portd-sock", "--portd", "--positions", "--real-port-ok", "--rpm", "--sim",
+               "--twin-dir"}
+
+
+def check_argv(argv: list[str]) -> None:
+    """--help prints the usage; an unknown flag stops here, before anything (camera, mic, serial) is opened.
+    Without this, `gserve.py --help` started the real machine (2026-12-23)."""
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        raise SystemExit(0)
+    bad = [a for a in argv if a.startswith("-") and a not in KNOWN_FLAGS and not a.startswith("--haas-")]
+    if bad:
+        raise SystemExit(f"unknown option {' '.join(bad)}; nothing was started (see --help)")
+
+
 def main(argv: list[str]) -> None:
+    check_argv(argv)
     app, srv, svc, label = start(argv)
     port = srv.server_address[1]
     print(f"Shapeoko app ({label}): http://localhost:{port}  (twin: /twin/) - camera on, port closed until Connect",

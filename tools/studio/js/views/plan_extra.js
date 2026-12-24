@@ -41,7 +41,7 @@ export function searchView(res, doc) {
   const sum = searchSummary(res, doc);
   if (!sum) return null;
   const d = h('details', { class: 'search' }, h('summary', {}, icon('chart', 14),
-    h('span', {}, h('b', {}, `Tried ${sum.tried.toLocaleString('en')} combinations`), ` of tool, spindle speed, step-down, step-over and ${sum.strategies} strateg${sum.strategies === 1 ? 'y' : 'ies'}; ${sum.feasible.toLocaleString('en')} held the tolerance. How this one was chosen`)));
+    h('span', {}, h('b', {}, 'How this plan was chosen'), ` (${sum.tried.toLocaleString('en')} tried, ${sum.feasible.toLocaleString('en')} held the tolerance)`)));
   const body = h('div', { class: 'sbody' });
   for (const f of sum.features) {
     const a = f.searched || {};

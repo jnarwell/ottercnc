@@ -3,7 +3,7 @@
 import { fmt } from '../core/dom.js';
 import { TOOLS } from '../ws/doc.js';
 import { bindWord } from '../ws/bindings.js';
-import { fmtTol, tolUnit, lenText } from '../ws/units.js';
+import { fmtTol, tolUnit, lenText, lenUnit } from '../ws/units.js';
 
 export const STEPS = [['part', 'Part'], ['plan', 'Plan'], ['setup', 'Setup'], ['cut', 'Cut'], ['check', 'Check']];
 export const PRIORITY = [['fastest', 'Fastest'], ['balanced', 'Balanced'], ['accurate', 'Safest']];
@@ -67,7 +67,8 @@ export function cutFromRun(job, js, now = new Date().toISOString()) {
   const next = { ...cut, job_id: id };
   if (doneIds.length) next.done_ids = doneIds; else delete next.done_ids;
   let changed = !same && doneIds.length !== ((cut.done_ids || []).length);
-  if ((js.air_done || (pr.mode === 'air' && pr.state === 'done')) && !cut.air_done) { next.air_done = now; changed = true; }
+  // an air cut resumed part-way by hand alone did not trace the whole path (covers_start false)
+  if ((js.air_done || (pr.mode === 'air' && pr.state === 'done' && pr.covers_start !== false)) && !cut.air_done) { next.air_done = now; changed = true; }
   if (pr.mode === 'real' && pr.state === 'done' && !cut.real_done) {
     next.real_done = now; next.air_done = next.air_done || now; changed = true;
     if (!doneIds.includes(id)) next.done_ids = [...doneIds, id];
@@ -123,6 +124,28 @@ export function ownProgram(job, js) {
   return { id: id || null, mine: !!(id && js && js.loaded && js.id === id), other: !!(js && js.loaded && js.id !== id) ? String(js.id).split('/').pop() : null };
 }
 
+/** why the part and its plan cannot change now ('' = they can): this job's own program is running,
+ *  so the part, the plan and what they were made from stay as they were cut (UX inventory G43) */
+export function cutLock(job, js) {
+  const o = ownProgram(job, js);
+  return o.mine && js && js.running ? 'This part is being cut: change it after the cut ends' : '';
+}
+
+/** the material a new job starts with: the one the person named as their main material.
+ *  settings.material (a materials-library key) wins; else the first-run answer (tester intake
+ *  materials[0], a family such as "aluminium") picks that family's usual stock. null when neither
+ *  names one this library has: a job never gets a material nobody chose. */
+export const FAMILY_MATERIAL = { aluminium: '6061', brass: 'brass 360', steel: '1018 steel', stainless: '304 stainless', wood: 'birch plywood', plastic: 'acrylic', composite: 'fr4' };   // no titanium stock in MATERIALS: a titanium shop picks its own
+export function defaultMaterial(settings, intake, list) {
+  const has = v => !!v && (list || []).some(m => m.value === v);
+  const s = settings || {};
+  if (has(s.material)) return s.material;
+  if (has(s.main_material)) return s.main_material;
+  const fam = ((intake || {}).materials || [])[0];
+  const v = FAMILY_MATERIAL[fam] || fam;
+  return has(v) ? v : null;
+}
+
 /** a change at one step makes every later step stale */
 export function markStale(job, from) {
   const order = STEPS.map(s => s[0]);
@@ -152,11 +175,24 @@ export function markStaleAll(job, from) {
  *  "roughed in 12 passes of 0.50 mm, then finished in 2 passes of 3.00 mm" */
 function passWords(c, depth) {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const L = mm => lenText(mm, lenUnit(), 2);   // in the person's units (an inch shop reads 0.0098 in)
+  if (c.cycle) {   // a drilled hole (tools/intent/drilling.py): the spot, then the drill's canned cycle
+    const how = c.cycle === 'G81' ? 'drilled in one feed (G81)' : `peck drilled (${c.cycle}) in pecks of ${L(c.peck_mm)} (one drill diameter, OtterCNC's choice)`;
+    return `${c.spot ? `spot drilled with ${toolName(c.spot)}, then ` : ''}${how} to ${L(c.tip_depth_mm)} at the point`;
+  }
   const levels = depth > 0 && c.ap_mm > 0 ? Math.max(1, Math.ceil(depth / c.ap_mm - 1e-9)) : null;
-  const rough = levels ? `${n(levels, 'pass', 'passes')} of ${fmt(c.ap_mm, 2)} mm` : `${fmt(c.ap_mm, 2)} mm per pass`;
+  const rough = levels ? `${n(levels, 'pass', 'passes')} of ${L(c.ap_mm)}` : `${L(c.ap_mm)} per pass`;
   if (!String(c.strategy || '').startsWith('rough+finish')) return rough;
-  const fin = c.finish_passes ? `${n(c.finish_passes, 'pass', 'passes')} of ${fmt(c.finish_ap_mm, 2)} mm` : 'a light pass';
-  return `roughed in ${rough}${c.allowance_mm > 0 ? ` leaving ${fmt(c.allowance_mm, 2)} mm` : ''}, then finished in ${fin}`;
+  const fin = c.finish_passes ? `${n(c.finish_passes, 'pass', 'passes')} of ${L(c.finish_ap_mm)}` : 'a light pass';
+  return `roughed in ${rough}${c.allowance_mm > 0 ? ` leaving ${L(c.allowance_mm)}` : ''}, then finished in ${fin}`;
+}
+/** how the feature is cut, without numbers: the plan's one line per feature ("12 passes",
+ *  "roughed, then finished", "spot drilled, then peck drilled"); passWords is the full line in Plan details */
+function howWords(c, depth) {
+  if (c.cycle) return `${c.spot ? 'spot drilled, then ' : ''}${c.cycle === 'G81' ? 'drilled' : 'peck drilled'}`;
+  if (String(c.strategy || '').startsWith('rough+finish')) return 'roughed, then finished';
+  const levels = depth > 0 && c.ap_mm > 0 ? Math.max(1, Math.ceil(depth / c.ap_mm - 1e-9)) : null;
+  return levels ? `${levels} ${levels === 1 ? 'pass' : 'passes'}` : 'in passes';
 }
 const STRAT = s => String(s || '').replace('rough+finish', 'roughed, then finished').replace(/^single$/, 'in one pass');
 const toolName = k => { const t = TOOLS.find(x => x.value === String(k)); return t ? t.label.replace(/^T\d+ · /, '') : /^\d+$/.test(String(k)) ? `T${k}` : String(k); };  // a Haas's tools are already T<n>
@@ -168,8 +204,18 @@ export function toolsInOrder(result) {
   const fromChoices = plannedChoices(result).map(([, c]) => c.tool).filter(x => x != null);
   return [...new Set((fromJobs.length ? fromJobs : fromChoices).map(String))];
 }
-/** a tool in words: "#102 (1/8" 2FL flat)" */
-export const toolWords = k => { const n = toolName(k); if (!/^\d+$/.test(String(k))) return n; return n === `T${k}` ? `#${k}` : `#${k} (${n})`; };  // a Haas's tools are already T<n>
+/** what each tool cuts, in cutting order: [{tool, features}] (a Haas's load-the-tools page). A drilled
+ *  hole names its spot drill too (choice.spot), which runs before the drill: the hole is not only the drill's. */
+export function toolUses(result, names = {}) {
+  const out = new Map();
+  const add = (t, fid) => { if (t == null) return; const k = String(t); out.set(k, [...(out.get(k) || []), names[fid] || fid]); };
+  for (const [fid, c] of plannedChoices(result)) { add(c.spot, fid); add(c.tool, fid); }
+  const order = toolsInOrder(result);
+  const rank = k => { const i = order.indexOf(k); return i < 0 ? order.length : i; };
+  return [...out].sort((a, b) => rank(a[0]) - rank(b[0])).map(([tool, features]) => ({ tool, features }));
+}
+/** a tool in words: "T102 (1/8" 2FL flat)", the T number the tool library and Plan details use */
+export const toolWords = k => { const n = toolName(k); if (!/^\d+$/.test(String(k))) return n; return n === `T${k}` ? n : `T${k} (${n})`; };  // a Haas's tools are already T<n>
 
 /** the features that got a plan: a feature the solver could not plan has choice null (C2) */
 export const plannedChoices = result => Object.entries((result && result.choices) || {}).filter(([, c]) => c && typeof c === 'object');
@@ -262,15 +308,19 @@ export function planWords(result, doc, unit = tolUnit()) {
     const tol = f.intent && f.intent.tolerance_mm;
     if (!c) return { fid, name: f.name, ok: false, text: `${f.name}: no plan the model predicts holds ${tol ? `±${fmtTol(tol, unit)}` : 'what it needs'} on this machine. Loosen the tolerance, or see how it was chosen below.` };
     const misses = c.pred_error_mm != null && tol ? c.pred_error_mm > tol : false;
+    // the line says what it is cut with, how long, and whether it holds; the numbers behind it
+    // (passes, pecks, the prediction, what set the feed) are the detail line under Plan details
     const holds = c.pred_error_mm != null && tol
-      ? ` ${misses ? 'MISSES' : 'Holds'} ±${fmtTol(tol, unit)} (predicted ${fmtTol(c.pred_error_mm, unit)})` : '';
-    const bound = c.binding ? `${holds ? ';' : ''} feed set by ${bindWord(c.binding).split(' (')[0]}` : '';
-    const tail = holds || bound ? `${holds}${holds ? bound : ` ${bound.trim().replace(/^f/, 'F')}`}.` : '';
+      ? ` ${misses ? `MISSES ±${fmtTol(tol, unit)} (predicted ${fmtTol(c.pred_error_mm, unit)})` : `Holds ±${fmtTol(tol, unit)}`}.` : '';
+    const pred = c.pred_error_mm != null ? `predicted error ${fmtTol(c.pred_error_mm, unit)}` : '';
+    const bound = c.binding ? `feed set by ${bindWord(c.binding).split(' (')[0]}` : '';
+    const more = [pred, bound].filter(Boolean).join('; ');
     // what the cut does at the stock bottom and why (the server's line for each through-feature: tools/intent/stack.py)
     const bottom = ((result.stack || {}).lines || {})[fid];
     const bt = bottom ? ` ${bottom[0].toUpperCase()}${bottom.slice(1)}.` : '';
     return { fid, name: f.name, ok: !misses, bottom: bottom || null,
-      text: `${f.name}: ${toolName(c.tool)}, ${passWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${tail}${bt}` };
+      text: `${f.name}: ${toolWords(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${holds}${bt}`,
+      detail: `${f.name}: ${passWords(c, +f.depth)}${more ? `; ${more}` : ''}.` };
   });
 }
 
@@ -280,6 +330,23 @@ export function paramWord(p) {
   const q = String(p).replace(/[^a-z0-9]/gi, '').toLowerCase();
   const k = Object.keys(PARAM_WORDS).find(x => q.includes(x.replace(/_/g, '')));
   return k ? PARAM_WORDS[k] : String(p).replace(/[_.]/g, ' ');
+}
+
+/** The Plan step's question for a mill part whose outline goes through it (tools/intent/fixture.py
+ *  hold_question): one choice row per way the planner can hold it, in the person's units. */
+export const HOLD_WORDS = {
+  softjaws: (t, part) => [`Leave ${t} under it and face it off in soft jaws`, `Setup 2 flips it into soft jaws OtterCNC designs from the part and faces the ${t} off.`],
+  vise: (t, part) => [`Leave ${t} under it and face it off flipped in the vise`, `Setup 2 flips it onto parallels in the vise, held by its square sides, and faces the ${t} off.`],
+  mine: (t, part) => [`Leave ${t} under it; I'll take it off my own way`, `One setup: the outline stops at the part's bottom (${part}) and the rest is yours to remove.`],
+  blank: () => ['No extra stock; I\'ll hold it my own way', 'The outline cuts the blank\'s full depth: say on Setup what is under and around it, and the plan checks the cutter clears them.'],
+};
+export function holdQuestion(ask, unit = lenUnit()) {
+  const t = lenText(ask.faceoff_mm, unit, 2), part = lenText(ask.part_mm, unit, 2);
+  return {
+    title: 'The outline goes through the part. How do you want to hold it?',
+    line: 'A vise holds the blank by its sides, so the cut that frees the part needs stock under it or another way to hold it.',
+    options: (ask.options || []).filter(o => HOLD_WORDS[o]).map(o => { const [title, sub] = HOLD_WORDS[o](t, part); return { value: o, title, sub }; }),
+  };
 }
 
 export const SETUP_ITEMS = [
@@ -342,6 +409,11 @@ export function nominal(f) {
   if (g.rect) return { what: 'width', mm: +(g.rect[2] - g.rect[0]).toFixed(4) };
   if (g.a && g.b && g.width > 0) return { what: 'width', mm: g.width }; // a slot of a drawn width: the size it is held to
   if (g.a && g.b) return { what: 'length', mm: +Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]).toFixed(4) };
+  // an outline drawn as a polygon (an imported part): its overall width, what calipers measure
+  if (Array.isArray(g.polygon) && g.polygon.length > 2) {
+    const xs = g.polygon.map(p => +p[0]);
+    return { what: 'width', mm: +(Math.max(...xs) - Math.min(...xs)).toFixed(4) };
+  }
   return { what: 'depth', mm: f.depth };
 }
 

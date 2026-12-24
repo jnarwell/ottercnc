@@ -35,7 +35,8 @@ def _mm(v: float) -> str:
 
 
 def _words(why: str, tool, f, mat_label: str) -> str:
-    t = f"T{tool.key}" if tool is not None else "the tool"
+    # a catalog key is digits ("201" -> T201); a Haas's tools are already T<n> ("T5", not "TT5")
+    t = (f"T{tool.key}" if str(tool.key).isdigit() else str(tool.key)) if tool is not None else "the tool"
     d = f"{round(tool.dia, 2):g} mm" if tool is not None else ""
     m = re.match(r"bore ([\d.]+) too small for a helix", why)
     if m:

@@ -64,6 +64,7 @@ class ToolJob:
     segments: list = field(default_factory=list)   # explain per move (aligned with moves())
     pauses: dict = field(default_factory=dict)       # move index -> operator note (dial change)
     dials: list = field(default_factory=list)
+    cycles: list = field(default_factory=list)       # drilling: intent.drilling.Cycle per hole (segments say which)
 
     def moves(self) -> list:
         return [m for p in self.ops for m in p.op.moves]
@@ -282,9 +283,47 @@ def _vee_segments(tj: ToolJob, m: M.Machine, progress=None) -> None:
             progress(len(new_moves))
 
 
+def _drill_segments(tj: ToolJob, m: M.Machine, progress=None) -> None:
+    """Drills and spot drills: every feed move at the drill chart's feed (intent.drilling), rapids at
+    the rapid rate (capped per axis). Each move says which hole's cycle it belongs to (tj.cycles), so
+    a mill's post writes the canned cycle and a router runs the moves as they stand."""
+    gi, prev = 0, None
+    for opp in tj.ops:
+        k = len(tj.cycles)
+        tj.cycles.append(opp.op.meta["cycle"])
+        new_moves = []
+        for mv in opp.op.moves:
+            a = prev if prev is not None else (mv[0], mv[1], SAFE_Z, mv[3])
+            seg = {"i": gi, "op": opp.op.name, "feature": opp.feature.id, "dial": opp.dial, "rpm": round(opp.rpm),
+                   "cycle": k}
+            gi += 1
+            rapid = mv[3] in (RAPID_XY, RAPID_Z)
+            f, capped = _axis_cap(a, mv, mv[3], m)
+            if not rapid:
+                seg.update(kind="drill", binding="machine_rate" if capped else "drill_chart")
+            elif mv[2] > a[2] + 1e-9:
+                seg.update(kind="lift", binding="rapid")
+            else:
+                seg.update(kind="air", binding="machine_rate" if capped else "rapid")
+            f = max(FEED_QUANT, math.floor(f / FEED_QUANT) * FEED_QUANT)
+            seg["feed"] = f
+            seg["margin"] = None
+            seg["rests_on"] = list(M.RESTS_ON.get(seg["binding"], []))
+            seg["confidence"] = "estimated" if seg["kind"] == "drill" else _conf(seg["rests_on"], m.profile)
+            new_moves.append((mv[0], mv[1], mv[2], f))
+            tj.segments.append(seg)
+            prev = mv
+        opp.op.moves = new_moves
+        if progress:
+            progress(len(new_moves))
+
+
 def _segments(tj: ToolJob, spec: JobSpec, m: M.Machine, progress=None) -> None:
     """Fill per-segment feeds (rewriting op.moves), pre-offsets and explain records.
     progress(n) is called with the number of moves done since the last call."""
+    if tj.tool.kind in ("drill", "spot"):
+        _drill_segments(tj, m, progress)
+        return
     if tj.tool.kind == "vee":
         _vee_segments(tj, m, progress)
         return
@@ -538,6 +577,22 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
         dial = int(c["dial"])
         rpm = m.dial_rpm[str(dial)]
         base = TOOLS[c["tool"]]
+        if base.kind == "drill":  # a drilled hole: its spot and its drill, each in its own tool's program
+            from intent import drilling
+            try:
+                built = drilling.ops_for(f, c, base, spec, m)
+            except ValueError as exc:
+                errors.append(f"{f.id}: {exc}")
+                no_plan.append({"feature": f.id, "reason": "toolpath", "message": f"{f.id}: {exc}",
+                                "rejected": {str(exc): 1}, "next_test": None})
+                feats[f.id] = {"feasible": False, "rejected": {str(exc): 1}}
+                continue
+            for op, role, area, tk, sp in built:
+                op.tool = replace(op.tool, router_dial=f"S{sp.rpm:.0f}" if m.continuous else f"{sp.dial} (~{sp.rpm:.0f} rpm)")
+                cand = {**c, "tool": tk, "dial": sp.dial, "f_clear": sp.feed, "f_ramp": sp.feed, "bind": "drill_chart"}
+                by_tool.setdefault(tk, []).append(OpPlan(op, f, role, sp.dial, float(sp.rpm), cand, area, 0.0))
+            feats[f.id] = _drill_explain(f, c, fr, m, spec)
+            continue
         tool = replace(base, feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
                        router_dial=f"S{rpm:.0f}" if m.continuous else f"{dial} (~{rpm:.0f} rpm)")
         try:
@@ -570,15 +625,21 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     # the part stays part of the blank until the end: facing first, the outside profile (the cut that
     # frees it) last, within each tool's program and across programs (round 2: a Haas bracket was cut
     # free on its tabs, then its holes and pocket were machined)
+    # a spot drill runs before the drills it starts holes for (a tie otherwise keeps the spec's order)
     for tk in sorted(by_tool, key=lambda k: (max(op_rank(q) for q in by_tool[k]),
-                                             min(op_rank(q) for q in by_tool[k]))):
+                                             min(op_rank(q) for q in by_tool[k]),
+                                             0 if all(q.role == "spot" for q in by_tool[k]) else 1)):
         plans = by_tool.pop(tk)
         by_tool[tk] = plans
     for tk, plans in by_tool.items():
         # stable: spec order within a rank and dial; fewest dial changes inside each rank
         plans = sorted(plans, key=lambda q: (op_rank(q), q.dial))
+        if TOOLS[tk].kind in ("drill", "spot"):
+            plans = _hole_order(plans)
         name = f"{spec.name}-{tk}" if multi else spec.name
-        tj = ToolJob(name, replace(TOOLS[tk], router_dial=plans[0].op.tool.router_dial), plans)
+        tj = ToolJob(name, replace(TOOLS[tk], router_dial=plans[0].op.tool.router_dial,
+                                   **({"feed": plans[0].op.tool.feed} if TOOLS[tk].kind in ("drill", "spot") else {})),
+                     plans)
         _segments(tj, spec, m, seg_prog)
         idx, cur = 0, plans[0].dial
         tj.dials = [cur]
@@ -591,7 +652,11 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
             idx += len(q.op.moves)
         jobs.append(tj)
     if multi:
-        warnings.append(f"{len(by_tool)} tools: one job per tool ({', '.join(by_tool)}); re-zero Z after each change")
+        if m.continuous:  # a mill: one program, the tool changer and each tool's length offset (G43 H)
+            warnings.append(f"{len(by_tool)} tools ({', '.join(by_tool)}): load each in the tool changer with its "
+                            "length offset set; the program changes them")
+        else:
+            warnings.append(f"{len(by_tool)} tools: one job per tool ({', '.join(by_tool)}); re-zero Z after each change")
     errors += _keepout_errors(spec, jobs)
     errors += _travel_errors(spec, profile, jobs)
     s_err, s_warn = STK.check(prep.stack, spec, jobs)
@@ -668,6 +733,36 @@ def _feature_explain(f: Feature, c: dict, fr: dict, m: M.Machine, spec: JobSpec)
                               "mic_clipped": clipped},
             "suggest": sug, "tried": fr["tried"], "feasible_count": fr["feasible"],
             "frontier_size": len(fr["frontier"]), **({"pin": fr["pin"]} if fr.get("pin") else {})}
+
+
+def _hole_order(plans: list) -> list:
+    """Holes in the order of the nearest one next, from the work zero corner: the same order for the
+    spot drill and the drill, and no zigzag across the part between holes."""
+    left, out, at = list(plans), [], (0.0, 0.0)
+    while left:
+        q = min(left, key=lambda p: (math.dist(at, p.op.moves[0][:2]), p.op.moves[0][1], p.op.moves[0][0]))
+        left.remove(q)
+        out.append(q)
+        at = q.op.moves[0][:2]
+    return out
+
+
+def _drill_explain(f: Feature, c: dict, fr: dict, m: M.Machine, spec: JobSpec) -> dict:
+    """A drilled hole: the drill maker's chart, the cycle and the size band a drill makes."""
+    from intent import drilling
+    d = drilling.chosen_words(f, c, spec, m)
+    chosen = {**(fr["chosen"] or {}), **d}
+    return {"feasible": True, "chosen": chosen, "binding": "drill_chart", "margin_to_next_limit": None,
+            "chatter_margin": None, "predicted_error_mm": round(float(c["err"]), 4),
+            "tolerance_mm": f.intent.tolerance_mm, "error_margin_mm": round(f.intent.tolerance_mm - float(c["err"]), 4),
+            "predicted_wall_drift_mm": 0.0, "confidence": "estimated", "rests_on": list(M.RESTS_ON["drill_chart"]),
+            "prediction_confidence": "estimated",
+            "prediction_rests_on": [f"a drilled hole is 0 to +{drilling.DRILL_OVER_MM:g} mm over the drill"],
+            "drilling": d,
+            "suggest": [f"{f.id}: drilled with {TOOLS[c['tool']].name}; a test hole in scrap checks the size "
+                        f"({d['drilled_mm'][0]:.3f} to {d['drilled_mm'][1]:.3f} mm expected)"],
+            "tried": fr["tried"], "feasible_count": fr["feasible"], "frontier_size": len(fr["frontier"]),
+            **({"pin": fr["pin"]} if fr.get("pin") else {})}
 
 
 def _vee_explain(f: Feature, c: dict, fr: dict, m: M.Machine) -> dict:

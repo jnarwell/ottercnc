@@ -382,7 +382,7 @@ const routes = {
     return { ok: true };
   },
   'POST /api/connect': () => {
-    need(!S.connected, 'already connected');
+    if (S.connected) return { ok: true };   // already connected: nothing to open (as the server)
     // A real Grbl reads 0,0,0 until homed; the mock starts mid-bed so homing is visible.
     Object.assign(S, { connected: true, state: 'Alarm', alarm: 'homing required', mpos: [-420, -210, -40], connectPos: [-420, -210, -40], homed: false, box: null, tripped: null, work_zero: { X: null, Y: null, Z: null } });
     note('connected (mock): Grbl 1.1h, alarm: homing required');

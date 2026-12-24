@@ -1,12 +1,11 @@
 // Command registry. Every command has a stable id (studio.<ws>.<verb>, UX-SPEC §5.8), a
 // label, an icon, an optional key, and enabled() -> '' when it can run or the reason it can't
-// (shown in the tooltip). Ribbons, menus, the palette, the marking menu and shortcuts all run
+// (shown in the tooltip). Ribbons, menus, the palette and shortcuts all run
 // commands through here, so a disabled command is disabled everywhere with the same reason.
 
 const cmds = new Map();
 const listeners = new Set();
 let recent = JSON.parse(localStorage.getItem('studio.recent') || '[]');
-let lastRun = null;
 
 export function register(...defs) {
   for (const d of defs) {
@@ -30,7 +29,6 @@ export async function run(id, arg) {
   if (!c) { console.warn('no command', id); return false; }
   const w = why(id);
   if (w) { listeners.forEach(fn => fn({ id, refused: w })); return false; }
-  if (id !== 'studio.edit.repeat') lastRun = id;
   recent = [id, ...recent.filter(r => r !== id)].slice(0, 8);
   localStorage.setItem('studio.recent', JSON.stringify(recent));
   listeners.forEach(fn => fn({ id }));
@@ -39,7 +37,6 @@ export async function run(id, arg) {
 }
 
 export const recents = () => recent.filter(id => cmds.has(id));
-export const last = () => lastRun;
 export function onRun(fn) { listeners.add(fn); }
 /** Tell ribbons and menus to repaint enabled states (cheap; called on state changes). */
 const refreshers = new Set();

@@ -1,4 +1,4 @@
-// Help > AI assistant: connect the user's own Claude over MCP (OtterCNC runs no model and holds no
+// Settings > AI assistant: connect the user's own Claude over MCP (OtterCNC runs no model and holds no
 // API key). The access switch is at the top for every client. One click adds OtterCNC to Claude
 // Desktop (/api/assistant/install, which also turns access on); other clients get a copy-paste
 // setup that already carries the pairing token. Off: the server refuses every agent request and
@@ -58,8 +58,7 @@ export function openAssistant(app) {
         h('div', { class: 'asst-main' },
           h('div', { class: 'grow' }, h('b', {}, 'Claude Desktop'), h('div', { class: 'note' }, added ? 'Added. Quit and reopen Claude Desktop, then ask it about your OtterCNC job.' : 'Adds OtterCNC to Claude Desktop in one step.')),
           button(busy ? 'Adding…' : added ? 'Add again' : 'Add to Claude Desktop', { kind: added ? '' : 'primary', disabled: busy ? 'Adding' : '', onClick: addClaude })),
-        other,
-        h('p', { class: 'note' }, 'ChatGPT only connects to servers on the internet, not to an app on your computer, so it cannot connect to OtterCNC yet.')),
+        other),
       h('div', { class: 'mf' }, button('Close', { kind: 'primary', onClick: close })));
   }
   paint();

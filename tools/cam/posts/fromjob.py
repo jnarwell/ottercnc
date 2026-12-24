@@ -26,6 +26,9 @@ from cam.posts.base import Arc, Drill, Move, PostError, Program, Speed, ToolBloc
 from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, TOOLS
 
 DIA_MATCH_MM = 0.02
+# a feature kind as a machinist names the cut (the tool comment on each tool change)
+CUT_WORD = {"bore": "HOLE", "hole": "HOLE", "pocket": "POCKET", "profile": "PROFILE", "slot": "SLOT",
+            "face": "FACE", "text": "ENGRAVING", "chamfer": "CHAMFER"}
 _RAPIDS = (RAPID_XY, RAPID_Z)
 CLEAR_Z = SAFE_Z  # the clearance plane over the top face (3 mm, the router plan's own travel height)
 
@@ -41,6 +44,32 @@ class JobPart:
     explain: tuple  # explain.json segments, or () when they do not line up 1:1 with segs
     name: str = ""  # the plan's job name (job.json)
     machine: str = ""  # the machine the plan was made for (job.json / explain.json)
+    cuts: tuple = ()  # (feature kind, depth mm) per feature this tool cuts, in cutting order
+    stock: tuple = ()  # (x, y, z mm, material) of the blank the plan cut from
+    kind: str = ""  # the tool's kind as planned (drill, spot, flat ...)
+    cycles: tuple = ()  # drilling: explain.json "cycles" (one per hole), each segment's "cycle" indexes it
+
+    def does(self) -> str:
+        """What this tool cuts, in a machinist's words: "4 HOLES, POCKET 0.236 DEEP" style, kinds
+        in cutting order with a count, deepest depth in mm (the post converts nothing here)."""
+        order: list = []
+        n: dict = {}
+        for kind, _ in self.cuts:
+            if kind not in n:
+                order.append(kind)
+            n[kind] = n.get(kind, 0) + 1
+        out = []
+        for k in order:
+            w = CUT_WORD.get(k, k)
+            out.append(f"{n[k]} {w}S" if n[k] > 1 else w)
+        verb = {"spot": "SPOT DRILL ", "drill": "DRILL "}.get(self.kind, "")
+        return verb + ", ".join(out)
+
+    def tags(self) -> tuple | None:
+        """The hole cycle each segment belongs to (None for the rest), or None when they do not line up."""
+        if not self.explain or not self.cycles:
+            return None
+        return tuple(e.get("cycle") for e in self.explain)
 
     def rpms(self) -> tuple | None:
         """The plan's spindle speed per segment, or None when explain.json does not line up."""
@@ -69,9 +98,18 @@ def read_job(d: Path) -> JobPart:
     except (OSError, ValueError):
         ex = []
     dia = float(meta.get("tool_dia_mm") or 0.0) or (tool.dia if tool else 0.0)  # as planned, else the catalog's
-    return JobPart(d, key, dia, str(meta.get("tool_name") or (tool.name if tool else key)), str((meta.get("stock") or {}).get("material") or ""),
+    kinds = {str(f.get("id")): (str(f.get("kind") or ""), float(f.get("depth") or 0.0))
+             for f in ((meta.get("intent") or {}).get("features") or []) if isinstance(f, dict)}
+    order = list(dict.fromkeys(str(e.get("feature")) for e in ex if e.get("feature")))
+    order = order or list((exdoc.get("features") or {}).keys())
+    st = meta.get("stock") or {}
+    stock = (float(st["x"]), float(st["y"]), float(st["z"]), str(st.get("material") or "")) if all(
+        isinstance(st.get(k), (int, float)) for k in "xyz") else ()
+    return JobPart(d, key, dia, str(meta.get("tool_name") or (tool.name if tool else key)), str(st.get("material") or ""),
                    segs, tuple(ex) if len(ex) == len(segs) else (), str(meta.get("name") or ""),
-                   str(meta.get("machine") or exdoc.get("machine") or ""))
+                   str(meta.get("machine") or exdoc.get("machine") or ""),
+                   tuple(kinds[f] for f in order if f in kinds), stock, str(meta.get("tool_kind") or (tool.kind if tool else "")),
+                   tuple(exdoc.get("cycles") or ()))
 
 
 def is_rapid(prev_z: float | None, s, prev_xy: tuple | None = None) -> bool:
@@ -124,23 +162,43 @@ def _moves_for(z: float, xy: tuple | None, s) -> list[Move]:
     return [Move(s.x, s.y, s.z, s.f)]
 
 
-def ops_from_segs(segs, rpms=None) -> tuple:
+def ops_from_segs(segs, rpms=None, tags=None, cycles=()) -> tuple:
     """Moves with real rapids (see _moves_for), G81 cycles where the pattern is exact, arcs where
     the path is circular (fit_arcs), and a Speed where the plan's spindle speed changes.
-    rpms: the plan's speed per segment (explain.json), or None."""
+    rpms: the plan's speed per segment (explain.json), or None.
+    tags / cycles: a drilled hole's segments name its canned cycle (intent.drilling): the cycle is
+    written in their place, consecutive holes with the same cycle, depth, R, Q and feed as one."""
     moves: list = []
     z, xy, cur = math.inf, None, None
+    last = None
     for k, s in enumerate(segs):
         r = rpms[k] if rpms is not None else None
         if r and cur is not None and abs(r - cur) > 0.5:
             moves.append(Speed(float(r)))
         if r:
             cur = r
+        t = tags[k] if tags is not None else None
+        if t is not None and 0 <= int(t) < len(cycles):
+            if t != last:
+                moves.append(_cycle_drill(cycles[int(t)]))
+                last = t
+            z, xy = s.z, (s.x, s.y)
+            continue
+        last = None
         moves += _moves_for(z, xy, s)
         z, xy = s.z, (s.x, s.y)
     out: list = []
     i = 0
     while i < len(moves):
+        if isinstance(moves[i], Drill):  # a planned hole: one cycle, holes alike joined into one block
+            d, prev = moves[i], out[-1] if out else None
+            if isinstance(prev, Drill) and (prev.cycle, prev.z, prev.r, prev.feed, prev.peck, prev.retract) == \
+                    (d.cycle, d.z, d.r, d.feed, d.peck, d.retract):
+                out[-1] = Drill(d.cycle, prev.points + d.points, d.z, d.r, d.feed, d.peck, d.retract)
+            else:
+                out.append(d)
+            i += 1
+            continue
         d = _drill_at(moves, i)
         if d is None:
             out.append(moves[i])
@@ -258,6 +316,11 @@ def _end(op, pos):
     return pos
 
 
+def _cycle_drill(c: dict) -> Drill:
+    return Drill(str(c["cycle"]), ((float(c["x"]), float(c["y"])),), float(c["z"]), float(c["r"]), float(c["feed"]),
+                 float(c["peck"]) if c.get("peck") else None, str(c.get("retract") or "r"))
+
+
 def _drill_at(m: list[Move], i: int) -> Drill | None:
     if i + 2 >= len(m):
         return None
@@ -350,9 +413,21 @@ def build_program(job_dirs: list[Path], *, name: str, number: int, units: str = 
     nums = map_tools(parts, {str(k): v for k, v in (tool_map or {}).items()}, control_tools or {})
     given = {str(k): v for k, v in (rpm or {}).items()}
     blocks = tuple(ToolBlock(nums[p.tool_key], p.diameter_mm, tool_rpm(p, given),
-                             ops_from_segs(p.segs, None if given.get(p.tool_key) else p.rpms()),
-                             coolant, p.tool_name, p.tool_key) for p in parts)
-    return Program(name, int(number), blocks, units, work_offset, max_rpm=max_rpm, stamp=stamp, notes=tuple(notes))
+                             ops_from_segs(p.segs, None if given.get(p.tool_key) else p.rpms(), p.tags(), p.cycles),
+                             coolant, p.tool_name, p.tool_key, p.does()) for p in parts)
+    return Program(name, int(number), blocks, units, work_offset, max_rpm=max_rpm, stamp=stamp,
+                   notes=tuple(notes) or setup_notes(parts[0], units, work_offset))
+
+
+def setup_notes(p: JobPart, units: str, work_offset: str) -> tuple:
+    """The header lines a machinist reads before he loads it: the blank, and where the work offset
+    is (the plan's zero, intent/emit: the stock's front-left corner on its top face)."""
+    if not p.stock:
+        return (f"{work_offset} X0 Y0 STOCK FRONT LEFT CORNER, Z0 STOCK TOP",)
+    k, d = (1 / 25.4, 3) if units == "inch" else (1.0, 1)
+    x, y, z, mat = p.stock
+    return (f"STOCK {x * k:.{d}f} X {y * k:.{d}f} X {z * k:.{d}f} {mat}".strip(),
+            f"{work_offset} X0 Y0 STOCK FRONT LEFT CORNER, Z0 STOCK TOP")
 
 
 def cut_map(job_dirs: list[Path], tool_numbers: dict[str, int]) -> list[dict]:

@@ -83,6 +83,7 @@ class ToolBlock:
     coolant: str = "flood"
     name: str = ""  # shown in the header comment
     plan_tool: str = ""  # the plan's tool key it came from
+    does: str = ""  # what it cuts, for the comment at its tool change ("4 HOLES")
 
 
 @dataclass(frozen=True)

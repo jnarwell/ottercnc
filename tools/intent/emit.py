@@ -35,9 +35,12 @@ def program_dir_name(name: str) -> str:
     return s if s.strip(".") else "program"  # "." or ".." would put the program a folder up
 
 
-def write_gcode(name: str, moves: list, header: list[str], pauses: dict[int, str], decimals: int = 3) -> str:
+def write_gcode(name: str, moves: list, header: list[str], pauses: dict[int, str], decimals: int = 3,
+                kept: list | None = None) -> str:
     """cam.gcode.write's format, plus a comment and M0 before move index i for each pause.
-    Pauses only ever fall where the previous op has retracted to safe Z."""
+    Pauses only ever fall where the previous op has retracted to safe Z.
+    kept: when a list, gets the index of every move written as a line (a move that changes nothing
+    at `decimals` is dropped), so per-move data can be lined up with the program's moves."""
     c = gcode._comment
     out = [f"({c(name)})"] + [f"({c(h)})" for h in header] + ["G21 G90 G17 G94"]
     last = {"X": None, "Y": None, "Z": None, "F": None}
@@ -56,6 +59,8 @@ def write_gcode(name: str, moves: list, header: list[str], pauses: dict[int, str
                 last[k] = s
         if not w:
             continue
+        if kept is not None:
+            kept.append(i)
         fs = f"{f:g}"
         if last["F"] != fs:
             w.append(f"F{fs}")
@@ -83,7 +88,9 @@ def _plan_s(plan: Plan, tj: ToolJob) -> float:
     return float(sum(((plan.features.get(f) or {}).get("chosen") or {}).get("time_s") or 0.0 for f in fids))
 
 
-def explain_doc(plan: Plan, tj: ToolJob, cycle_s: float) -> dict:
+def explain_doc(plan: Plan, tj: ToolJob, cycle_s: float, segments: list | None = None) -> dict:
+    """segments: the explain rows of the moves the program kept (write_gcode drops a move that does
+    not change X, Y or Z at 3 decimals), so they line up 1:1 with the lines job.nc moves on."""
     fids = []
     for q in tj.ops:
         if q.feature.id not in fids:
@@ -93,7 +100,10 @@ def explain_doc(plan: Plan, tj: ToolJob, cycle_s: float) -> dict:
         "material": plan.spec.stock["material"], "machine": plan.profile.id,
         "predicted_cycle_s": round(cycle_s, 1),
         "features": {fid: plan.features[fid] for fid in fids},
-        "segments": tj.segments,
+        "segments": tj.segments if segments is None else segments,
+        # drilling: one canned cycle per hole; each segment's "cycle" is its index here (a mill's post
+        # writes G81 / G73 / G83 from these; the router program has them expanded into moves)
+        **({"cycles": [c.to_dict() for c in tj.cycles]} if tj.cycles else {}),
         "next_test": plan.report.get("next_test"),
         "optimize": {"tried": plan.report["tried"], "wall_s": plan.report["wall_s"]},
         "lost_motion_comp": ({"by": "runner (tools/lostmotion.py via job.json comp/comp_um)",
@@ -119,6 +129,9 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         job = _cam_job(plan, tj)
         st_ = plan.spec.stack
         below = max(0.3, st_.below_mm()) if st_ is not None else 0.3
+        if tj.cycles and st_ is not None and st_.under in ("parallels", "open"):
+            # a through hole is drilled until the drill's point is out of the bottom, into the open
+            below = max(below, -min(c.z for c in tj.cycles) - float(plan.spec.stock["z"]) + 1e-6)
         under = {"sheet": "the sacrificial sheet", "parallels": "the space under the stock",
                  "open": "the space under the stock"}.get(st_.under if st_ is not None else "", "the spoilboard")
         rep = dfm.check(job, progress=step, below_mm=below, under=under)
@@ -137,7 +150,11 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
                # the plan's own time for this tool's features (what the Plan step shows); the DFM
                # check's is a generic estimate (10000 rpm, top feed) and disagreed (round 2, n12)
                f"DFM {'OK' if rep.ok else 'NOT OK'}; est. {_plan_s(plan, tj) / 60:.1f} min by the plan"]
-        text = write_gcode(tj.name, moves, hdr, tj.pauses)
+        kept: list = []
+        text = write_gcode(tj.name, moves, hdr, tj.pauses, kept=kept)
+        # explain rows for the moves written (a Haas post reads the plan's speed per move from them:
+        # a pocket whose finish repeats a point at 3 decimals left them 11 rows out, so no S at all)
+        segs_ex = [tj.segments[i] for i in kept] if len(tj.segments) == len(moves) else tj.segments
         segs = gcode.parse(text)  # refuses anything outside the runner's subset
         if not segs:
             raise EmitRefused(f"{tj.name}: empty program")
@@ -147,7 +164,7 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         lines = [rep.text(),
                  "  note   the 'predict' lines above are cam.dfm's generic estimate (10000 rpm assumed, the op's top "
                  "feed); the 'intent' lines below are this plan's, per explain.json"]
-        for fid, fx in explain_doc(plan, tj, rep.cycle_s)["features"].items():
+        for fid, fx in explain_doc(plan, tj, rep.cycle_s, segs_ex)["features"].items():
             ch = fx["chosen"]
             lines.append(f"  intent {fid}: #{ch['tool']} dial {ch['dial']} ap {ch['ap_mm']} ae {ch['ae_frac']} "
                          f"{ch['strategy']}; binding {fx['binding']}; predicted +/-{fx['predicted_error_mm']:.3f} "
@@ -155,14 +172,14 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         (d / "dfm.txt").write_text("\n".join(lines) + "\n")
         st = plan.spec.stock
         meta = {"name": tj.name, "stock": {"x": st["x"], "y": st["y"], "z": st["z"], "material": st["material"]},
-                "tool": tj.tool.key, "tool_dia_mm": tj.tool.dia, "tool_name": tj.tool.name, "dfm_ok": rep.ok, "comp": bool(plan.spec.lost_motion_comp),
+                "tool": tj.tool.key, "tool_dia_mm": tj.tool.dia, "tool_name": tj.tool.name, "tool_kind": tj.tool.kind, "dfm_ok": rep.ok, "comp": bool(plan.spec.lost_motion_comp),
                 "lines": text.count("\n"), "router_dial": tj.dials[0], "dials": tj.dials,
                 "cycle_min": round(rep.cycle_s / 60, 2), "planner": "intent", "explain": "explain.json",
                 "intent": S.to_dict(plan.spec), "machine": plan.profile.id, "machine_kind": plan.profile.kind}
         if plan.spec.lost_motion_comp:
             meta["comp_um"] = compensate.lost_motion_amount(plan.profile)
         (d / "job.json").write_text(json.dumps(meta, indent=1))
-        (d / "explain.json").write_text(json.dumps(explain_doc(plan, tj, rep.cycle_s), indent=1, default=_json))
+        (d / "explain.json").write_text(json.dumps(explain_doc(plan, tj, rep.cycle_s, segs_ex), indent=1, default=_json))
         metas.append({**meta, "dir": str(d), "dfm_text": rep.text()})
     return metas
 

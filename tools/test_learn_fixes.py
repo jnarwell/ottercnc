@@ -58,6 +58,42 @@ def test_travel_form_validates_in_words():
     assert "_" not in str(e.value)  # a sentence, not a field id
 
 
+def _travel_prof(conf="estimated"):
+    return {"params": {f"travel_{a}_mm": {"value": v, "confidence": conf} for a, v in (("x", 865.0), ("y", 456.0), ("z", 95.0))}}
+
+
+def test_travel_check_verifies_the_configured_travel():
+    """Verify, not measure (2026-12-23): clear keeps the configured value as checked; a touch sets it
+    short of where it got only with the person's number; more room steps on; a typical value verifies nothing."""
+    from learn import analyses as A
+    ctx = {"profile": _travel_prof(), "date": "2026-12-23", "test_id": "travel-check"}
+    r = CAT.form_result("travel-check", {"x_check": "clear", "x_min": -855.0, "y_check": "touched", "y_min": -412.3,
+                                         "y_travel": 407, "z_check": "more", "z_min": -93.0})
+    got = {p["key"]: p for p in A.travel(r, ctx)}
+    assert got["travel_x_mm"]["value"] == 865.0 and got["travel_x_mm"]["note"].startswith("verified 2026-12-23")
+    assert got["travel_y_mm"]["value"] == 407.0 and "412.3" in got["travel_y_mm"]["note"]
+    assert got["travel_z_mm"]["value"] == 95.0  # stepped to OtterCNC's own limit: more room than configured
+    assert A.travel(CAT.form_result("travel-check", {"x_check": "more", "x_min": -850.2}), ctx)[0]["value"] == 850.2
+    with pytest.raises(ValueError):  # a touched axis cannot be set past where it got
+        CAT.form_result("travel-check", {"y_check": "touched", "y_min": -400.0, "y_travel": 450})
+    with pytest.raises(A.NoData):  # it never got near the configured end: nothing verified
+        A.travel(CAT.form_result("travel-check", {"x_check": "clear", "x_min": -600.0}), ctx)
+    with pytest.raises(A.NoData, match="travel was left"):  # touched, travel kept: recorded, nothing to save
+        A.travel(CAT.form_result("travel-check", {"x_check": "touched", "x_min": -855.0}), ctx)
+    with pytest.raises(A.NoData, match="controller's settings"):
+        A.travel(CAT.form_result("travel-check", {"x_check": "clear", "x_min": -855.0}),
+                 {**ctx, "profile": _travel_prof("default")})
+
+
+def test_travel_check_only_where_nothing_else_knows_the_travel():
+    """A Haas or LinuxCNC keeps its own travel: no travel check, and tests after it take the control's read."""
+    from learn import programme as PG
+    assert CAT.fits(CAT.get("travel-check"), "Grbl 1.1f") and CAT.fits(CAT.get("travel-check"), "")
+    for ctl in ("Haas VF-2 (NGC 100.21)", "linuxcnc 2.9"):
+        assert "travel-check" not in [t.id for t in CAT.for_kind("mill", ctl)], ctl
+    assert "linuxcnc-config" in PG.EQUIVALENT["travel-check"]
+
+
 def test_read_settings_reads_and_never_writes(tmp_path):
     fakes = []
     def factory():

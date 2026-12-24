@@ -197,6 +197,9 @@ def discover_serial(app, sim: bool) -> list[dict]:
     return out
 
 
+from controllers.lcnc_discover import bridge_words  # noqa: E402  one wording for every LinuxCNC check
+
+
 def probe_bridge(host: str, port: int, timeout: float = 2.0) -> dict:
     """A LinuxCNC studio-bridge at host:port answers GET /health."""
     if not re.match(r"^[A-Za-z0-9.\-:\[\]]{1,253}$", host or "") or not 0 < int(port) < 65536:
@@ -207,7 +210,7 @@ def probe_bridge(host: str, port: int, timeout: float = 2.0) -> dict:
             import json
             data = json.loads(r.read(65536) or b"{}")
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        return {"ok": False, "error": f"no studio-bridge at {host}:{port} ({exc})"}
+        return {"ok": False, "error": bridge_words(host, port, exc)}
     return {"ok": True, "host": host, "port": int(port), "health": data}
 
 

@@ -75,6 +75,7 @@ Tools (read-only ones are annotated `readOnlyHint`):
 | `studio_cam_docs`, `studio_cam_doc_get`, `studio_cam_doc_put` | the CAM documents Studio's Design/Manufacture edits (`base_rev` refuses overwriting a newer save) | no |
 | `studio_intent_optimize`, `studio_intent_solve`, `studio_intent_emit`, `studio_intent_task` | typed job spec in (features, intent, pins, options), plans out; long calls run as tasks with progress, stage and ETA; emit takes the solved plan as is (never re-solves) and writes DFM-checked jobs | no (running a job is `job.run`) |
 | `studio_learn_state`, `studio_learn_session` | the learn programme, profile, session and live observations; start / step / run on the simulator / abort a session | no; a person confirms physical steps, approves, runs the real test and accepts |
+| `studio_setup_status`, `studio_setup_act`, `studio_setup_help_requests` | the setup on the person's screen (first run, add a machine, job setup, a Learn test): where they are, and one runner verb (choose, toggle, field, next, back, later, retry, cancel, close, help, goTo) as its button does; the pages where they pressed Get help | no; refused (403): Continue on a page before motion or a cut, landing on a page that moves or approves, retrying motion, the page's move buttons, answers to a running test, saving a result, consent to share data |
 
 Every tool input is typed (JSON schema with enums and bounds); there are no free-form
 passthroughs. `studio_request_motion` takes `action` as an enum and `params` as one typed

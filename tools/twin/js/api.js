@@ -135,6 +135,7 @@ export function normTwin(s) {
     motion: s.motion || null,
     last_motion: s.last_motion || null,
     tripped: s.tripped || null,
+    zero_kept: !!s.zero_kept,   // a last work zero is on disk: Restore can put it back
     alarm: s.alarm || null,
     status_age_s: s.status_age_s ?? null,
     dial: s.dial || null,

@@ -18,6 +18,8 @@ from pathlib import Path
 from . import tester as T
 
 MAX_LEARN = 4
+PLAN_VERSION = 2  # a stored plan is made again when this changes (2: the prerequisite read comes first)
+FIRST = ("controller-settings", "linuxcnc-config", "haas-control")  # the read every other test builds on
 RISK_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3}
 PROBE_TESTS = {"probe-repeatability", "tool-length-sensor", "surface-map"}
 PROBE_EQUIP = {"touch_plate": "probe", "tool_sensor": "tool_setter"}
@@ -56,7 +58,7 @@ def pick_tests(tests: list[dict], intake: dict, limit: int = MAX_LEARN) -> list[
     """Greedy: the best test whose prerequisites are done or already in the plan, until limit."""
     done = {t["id"] for t in tests if t.get("status") == "done"}
     pool = sorted([t for t in tests if t.get("status") != "done" and _allowed(t, intake)], key=lambda t: _order_key(t, intake))
-    chosen: list[dict] = []
+    chosen: list[dict] = [t for t in pool if t["id"] in FIRST and not t.get("blocked_by")][:1]
     while len(chosen) < limit:
         have = done | {t["id"] for t in chosen}
         nxt = next((t for t in pool if t not in chosen and set(t.get("blocked_by") or []) <= have), None)
@@ -68,7 +70,7 @@ def pick_tests(tests: list[dict], intake: dict, limit: int = MAX_LEARN) -> list[
 
 def _learn_step(t: dict) -> dict:
     # the catalogue says whether Studio moves the axes (learn.catalog.moves): a test you do by hand
-    # (travel, tram, squareness) or a sound test that only spins the router does not
+    # (tram, squareness) or a sound test that only spins the router does not
     moves = t["moves"] if "moves" in t else t.get("risk") not in (None, "none")
     moves = bool(moves or t.get("cuts_metal"))
     return {"id": f"learn:{t['id']}", "kind": "learn", "test_id": t["id"], "title": t["title"],
@@ -112,7 +114,8 @@ def _path(app, mid: str) -> Path:
 
 
 def _intake_sha(intake: dict) -> str:
-    return hashlib.sha256(json.dumps({k: intake.get(k) for k in T.INTAKE_FIELDS}, sort_keys=True).encode()).hexdigest()[:12]
+    keyed = {**{k: intake.get(k) for k in T.INTAKE_FIELDS}, "plan_version": PLAN_VERSION}
+    return hashlib.sha256(json.dumps(keyed, sort_keys=True).encode()).hexdigest()[:12]
 
 
 def candidates(app, mid: str, goals: list[str], root) -> tuple[dict, list[dict]]:
@@ -127,7 +130,7 @@ def candidates(app, mid: str, goals: list[str], root) -> tuple[dict, list[dict]]
     out = []
     for r in rows:
         t = CAT.get(r["id"])
-        out.append({**r, "risk": t.risk, "equipment": list(t.equipment), "moves": CAT.moves(t)})
+        out.append({**r, "risk": t.risk, "equipment": list(t.equipment), "moves": CAT.moves(t), "run": CAT.run_kind(t)})
     return {"kind": prof["kind"], "controller": prof["controller"], "connection": conn}, out
 
 
@@ -142,14 +145,15 @@ def for_machine(app, mid: str, goals: list[str], root) -> dict:
         T.write_json(_path(app, mid), stored)
     plan = stored["plan"]
     status = {t["id"]: t.get("status") for t in tests}
-    moving = {t["id"]: _learn_step(t)["runs_machine"] for t in tests}  # a stored plan keeps today's words
+    words = {t["id"]: _learn_step(t) for t in tests}  # a stored plan keeps today's words (moves, note, read only)
     steps = []
     for s in plan["steps"]:
         done = s.get("done", False)
         if s["kind"] == "learn":
             done = status.get(s["test_id"]) == "done" or (s["test_id"] not in status)  # gone from the list: nothing left
-            if s["test_id"] in moving:
-                s = {**s, "runs_machine": moving[s["test_id"]]}
+            if s["test_id"] in words:
+                w = words[s["test_id"]]
+                s = {**s, "runs_machine": w["runs_machine"], "note": w["note"], "read_only": w["read_only"]}
         elif s["kind"] == "connect":
             done = machine["connection"] not in (None, "profile-only")
         steps.append({**s, "done": bool(done)})

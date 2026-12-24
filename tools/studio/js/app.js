@@ -5,6 +5,7 @@ import { get, post, put, del, normTwin, normPositions, normDemos, probe, availab
 import { lcncActive } from './ws/control_lcnc.js';
 import { haasActive, modelInfo } from './ws/control_haas.js';
 import { getState, set, subscribe, pushSample, sampleAt, clearSamples } from './core/store.js';
+import { installStopNote } from './ui/stopnote.js';
 import { hydrate } from './core/icons.js';
 import { $ } from './core/dom.js';
 import * as C from './core/commands.js';
@@ -14,20 +15,22 @@ import { createToolbar } from './ui/toolbar.js';
 import { createLayout } from './ui/layout.js';
 import { createPlayer } from './ui/player.js';
 import { createScene } from './viewport/scene.js';
-import { createViewCube, createNavBar } from './viewport/viewcube.js';
+import { createViewCube } from './viewport/viewcube.js';
+import { profileOnly } from './ws/dro.js';
 import { createShell } from './shell.js';
 import { installKeys, motionPossible } from './keys.js';
 import { installPalette } from './palette.js';
 import { limitsFromModel } from '/twin/js/motion.js';
-import { loadTools, loadMaterials } from './ws/doc.js';
+import { loadTools, loadMaterials, setJobDefaults } from './ws/doc.js';
 import { controlWorkspace } from './ws/control.js';
 import { machinesView } from './views/machines.js';
 import { jobView } from './views/job.js';
 import { lockedView } from './views/locked.js';
-import { openFirstRun } from './views/firstrun.js';
+import { openFirstRun, openAddMachine } from './views/firstrun.js';
 import { openGetMore } from './views/getmore.js';
 import { openAssistant } from './views/assistant.js';
 import { openSettings } from './views/settings.js';
+import { installSetup } from './ui/setup.js';
 import * as T from './tabmodel.js';
 import { plainError } from './core/humane.js';
 
@@ -64,6 +67,7 @@ export async function start({ mock }) {
   const player = createPlayer();
   // units live in the settings (the page's own storage is new at every launch in a browser)
   let units = ['mm', 'in'].includes(settings.units) ? settings.units : localStorage.getItem('studio.units') || 'mm';
+  try { localStorage.setItem('studio.units', units); } catch { /* the tolerance unit then starts in mm */ }
 
   const app = {
     mock, get, post, put, del, getState, set, scene, player, travel,
@@ -111,6 +115,7 @@ export async function start({ mock }) {
       return r;
     },
     openFirstRun: opts => openFirstRun(app, opts),
+    openAddMachine: opts => openAddMachine(app, opts),
     openGetMore: opts => openGetMore(app, opts),
     openAssistant: () => openAssistant(app),
     openSettings: opts => openSettings(app, opts),
@@ -251,11 +256,12 @@ export async function start({ mock }) {
     { id: 'studio.view.fit', label: 'Fit view', icon: 'fit', key: 'F', run: () => scene.applyPose(['free', 'follow'].includes(scene.pose) ? 'iso' : scene.pose) },
     { id: 'studio.view.home', label: 'Home view (iso)', icon: 'home', key: 'Home', run: () => scene.applyPose('iso') },
     ...[['top', '1'], ['front', '2'], ['right', '3'], ['back', '4'], ['left', '5'], ['bottom', '6'], ['iso', '0']].map(([v, k]) => ({ id: `studio.view.${v}`, label: `View ${v}`, icon: 'cube', key: k, run: () => scene.applyPose(v) })),
+    // units and theme are Settings' (these two are its controls' commands, so the palette finds them)
     { id: 'studio.view.theme', label: 'Switch light / dark theme', icon: 'sun', run: () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('studio.theme', t); refreshAll(); } },
     { id: 'studio.view.units', label: 'Switch units mm / in', icon: 'ruler', run: () => app.toggleUnits() },
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
-    { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
+    { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', key: 'Ctrl+,', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -265,43 +271,45 @@ export async function start({ mock }) {
     setTimeout(() => $('stop').classList.remove('pressed'), 400);
     views.control.jogStop();
     player.pause();
+    // STOP acts on the machine this server is connected to, whatever machine the settings have
+    // selected: a Haas or LinuxCNC picked in the machine list while the router is connected is
+    // never named in STOP's answer (the router is what can move here)
+    const local = !!(getState().twin || {}).connected;
     const lc = lcncActive(getState());
     if (lc) {   // the selected machine is LinuxCNC: STOP goes to it too (abort), if its level allows
       const lv = ((getState().lcnc || {}).connection || {}).level || 'watch';
-      if (lv === 'watch') toast(`${lc.name} is at Watch: Studio cannot stop it. Use the machine's E-stop.`, 'bad', { title: 'STOP', sticky: true });
+      if (lv === 'watch') { if (!local) toast(`${lc.name} is at Watch: Studio cannot stop it. Use the machine's E-stop.`, 'bad', { title: 'STOP', sticky: true }); }
       else post(`/api/linuxcnc/${lc.id}/stop`, {}).then(x => toast(x.ok ? `${lc.name}: abort sent to LinuxCNC` : `${lc.name}: ${x.error}`, 'bad', { title: 'STOP' }));
     }
     const hm = haasActive(getState());
-    if (hm) {   // OtterCNC only reads a Haas: nothing goes to it, and STOP never claims it stopped the Haas
+    if (hm && !local) {   // only a Haas in view, nothing connected here: OtterCNC only reads it, so say so
       toast(`OtterCNC cannot stop ${hm.name}: it only reads the control. Press Feed Hold or E-stop on the Haas.`, 'bad', { title: 'STOP', sticky: true });
-      // the machine this server drives still gets STOP if it could be moving (never weaken that path)
+      // anything this server could still be moving gets STOP too (never weaken that path)
       if (!motionPossible(getState())) { kick(); return; }
       const r2 = await post('/api/stop', { source });
       if (!r2.ok) app.refuse('STOP', r2.error);
-      else toast('STOP sent to the machine this app drives (not the Haas): feed hold + reset.', 'bad', { title: 'STOP' });
       kick();
       return;
     }
     const r = await post('/api/stop', { source });
+    // another machine selected in view (a Haas, LinuxCNC): say which machine the STOP went to
+    const here = (hm || lc) && ((app.settings() || {}).machines || []).find(m => (m.connection || {}).kind === 'this-server');
     if (!r.ok) app.refuse('STOP', r.error);
-    else toast('STOP sent: feed hold + reset. Re-arm, then home again.', 'bad', { title: 'STOP' });
+    else toast(`Stopped${here ? ` ${here.name}` : ''}. Re-arm when the machine is still.`, 'bad', { title: 'STOP' });
     kick();
   }
   $('stop').addEventListener('click', () => stop('STOP button in Studio title bar'));
   $('appMenu').addEventListener('click', e => app.appMenu(e.currentTarget));
 
-  // a command that cannot run says why, loudly (C6): keys, palette and marking menu reach here
+  // a command that cannot run says why, loudly (C6): keys and the palette reach here
   C.onRun(ev => { if (!ev.refused) return; const c = C.command(ev.id); app.refuse(c ? c.label : 'that command', ev.refused); });
   installKeys(app, []);
   installPalette(app);
 
   // ---------------------------------------------------------------- viewport furniture
   createViewCube($('viewcube'), scene);
-  createNavBar($('navbar'), scene, {
-    onLookAt: () => { const w = app.workspace(getState().ws); if (w.lookAt) w.lookAt(); else scene.applyPose('follow'); },
-    layerItems: () => [['machine', 'Machine'], ['stock', 'Stock'], ['fixtures', 'Fixtures and clamps'], ['path', 'Toolpaths and plans'], ['travel', 'Travel box and keep-outs'], ['pins', 'Saved positions']]
-      .map(([k, label]) => ({ label, on: scene.layers[k] !== false, toggle: () => scene.setLayers({ [k]: !scene.layers[k] }) })),
-  });
+  // what the 3D view shows: chosen in Settings, kept in this browser (no toolbar over the view)
+  try { scene.setLayers(JSON.parse(localStorage.getItem('studio.layers') || '{}')); } catch { /* the defaults */ }
   scene.setDrawing(() => { const w = app.workspace(getState().ws); return w.drawing ? w.drawing() : {}; });
   scene.onFrame((now, dt) => {
     player.frame(dt);
@@ -322,7 +330,8 @@ export async function start({ mock }) {
       const r = await get('/api/twin/state');
       if (r.ok && r.data) {
         const tw = normTwin(r.data);
-        if (tw.mpos && !haasActive(getState())) {   // a Haas's position comes from the Haas (pollHaas)
+        // a Haas's position comes from the Haas (pollHaas); a machine with no link has none to show
+        if (tw.mpos && !haasActive(getState()) && !profileOnly(getState())) {
           const t = performance.now();
           if (prevLive) {
             const d = Math.hypot(...tw.mpos.map((v, i) => v - prevLive.p[i]));
@@ -408,20 +417,24 @@ export async function start({ mock }) {
   onMissing(f => { if (f === 'approvals') set({ approvals: { available: false, items: [] } }); refreshAll(); });
 
   // ---------------------------------------------------------------- reacting to state
+  let shownConnected = false;   // the machine list's live / not connected badge follows the link
   subscribe((s, ch) => {
     if (ch.includes('refusal')) app.shell.showRefusal(s.refusal);
     if (ch.includes('twin') || ch.includes('link') || ch.includes('bench') || ch.includes('frame')) {
       app.shell.paintChip(s);
-      app.shell.paintStatus(s, app.speed);
+      app.shell.paintStatus(s);
       scene.setBox(s.twin && s.twin.box);
     }
-    if (ch.includes('settings')) { app.shell.paintMachines(s); syncMachineModel(); }
+    if (ch.includes('settings')) { app.shell.paintMachines(s); app.shell.paintChip(s); syncMachineModel(); setJobDefaults(s.settings); }
+    else if (ch.includes('twin') && !!(s.twin && s.twin.connected) !== shownConnected) { shownConnected = !!(s.twin && s.twin.connected); app.shell.paintMachines(s); }
     if (ch.includes('approvals')) app.shell.paintApprovals(s);
     for (const w of Object.values(views)) if (w.update) w.update(s, ch);
     if (ch.some(k => ['twin', 'doc', 'jobStatus', 'plan', 'selection', 'solve', 'ws', 'settings'].includes(k))) C.refresh();
   });
   app.undo.onChange(() => C.refresh());
+  installStopNote(app, { getState, subscribe });   // "What happened?" after a stop in a test or away from Cut
 
+  setJobDefaults(getState().settings);
   app.shell.paintMachines(getState());
   setTab(getState().tabs.active);
   pollTwin().catch(e => console.error('twin poll stopped', e));
@@ -434,6 +447,10 @@ export async function start({ mock }) {
   refreshPositions();
   get('/api/demos').then(r => { if (r.ok) set({ demos: normDemos(r.data) }); });
   app.track('app_open');
-  if (!getState().settings.first_run_done && !mock && getState().settingsAvailable) openFirstRun(app);
+  installSetup(app);   // app.setup: the open setup page, readable and drivable by an agent
+  // ?setupdemo=1 (development): every page type of the setup assistant, on the Simulator
+  const setupDemo = new URLSearchParams(location.search).get('setupdemo');
+  if (setupDemo) import('./flows/demo.js').then(m => m.openSetupDemo(app, setupDemo));
+  else if (!getState().settings.first_run_done && !mock && getState().settingsAvailable) openFirstRun(app);
   window.__studio = { getState, set, scene, player, app, C, views };
 }

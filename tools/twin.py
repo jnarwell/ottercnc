@@ -64,6 +64,7 @@ class Twin:
         self.model_path = model_path
         self.positions = Positions(positions_path, machine=machine)
         self.zero_file = positions_path.with_name("last_work_zero.json")
+        self._zero_kept = self.last_work_zero() is not None   # state() reads no files: kept in memory
         self.static_dir = static_dir
         self.plans: dict[str, tuple[Planned, float]] = {}
         self._lock = threading.Lock()
@@ -147,7 +148,8 @@ class Twin:
                 "last_motion": self.last_motion, "tripped": svc.wd.tripped if svc.wd else None,
                 "alarm": link.alarm if link is not None else None,
                 "status_age_s": None if s is None else round(time.time() - s.t, 3),
-                "dial": self._dial(), "gauge": self._gauge(), "probe_why": probe_why(), **self._jog_bounds()}
+                "dial": self._dial(), "gauge": self._gauge(), "probe_why": probe_why(),
+                "zero_kept": self._zero_kept, **self._jog_bounds()}
 
     def _jog_bounds(self) -> dict:
         """Room left per axis (to the homed box / keep-out zones / excursion cap) and the hold-jog
@@ -443,6 +445,7 @@ class Twin:
         tmp = self.zero_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(new))
         tmp.replace(self.zero_file)
+        self._zero_kept = True
 
     def last_work_zero(self) -> dict | None:
         try:

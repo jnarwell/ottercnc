@@ -110,9 +110,11 @@ test('plan in words: passes counted from the depth, never "in one pass" beside a
     o: { tool: '201', strategy: 'single', ap_mm: 0.2, time_s: 273, pred_error_mm: 0.142, binding: 'chip_max' },
     p: { tool: '102', strategy: 'rough+finish 0.2 mm', allowance_mm: 0.2, finish_passes: 1, finish_ap_mm: 2, ap_mm: 0.5, time_s: 43, pred_error_mm: 0.03 },
   } }, d);
-  assert.match(w[0].text, /^Outline: .*, 30 passes of 0\.20 mm, about 4 min 33 s\. Holds ±0\.200 mm \(predicted 0\.142 mm\); feed set by /);
-  assert.doesNotMatch(w[0].text, /one pass/);
-  assert.match(w[1].text, /roughed in 4 passes of 0\.50 mm leaving 0\.20 mm, then finished in 1 pass of 2\.00 mm, about 43 s\. Holds ±0\.050 mm/);
+  assert.match(w[0].text, /^Outline: .*, 30 passes, about 4 min 33 s\. Holds ±0\.200 mm\.$/);
+  assert.match(w[0].detail, /^Outline: 30 passes of 0\.20 mm; predicted error 0\.142 mm; feed set by /);
+  assert.doesNotMatch(w[0].text + w[0].detail, /one pass/);
+  assert.match(w[1].text, /roughed, then finished, about 43 s\. Holds ±0\.050 mm/);
+  assert.match(w[1].detail, /roughed in 4 passes of 0\.50 mm leaving 0\.20 mm, then finished in 1 pass of 2\.00 mm/);
 });
 
 test('Setup names the tool of the first written job, not of the first feature', async () => {

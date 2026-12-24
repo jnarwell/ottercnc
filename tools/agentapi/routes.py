@@ -22,6 +22,8 @@ New routes (see docs/API.md):
   *    /api/learn/*, /api/intent/*     delegated to learn.api / intent.api when installed
   *    /api/cam/docs[/<name>]           CAM documents (intent.camdocs): GET, PUT, DELETE
   GET  /api/tools                       the tool library (intent.toolsapi, from cam/tools.py)
+  *    /api/setup/*                     the open setup page and an agent (setup_relay.py): status, act, help;
+                                       an agent never starts motion, approves or confirms for the person there
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ from urllib.parse import parse_qs
 
 from . import actions as _actions  # noqa: F401 - registers the gated actions
 from . import sessions
+from . import setup_relay
 from .approvals import ApprovalError, ApprovalStore, NotFound, PENDING, actions, state_hash
 from .simulate import SimRefused, Simulations
 
@@ -81,6 +84,7 @@ class Router:
         self.app = app
         self.approvals = ApprovalStore()
         self.sims = Simulations()
+        self.setup = setup_relay.SetupRelay()
 
     def get(self, h, path: str, query: str) -> bool:
         """True if the route was ours (and answered)."""
@@ -105,10 +109,12 @@ class Router:
 
     def _other(self, h, method: str, raw_path: str, body) -> bool:
         """PUT / DELETE exist only for the namespaces (CAM documents)."""
-        path = raw_path.partition("?")[0]
+        path, _, query = raw_path.partition("?")
         if not self._namespace(path):
             return False
-        self._delegate(h, method, path, {}, body)
+        # the query too: /api/tools/<key>?machine=<id> edits a Haas's own tool (it was dropped, so
+        # every edit of a Haas's tool said "no tool 'T5' in the library": Haas walk, 2026-12-23)
+        self._delegate(h, method, path, {k: v[0] for k, v in parse_qs(query).items()}, body)
         return True
 
     # ------------------------------------------------------------ GET
@@ -146,6 +152,9 @@ class Router:
                 h._json(400, {"error": str(exc)})
         elif path == "/api/recordings":
             h._json(200, sessions.list_recordings(self.app, int(q.get("limit", 50))))
+        elif path.startswith("/api/setup/"):
+            if not setup_relay.handle_get(self.setup, h, path, q, agent_name(h)):
+                h._json(404, {"error": "not found"})
         elif path == "/api/simulate":
             h._json(200, {"simulations": self.sims.list()})
         elif path.startswith("/api/simulate/"):
@@ -168,13 +177,16 @@ class Router:
         elif path.startswith("/api/approvals/") and path.endswith(("/approve", "/deny")):
             aid, _, verb = path[len("/api/approvals/"):].rpartition("/")
             self._decide(h, agent, aid, verb, body if isinstance(body, dict) else {})
+        elif path.startswith("/api/setup/"):
+            if not setup_relay.handle_post(self.setup, self.app, h, path, body, agent):
+                h._json(404, {"error": "not found"})
         elif path == "/api/simulate":
             try:
                 h._json(202, self.sims.start(self.app, body if isinstance(body, dict) else {}))
             except (SimRefused, ValueError, TypeError) as exc:
                 h._json(409, {"error": str(exc)})
         elif self._namespace(path):
-            self._delegate(h, "POST", path, {}, body)
+            self._delegate(h, "POST", path, {k: v[0] for k, v in parse_qs(raw_path.partition("?")[2]).items()}, body)
         elif agent and path in NEEDS_APPROVAL:
             act = NEEDS_APPROVAL[path]
             h._json(403, {"error": f"{path} moves the machine: an agent needs a human's approval. "
@@ -230,7 +242,9 @@ class Router:
                 "actions": {k: {"describe": a.describe, "params": a.params_schema} for k, a in actions().items()},
                 "needs_approval": NEEDS_APPROVAL, "human_only": sorted(HUMAN_ONLY), "direct": sorted(AGENT_DIRECT),
                 "namespaces": {ns: self._ns_available(ns) for ns in NAMESPACES},
-                "approval_ttl_s": 120}
+                "approval_ttl_s": 120,
+                "setup": {"status": "GET /api/setup/status", "act": "POST /api/setup/act {verb, arg?}",
+                          "help": "GET /api/setup/help?since=&wait=", "verbs": list(setup_relay.VERBS)}}
 
     def status(self) -> dict:
         app = self.app

@@ -69,6 +69,9 @@ class GrblLink:
         self.hazards: list = []  # prior_art.modal.Hazard list from the connect gate ($G / $$)
         self.last_tx_t = 0.0  # when the last line went out (a status older than this is stale)
         self.watchdog = None  # safety.Watchdog sets itself here
+        # the last stop_now: how its wait ended and where the machine was (stoprec.py classifies it)
+        self.last_stop: dict | None = None
+        self.on_stop = None  # called (on the stopping thread) with last_stop once the reset is sent
         self._stop = threading.Event()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -210,15 +213,20 @@ class GrblLink:
             time.sleep(period)
         raise GrblError("machine did not settle to Idle")
 
-    def stop_now(self, max_wait: float = STOP_WAIT_S) -> None:
+    def stop_now(self, max_wait: float = STOP_WAIT_S) -> str:
         """Feed hold, wait until the deceleration is over (Hold:0 / Idle / Alarm), then soft reset.
         A reset during the deceleration is ALARM:3 and lost position (gnea/grbl#413, #1176); a fixed
         0.3 s was too short from max rate (10000 mm/min at 500 mm/s^2 stops in 0.33 s). Waits at most
         max_wait; a controller that does not answer a query within STOP_QUERY_S, or a critical alarm
         (already stopped, answers nothing), is reset at once. Runs on the watchdog thread (trip), so
-        it asks for status itself and reads self.status rather than calling poll()."""
+        it asks for status itself and reads self.status rather than calling poll().
+        Returns how the wait ended: "decelerated" (Hold:0), "idle", "alarm" (already stopped),
+        "critical" (limit alarm: reset at once), "silent" (no reply: reset at once) or "timeout"
+        (still decelerating after max_wait: reset anyway, position may be lost)."""
+        t0, before, n_msgs = time.time(), self.status, len(self.messages)
         self.realtime("!")
         end = time.time() + max_wait
+        outcome, seen = ("critical" if self.critical else "timeout"), None
         while not self.critical and time.time() < end:
             asked = time.time()
             self.realtime("?")
@@ -230,11 +238,29 @@ class GrblLink:
                 s = None
                 time.sleep(0.01)
             if s is None:
+                outcome = "silent"
                 break  # silent: nothing to wait for
+            seen = s
             if s.raw.startswith("<Hold:0") or s.state in ("Idle", "Alarm"):
+                outcome = "decelerated" if s.raw.startswith("<Hold:0") else s.state.lower()
                 break
             time.sleep(0.02)
         self.realtime("reset")
+        # bookkeeping only (the stop above is unchanged): how the wait ended, and the last position
+        # the controller reported before the reset, for the stop record (stoprec.py)
+        last = seen or before
+        self.last_stop = {"t": t0, "t_reset": time.time(), "outcome": outcome, "n_msgs": n_msgs,
+                          "state": None if last is None else last.state,
+                          "raw": None if last is None else last.raw,
+                          "mpos": None if last is None else tuple(last.mpos),
+                          "before_raw": None if before is None else before.raw}
+        cb = self.on_stop
+        if cb is not None:
+            try:
+                cb(dict(self.last_stop))
+            except Exception as exc:  # a record must never get in the way of a stop
+                self._record("err", f"on_stop failed: {exc!r}")
+        return outcome
 
     def close(self) -> None:
         self._stop.set()

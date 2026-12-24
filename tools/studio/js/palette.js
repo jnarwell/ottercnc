@@ -1,5 +1,5 @@
-// Command palette (Ctrl+K), shortcut sheet (?), radial marking menu (right-click in the
-// viewport: 8 slots + a context list, flick gestures run without waiting) and the app menu.
+// Command palette (Ctrl+K: every command, the one place power users find duplicates), shortcut
+// sheet (?) and the app menu. Right-click in the viewport does nothing: no motion lives on it.
 import { h, icon } from './core/dom.js';
 import * as C from './core/commands.js';
 import { openPop, closePop, menu } from './ui/overlay.js';
@@ -24,7 +24,6 @@ export function installPalette(app) {
   C.register(
     { id: 'studio.view.palette', label: 'Command palette', icon: 'search', key: 'Ctrl+K', run: () => openPalette() },
     { id: 'studio.help.shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', key: '?', run: () => openSheet() },
-    { id: 'studio.edit.repeat', label: 'Repeat last command', icon: 'redo', enabled: () => (C.last() ? '' : 'Nothing run yet'), run: () => C.run(C.last()) },
   );
 
   const kindNow = () => { const ws = app.getState().ws; return ws && ws.startsWith('job:') ? 'job' : ws; };
@@ -88,7 +87,7 @@ export function installPalette(app) {
       groups.get(g).push(c);
     }
     const fixed = [['Esc', 'STOP while anything can move or a run is active; else cancel'], ['Space', 'Feed hold / resume in a real run; play / pause otherwise'],
-      ['← → ↑ ↓', 'Jog XY (hold = continuous, tap = step)'], ['Shift+↑↓ / PgUp PgDn', 'Jog Z'], ['Middle-drag', 'Pan'], ['Right-click', 'Marking menu (right-drag is not used)'], ['Alt+1 … 4', 'Jog step chip (Control)']];
+      ['← → ↑ ↓', 'Jog XY (hold = continuous, tap = step)'], ['Shift+↑↓ / PgUp PgDn', 'Jog Z'], ['Middle-drag', 'Pan'], ['Alt+1 … 4', 'Jog step chip (Control)']];
     for (const [k, id] of Object.entries(SPEC_ALIASES)) { const c = C.command(id); if (c && !(c.key || '').split(' or ').includes(k)) { const g = c.ws ? c.ws[0].toUpperCase() + c.ws.slice(1) : 'Global'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push({ key: k, label: c.label }); } }
     const body = h('div', { class: 'sheet' },
       h('div', { class: 'sheetcol' }, h('h3', {}, 'Always'), fixed.map(([k, t]) => h('div', { class: 'srow' }, h('kbd', {}, C.keyText(k)), h('span', {}, t)))),
@@ -98,86 +97,22 @@ export function installPalette(app) {
     openPop(pop, document.getElementById('titlebar'), { at: [Math.max(10, Math.round(innerWidth / 2 - 430)), 70] });
   }
 
-  // ---------------------------------------------------------------- marking menu
-  const SLOTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const ANG = { N: -90, NE: -45, E: 0, SE: 45, S: 90, SW: 135, W: 180, NW: -135 };
-  function openMarking(x, y) {
-    const ws = app.workspace(app.getState().ws);
-    const spec = ws.marking ? ws.marking() : {};
-    const slots = { N: { cmd: 'studio.edit.repeat', label: 'Repeat' }, W: { cmd: 'studio.edit.undo' }, NW: { cmd: 'studio.edit.redo' }, ...spec.slots };
-    const R = 92;
-    const wrap = h('div', { class: 'pop marking', style: { left: `${x}px`, top: `${y}px` }, role: 'menu', 'aria-label': 'Marking menu' }, h('div', { class: 'mk-c' }));
-    const els = {};
-    for (const sl of SLOTS) {
-      const it = slots[sl];
-      if (!it) continue;
-      const c = it.cmd ? C.command(it.cmd) : null;
-      const why = it.disabled || (c ? C.why(c.id) : '');
-      const a = (ANG[sl] * Math.PI) / 180;
-      const b = h('button', { class: 'mk', type: 'button', role: 'menuitem', 'aria-disabled': why ? 'true' : 'false', 'data-why': why || null,
-        style: { left: `${Math.cos(a) * R}px`, top: `${Math.sin(a) * R * 0.78}px` } }, icon(it.icon || (c && c.icon) || 'dot', 16), h('span', {}, it.label || (c && (c.short || c.label))), it.sub ? h('span', { class: 'mk-sub' }, '▸') : null);
-      b.addEventListener('click', () => fire(it, b));
-      els[sl] = { b, it };
-      wrap.append(b);
-    }
-    if (spec.list && spec.list.length) {
-      const lst = h('div', { class: 'mk-list menu' }, spec.list.map(it => {
-        const c = it.cmd ? C.command(it.cmd) : null;
-        const why = it.disabled || (c ? C.why(c.id) : '');
-        const r = h('div', { class: 'mi', role: 'menuitem', 'aria-disabled': why ? 'true' : 'false', 'data-why': why || null }, icon(it.icon || (c && c.icon) || 'dot', 16), h('span', {}, it.label || (c && c.label)));
-        r.addEventListener('click', () => { if (!why) { closePop(); if (c) C.run(c.id, it.arg); else it.run(); } });
-        return r;
-      }));
-      wrap.append(lst);
-    }
-    function fire(it, b) {
-      if (b.getAttribute('aria-disabled') === 'true') return;
-      if (it.sub) { const r = b.getBoundingClientRect(); closePop(); menu(it.sub, null, { at: [r.right, r.top] }); return; }
-      closePop();
-      if (it.cmd) C.run(it.cmd, it.arg); else if (it.run) it.run();
-    }
-    openPop(wrap, null, { at: [x, y] });
-    wrap.style.left = `${x}px`;
-    wrap.style.top = `${y}px`;
-    // flick: a drag past 40 px in a slot's direction fires it on release
-    return (dx, dy, release) => {
-      const d = Math.hypot(dx, dy);
-      let best = null;
-      if (d > 40) {
-        const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-        best = SLOTS.reduce((acc, sl) => { const diff = Math.abs(((ang - ANG[sl] + 540) % 360) - 180); return !acc || diff < acc.diff ? { sl, diff } : acc; }, null).sl;
-      }
-      for (const [sl, e] of Object.entries(els)) e.b.classList.toggle('on', sl === best);
-      if (release && best && els[best]) fire(els[best].it, els[best].b);
-    };
-  }
-  const vp = document.getElementById('viewport');
-  vp.addEventListener('contextmenu', e => e.preventDefault());
-  vp.addEventListener('pointerdown', e => {
-    if (e.button !== 2 || e.target.closest('#viewcube, #navbar, .pip, #legend, #center')) return;
-    e.preventDefault();
-    const x0 = e.clientX, y0 = e.clientY;
-    app.markingAt = { x: x0, y: y0 };
-    const flick = openMarking(x0, y0);
-    let moved = false;
-    const move = ev => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) moved = true; flick(ev.clientX - x0, ev.clientY - y0, false); };
-    const up = ev => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); if (moved) flick(ev.clientX - x0, ev.clientY - y0, true); };
-    document.addEventListener('pointermove', move);
-    document.addEventListener('pointerup', up);
-  });
+  document.getElementById('viewport').addEventListener('contextmenu', e => e.preventDefault());
 
   // ---------------------------------------------------------------- app menu (≡)
   app.appMenu = anchor => {
     const st = app.getState();
     const open = new Set(st.tabs.tabs.map(t => t.name).filter(Boolean));
     const recent = (st.tabs.recent || []).filter(r => !open.has(r.name)).slice(0, 8);
+    // Apple's order: the app (Settings), File, Edit, View, Help. Units, theme, the assistant and
+    // first-time setup live in Settings; STOP is the red button and Esc; the tabs are the tab row.
     menu([
+      { head: 'OtterCNC' }, { cmd: 'studio.view.settings' },
       { head: 'File' }, { cmd: 'studio.file.new' }, { cmd: 'studio.file.open' }, { cmd: 'studio.file.save' }, { cmd: 'studio.file.close' },
       ...(recent.length ? [{ head: 'Recent' }, ...recent.map(r => ({ label: r.title || r.name, sub: r.name, icon: 'job', run: () => app.openJob(r.name, r.title) }))] : []),
       { head: 'Edit' }, { cmd: 'studio.edit.undo' }, { cmd: 'studio.edit.redo' }, { cmd: 'studio.view.palette' },
-      { head: 'View' }, { cmd: 'studio.view.theme' }, { cmd: 'studio.view.units' }, { cmd: 'studio.view.browser' }, { cmd: 'studio.view.inspector' }, { cmd: 'studio.view.dock' }, { cmd: 'studio.view.settings' },
-      { head: 'Machine' }, { cmd: 'studio.machine.stop' }, { cmd: 'studio.tab.control' }, { cmd: 'studio.tab.machines' },
-      { head: 'Help' }, { cmd: 'studio.help.assistant' }, { cmd: 'studio.help.firstrun' }, { cmd: 'studio.help.shortcuts' },
+      { head: 'View' }, { cmd: 'studio.view.browser' }, { cmd: 'studio.view.inspector' }, { cmd: 'studio.view.dock' },
+      { head: 'Help' }, { cmd: 'studio.help.shortcuts' },
     ], anchor);
   };
 }

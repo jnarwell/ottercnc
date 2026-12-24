@@ -66,6 +66,11 @@ MAX_FEED_OVR = 200  # %: Grbl's own ceiling; refused lower if the job's peak wou
 FEED_OPS = {"100": "feed_100", "+10": "feed_plus10", "-10": "feed_minus10",
             "+1": "feed_plus1", "-1": "feed_minus1"}
 OV = re.compile(r"\|Ov:(\d+),")
+# Resume after a clean stop without homing again (stoprec.py, Jamie 2026-12-23): refused, with
+# "home first", when the re-entry point sits this close to the homed box (half an inch: Jamie's own
+# bound on the error), or when the air path runs this close over the stock.
+RESUME_EDGE_MM = 12.7
+RESUME_STOCK_MM = 5.0
 
 Point = tuple[float, float, float]
 
@@ -565,6 +570,11 @@ class JobRunner:
         self.run_cmds: tuple = ()  # where the tool should be after each target (= target without comp)
         self.run_rates: speeds.Rates | None = None  # the speed limits the run in progress was checked with
         self.run_peak: tuple = (0.0, 0.0, 0.0)  # its highest per-axis component feed (mm/min)
+        # what a stopped run carries forward (on_stop_record): the stop, its line, the zero and air gap
+        # it ran at, the gates it had passed. A resume or a new run at that same zero may use them.
+        self.carry: dict | None = None
+        # the gates a resumed run was started on (carried from its stop), good while that run's epoch lasts
+        self.run_gates: dict | None = None
 
     # ---- loading / settings
     def running(self) -> bool:
@@ -921,7 +931,7 @@ class JobRunner:
     # ---- run
     def start(self, mode: str, confirm: bool = False, comp: bool | None = None, gov: bool = False,
               gov_threshold: float | None = None, require_gates: bool = False,
-              from_line: int | None = None) -> dict:
+              from_line: int | None = None, after_stop: str | None = None, untouched: bool = False) -> dict:
         """comp: lost-motion compensation on/off for this run; None = the job's default.
         gov: the acoustic feed governor (governor.py) for this real cut; off by default.
         gov_threshold: its threshold in dB; None = learned from this job's air cut."""
@@ -941,15 +951,23 @@ class JobRunner:
             raise JobRefused(f"machine busy: {self.svc.st.busy}")
         if mode == "real" and confirm is not True:
             raise JobRefused("confirm that the router is ON at speed and the plate is clamped")
+        carried = None
+        if after_stop is not None:  # "Resume from here" after a stop: the stop's own rules (stoprec.py)
+            carried = self._resume_after(after_stop, mode, from_line, untouched)
+        # the gates a stopped run had passed hold for a new run at the same zero too, once the stop
+        # kept position (or a home and the same zero put it back): a STOP changes nothing they proved
+        cg = self.carried_gates()
         if require_gates:  # Studio's gate chain, checked here too: Simulated -> Air cut -> Real cut
-            if mode == "air" and not self.previewed():
+            if mode == "air" and not (self.previewed() or cg.get("previewed")):
                 raise JobRefused("play the path preview to its end first (Simulated gate, for this job and zero)")
-            if mode == "real" and not self.air_done():
+            if mode == "real" and not (self.air_done() or cg.get("air_done")):
                 raise JobRefused("air cut first, for this job and zero (a STOP, re-arm, re-home or zero "
                                  f"change since resets it; last: {self.svc.epoch_why})")
         use_comp = self.want_comp(comp)
         comp_off = self.comp_off_reason() if comp is None else None
         plan, region = self.plan(mode, use_comp, from_line)  # refuses here, before the thread, with the reason
+        if carried is not None:
+            self._resume_edge(carried, from_line, mode)
         self.run_rates, self.run_peak = self._rates(), plan.peak
         self._abort.clear()
         self._continue.clear()
@@ -957,7 +975,18 @@ class JobRunner:
         n = len(plan.lines)
         self.prog = {"kind": "job", "mode": mode, "n": 0, "N": n, "t0": time.time(), "est_s": plan.est_s,
                      "state": "starting", "error": None, "pause": None, "comp": dict(plan.comp),
-                     "from_line": from_line, **({"comp_off": comp_off} if comp_off else {})}
+                     "from_line": from_line, **({"comp_off": comp_off} if comp_off else {}),
+                     # a whole run, or the rest of one that did: its air cut then covers the job
+                     "covers_start": from_line is None or bool((carried or {}).get("covers_start")),
+                     **({"after_stop": after_stop} if after_stop else {})}
+        if carried is not None:
+            self.svc.note(f"JOB {mode.upper()} resumes after {after_stop} at line {from_line}"
+                          + (" (tool and stock confirmed untouched)" if mode == "real" else ""))
+        # the gates this run started on (its own or carried from a stop), so a stop in it carries them on
+        self.run_gates = {"job_id": self.job.id, "epoch": self.svc.epoch,
+                          "previewed": bool(self.previewed() or cg.get("previewed")),
+                          "air_done": bool(self.air_done() or cg.get("air_done"))}
+        self.carry = None  # a new run of the job: a stop in it makes the next carry
         if comp_off:
             self.svc.note(f"JOB {mode.upper()}: lost-motion compensation off: {comp_off}")
         self._targets(plan)
@@ -1020,6 +1049,137 @@ class JobRunner:
         self._thread.start()
         return dict(self.prog)
 
+    # ---- after a STOP: what the stopped run carries forward (stoprec.py)
+    def stop_context(self, mpos, epoch: int) -> dict | None:
+        """What was running at a stop, read on the stopping thread: the job, mode, the line the
+        machine was ON (resume.locate from the last MPos before the reset, not the last line sent)
+        and the gates it had passed, keyed on the epoch before the STOP."""
+        p = self.prog
+        # the run may have ended a moment ago, on this very stop (its thread saw the trip while
+        # stop_now still waited for the deceleration)
+        just_ended = p.get("state") == "stopped" and time.time() - p.get("ended_t", 0.0) < 5.0
+        if not p or (p.get("state") not in ("starting", "running", "paused") and not just_ended):
+            return None
+        kind = p.get("kind", "job")
+        out = {"kind": kind, "mode": p.get("mode"), "sent": p.get("n"), "of_sent": p.get("N"),
+               "from_line": p.get("from_line"), "state": "running" if just_ended else p.get("state")}
+        if kind != "job" or self.job is None:
+            return {**out, "name": p.get("name"), "plan_id": p.get("plan_id")}
+        line, certain = p.get("src"), False
+        if mpos is not None and self.run_targets:
+            try:
+                w = resume_mod.locate(self.run_targets, self.run_srcs, tuple(mpos), p.get("n", 0))
+                line, certain = w.src, w.certain
+            except resume_mod.ResumeRefused:
+                pass
+        zk, air = self._zero_key(), self.air_mm
+        segs = self.job.segs
+        return {**out, "job": self.job.id, "line": line or None, "certain": certain, "sent_line": p.get("src"),
+                "of_line": segs[-1].line if segs else None,
+                "gates": {"previewed": self.previewed_key == (self.job.id, zk, air, epoch) or self._run_gate("previewed", epoch),
+                          "air_done": self.air_done_key in {(self.job.id, zk, air, c, epoch) for c in ((), self._comp_key())}
+                          or self._run_gate("air_done", epoch),
+                          "covers_start": bool(p.get("covers_start", p.get("from_line") is None))},
+                "zero_key": list(zk), "air_mm": air}
+
+    def _run_gate(self, name: str, epoch: int) -> bool:
+        """A gate the running (resumed) run was started on, as of the stop's epoch."""
+        rg = self.run_gates
+        return bool(rg and self.job is not None and rg["job_id"] == self.job.id and rg["epoch"] == epoch and rg[name])
+
+    def on_stop_record(self, rec: dict, ctx: dict) -> None:
+        """A stop record is ready: a stopped job run carries its place and gates forward."""
+        run = rec.get("running") or {}
+        if run.get("kind") != "job" or not run.get("job"):
+            return
+        g = run.get("gates") or {}
+        self.carry = {"stop_id": rec["id"], "job_id": run["job"], "mode": run.get("mode"),
+                      "line": run.get("line"), "certain": bool(run.get("certain")), "clean": bool(rec.get("clean")),
+                      "why_not_clean": rec.get("why_not_clean"), "zero_key": run.get("zero_key"),
+                      "air_mm": run.get("air_mm"), "homes": ctx.get("homes", 0),
+                      "previewed": bool(g.get("previewed")), "air_done": bool(g.get("air_done")),
+                      "covers_start": bool(g.get("covers_start")), "mpos": rec.get("mpos")}
+
+    def _carry_why(self, c: dict | None) -> str | None:
+        """None when the stopped run's place and gates may be used now; else why not, in words."""
+        if c is None:
+            return "no stopped run to resume"
+        if self.job is None or c["job_id"] != self.job.id:
+            return "the stopped run was another program"
+        wd = self.svc.wd
+        if wd is not None and wd.tripped:
+            return "re-arm first"
+        if not c["clean"] and getattr(self.svc, "homes", 0) <= c["homes"]:
+            return "the stop may have lost position: Home, then Restore work zero"
+        if c["zero_key"] is None or list(self._zero_key()) != list(c["zero_key"]):
+            return "work zero is not the one the stopped run used: Restore work zero"
+        if c["air_mm"] != self.air_mm:
+            return f"the air gap changed since the stop ({c['air_mm']:g} mm then)"
+        return None
+
+    def carried_gates(self) -> dict:
+        """The gates the stopped run had passed, when its carry may be used now; else none."""
+        c = self.carry
+        if self._carry_why(c) is None:
+            return {"previewed": c["previewed"], "air_done": c["air_done"]}
+        rg = self.run_gates
+        if rg is not None and self.job is not None and rg["job_id"] == self.job.id and rg["epoch"] == self.svc.epoch:
+            return {"previewed": rg["previewed"], "air_done": rg["air_done"]}
+        return {}
+
+    def _resume_after(self, stop_id: str, mode: str, from_line: int | None, untouched: bool) -> dict:
+        c = self.carry
+        if c is None or c["stop_id"] != stop_id:
+            raise JobRefused("that stop is not this job's last stop: resume from the line by hand")
+        why = self._carry_why(c)
+        if why:
+            raise JobRefused(f"resume: {why}")
+        if from_line is None:
+            raise JobRefused("resume: which line (from_line)")
+        if mode == "real" and untouched is not True:
+            raise JobRefused("resume: confirm the tool and the stock were not touched since the stop")
+        if mode == "real" and c["mode"] != "real" and not c["air_done"]:
+            raise JobRefused("resume: the air cut was stopped part-way; finish it before the real cut")
+        return c
+
+    def _resume_edge(self, c: dict, from_line: int, mode: str) -> None:
+        """Clean stop, no home since: the air cut resumes on the position the controller kept. Refused
+        (home first) when its re-entry point sits within RESUME_EDGE_MM of the homed box, or the air
+        path runs within RESUME_STOCK_MM of the stock."""
+        if mode != "air" or getattr(self.svc, "homes", 0) > c["homes"]:
+            return
+        box = self.svc.box
+        e = resume_mod.entry_for(list(self.job.segs), from_line)
+        z, dz = self.svc.work_zero, air_lift(self.job.segs, self.air_mm)
+        entry = (e.point[0] + z["X"], e.point[1] + z["Y"], e.point[2] + z["Z"] + dz)  # where the plunge ends
+        if box is not None:
+            for i, a in enumerate("XYZ"):
+                lo, hi = box[a]
+                d = min(entry[i] - lo, hi - entry[i])
+                if d < RESUME_EDGE_MM:
+                    raise JobRefused(f"resume: the re-entry point is {max(d, 0):.1f} mm from the {a} travel limit "
+                                     f"(OtterCNC's resume margin is {RESUME_EDGE_MM:g} mm): Home, Restore work zero, then resume")
+        if self.air_mm < RESUME_STOCK_MM:
+            raise JobRefused(f"resume: the air path runs {self.air_mm:g} mm over the stock (OtterCNC's resume "
+                             f"margin is {RESUME_STOCK_MM:g} mm): Home, Restore work zero, then resume")
+
+    def stop_offer(self) -> dict | None:
+        """The Cut page's after-a-stop card: the carry, whether it may be used now and why not."""
+        c = self.carry
+        if c is None or self.job is None or c["job_id"] != self.job.id:
+            return None
+        why = self._carry_why(c)
+        home_first = None
+        if why is None and c["mode"] == "air" and c["line"]:
+            try:
+                self._resume_edge(c, c["line"], "air")
+            except (JobRefused, resume_mod.ResumeRefused) as exc:
+                home_first = str(exc).removeprefix("resume: ")
+        return {**{k: c[k] for k in ("stop_id", "mode", "line", "certain", "clean", "why_not_clean",
+                                     "previewed", "air_done", "covers_start", "mpos")},
+                "why_not": why, "home_first": home_first,
+                "homed_since": getattr(self.svc, "homes", 0) > c["homes"]}
+
     def _targets(self, plan: Plan) -> None:
         moves = [s for s in plan.steps if s.kind == "move"]
         self.run_targets = (plan.start,) + tuple(s.target for s in moves)
@@ -1059,14 +1219,15 @@ class JobRunner:
                 finally:
                     self._credit_jog(link, plan.start)
             self.prog = {**self.prog, "state": "done"}
-            if mode == "air" and key is not None and key[-1] == svc.epoch:  # nothing reset it meanwhile
+            if (mode == "air" and key is not None and key[-1] == svc.epoch  # nothing reset it meanwhile
+                    and self.prog.get("covers_start", True)):  # the whole air path was traced (a resume alone is not)
                 self.air_done_key = key
             svc.note(f"JOB {mode.upper()} done in {time.time() - self.prog['t0']:.0f} s")
         except Exception as exc:
             msg = "aborted by operator" if self._abort.is_set() else str(exc)
             w = self._where()  # the last MPos before anything moves again: for "resume at line"
             where = {"src_exec": w.src, "exec_certain": w.certain} if w is not None else {}
-            self.prog = {**self.prog, **where, "state": "stopped", "error": msg}
+            self.prog = {**self.prog, **where, "state": "stopped", "error": msg, "ended_t": time.time()}
             svc.note(f"JOB stopped: {msg}")
         finally:
             if self.governor is not None and key is not None:
@@ -1262,6 +1423,7 @@ class JobRunner:
                 "check": chk, "lint": self.lint(), "running": self.running(), "progress": p or None,
                 "feed_ovr": self._ovr(), "held": bool(link and link.status and link.status.state == "Hold"),
                 "air_done": self.air_done(),
+                "carried": self.carried_gates(), "stop": self.stop_offer(),
                 "heightmap": (chk or {}).get("heightmap") if chk else self.heightmap_preview(),
                 "previewed": self.previewed(),
                 "epoch": {"n": self.svc.epoch, "why": self.svc.epoch_why},

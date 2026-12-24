@@ -34,6 +34,10 @@ export const busyWords = b => {
   return m ? `${m[2] ? `the ${m[2]} cut of ` : 'the program '}${m[1].split('/').pop()} is running` : `busy: ${b}`;
 };
 const AT_START_MM = 0.05;
+// one set of feed override presets wherever a run is controlled (Control and a job's Cut step): a
+// preset this run does not allow stays in its place, greyed with the reason (UX inventory G39: the
+// Job tab showed 3 chips and Control 6 for the same run)
+export const FEED_PRESETS = [50, 75, 100, 125, 150, 200];
 
 export function createRun(app) {
   let seq = 0;
@@ -68,10 +72,10 @@ export function createRun(app) {
   function planBlocker(plan = app.getState().plan) {
     const tw = app.getState().twin;
     if (!plan) return 'Preview first';
-    if (!plan.ok || !plan.plan_id) return plan.why[0] || 'The server refused this plan';
+    if (!plan.ok || !plan.plan_id) return plan.why[0] || 'OtterCNC refused this plan';
     if (plan.running) return 'Running';
     if (!tw || !tw.connected) return 'Not connected';
-    if (tw.tripped) return 'Stopped: Re-arm, then Home';
+    if (tw.tripped) return 'Stopped: Re-arm first';
     if (tw.busy || (tw.motion && tw.motion.kind !== 'jog')) return 'Machine is busy';
     if ((performance.now() - plan.made) / 1000 > plan.ttl_s - 5) return 'Plan expired: preview again';
     const s = plan.path[0];
@@ -103,7 +107,6 @@ export function createRun(app) {
     const r = await app.get('/api/jobs');
     jobs = r.ok && Array.isArray(r.data) ? r.data : [];
     jobsErr = r.ok ? null : r.error;
-    app.workspace('control').refreshBrowser();
   }
   let pathErr = '';   // why the loaded job has no path to show (the server's words), or ''
   async function refreshJobPath(force = false) {
@@ -130,7 +133,9 @@ export function createRun(app) {
   }
   // Simulated = the server's record (this job, zero, air gap, since the last STOP / home / zero change);
   // the player reports it once the job's path has been played through (never by seeking to the end)
-  const simulated = () => !!(app.getState().jobStatus || {}).previewed;
+  // a stop that kept position (or a home and the same zero) carries the gates its run had passed (jobrun carry)
+  const simulated = () => { const j = app.getState().jobStatus || {}; return !!(j.previewed || (j.carried || {}).previewed); };
+  const airDone = j => !!(j.air_done || (j.carried || {}).air_done);
   let reporting = '';
   function reportPreview() {
     const j = app.getState().jobStatus || {};
@@ -162,7 +167,7 @@ export function createRun(app) {
     const airWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
       : !(air && air.ok) ? `air path: ${plainError((air && air.error) || 'needs work zero')}` : !simulated() ? 'play the path preview through to its end first' : '';
     const realWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
-      : !j.dfm_ok ? 'not checked by a person: air cut only' : !(real && real.ok) ? `real check: ${plainError((real && real.error) || 'set work zero')}` : !j.air_done ? 'air cut first (this job, this zero)' : !routerTick ? 'tick: router ON at speed, stock clamped' : '';
+      : !j.dfm_ok ? 'air cut only' : !(real && real.ok) ? `real check: ${plainError((real && real.error) || 'set work zero')}` : !airDone(j) ? 'air cut first (this job, this zero)' : !routerTick ? 'tick: router ON at speed, stock clamped' : '';
     return { j, b, c, real, air, run, free, airWhy, realWhy, useComp };
   }
 
@@ -198,17 +203,23 @@ export function createRun(app) {
       plan.ok ? h('div', { class: 'note' }, `${plan.path.length - 1} ${plan.path.length === 2 ? 'move' : 'moves'} · about ${fmtDur(plan.est_s)}`) : h('div', { class: 'note bad' }, plainError(plan.why.join(' · '))),
       (plan.clamp_warnings || []).map(w => h('div', { class: 'note warn' }, `⚠ ${w.text}. Check the clamps before Run.`)),
       quickPlan(plan) ? (plan.ok ? h('div', { class: 'note' }, 'The path is drawn in the twin (blue). Check it is clear, then hold to run.') : null)
-        : gateChain([['Simulated', app.player.watched(plan.id) ? 'done' : 'open', h('span', {}, 'preview played through', covSpan(plan.id))], ['Run', why ? 'locked' : 'open', why || 'ready']]),
+        : gateChain([['Path', app.player.watched(plan.id) ? 'done' : 'open', h('span', {}, 'preview played through', covSpan(plan.id))], ['Run', why ? 'locked' : 'open', why || 'ready']]),
       h('div', { class: 'row' }, button(quickPlan(plan) ? 'Play it' : 'Replay', { icon: 'simulate', onClick: () => { app.player.seek(0); app.player.play(); app.layout.showTab('preview'); }, disabled: plan.ok ? '' : 'refused' })),
       h('div', { class: 'gap8' }), run, why ? h('div', { class: 'note' }, plainError(why)) : null);
   }
 
-  function jobCard() {
+  /** opts.job: shown in a job's Cut step, reduced to what a person running the cut needs: the gate
+   *  chain, the one hold button that comes next, and a check only when it fails. The path in the twin
+   *  follows the next run (air until the air cut is done, then real), the air gap stays the job's,
+   *  and a switch this run cannot use is left out (UX inventory G35). Every gate is the same as in
+   *  Control: the buttons hidden here are the ones whose turn has not come or has passed. */
+  function jobCard(opts = {}) {
     const g = jobGates(), j = g.j;
     if (!j.loaded) {
       return h('div', { class: 'card' }, h('div', { class: 'note' }, jobsErr ? 'Jobs unavailable' : 'No program loaded'));
     }
     const name = String(j.id).split('/').pop();
+    if (opts.job && !g.run) { const want = airDone(j) ? 'real' : 'air'; if (pathMode !== want) showPath(want); }
     const runMode = g.run && (g.j.progress || {}).mode;
     const lockWhy = runMode ? `a ${runMode} cut is running: the twin shows its path` : '';
     const pathSw = segmented([{ value: 'air', label: 'Air path', disabled: runMode === 'real' ? lockWhy : '' }, { value: 'real', label: 'Real path', disabled: runMode === 'air' ? lockWhy : '' }], pathMode, v => { pathMode = v; jobKey = ''; refreshJobPath(true); }, { full: true, label: 'Path shown in the twin' });
@@ -219,27 +230,33 @@ export function createRun(app) {
       v => { comp = v; app.workspace('control').refresh(); }, { disabled: g.run ? 'running' : '' })
       : checkbox('Lost-motion compensation', false, () => {}, { disabled: plainError(cp.off_reason || cp.error || 'no lost-motion calibration yet') });
     const au = (g.b.audio || {});
-    const govBox = checkbox('Acoustic feed governor (this run only)', gov, v => { gov = v; }, { disabled: !au.available ? 'no audio in this app' : g.run ? 'running' : '', tip: 'Lowers the feed override in 10% steps while the chatter metric is over the threshold; never stops or moves the machine.' });
+    const govBox = checkbox('Listen, and slow the feed if it chatters (this run only)', gov, v => { gov = v; }, { disabled: !au.available ? 'no audio in this app' : g.run ? 'running' : '', tip: 'Lowers the feed override in 10% steps while the chatter metric is over the threshold; never stops or moves the machine.' });
     const airB = holdToConfirm('Hold for air cut', airCut, { kind: 'go', icon: 'air' });
     airB.dataset.tip = `${airMm} mm above the stock`;
     airB.disabled = !!g.airWhy; if (g.airWhy) airB.dataset.why = g.airWhy;
     const realB = holdToConfirm('Hold to start the REAL CUT', realCut, { icon: 'cut' });
     realB.disabled = !!g.realWhy; if (g.realWhy) realB.dataset.why = g.realWhy;
-    const ln = (ok, txt) => h('div', { class: `note ${ok ? 'ok' : 'bad'}` }, `${ok ? '✓' : '✕'} ${txt}`);
-    return h('div', { class: 'card' },
-      h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
+    const ln = (ok, txt) => (opts.job && ok ? null : h('div', { class: `note ${ok ? 'ok' : 'bad'}` }, `${ok ? '✓' : '✕'} ${txt}`));
+    // the job's next hold: the air cut until it is done at this zero, then the router tick and the real cut
+    // while a run is going its Hold and Abort are the controls; the next hold waits for it to end
+    const going = opts.job && (j.running || ['running', 'paused'].includes((j.progress || {}).state));
+    const showAir = !opts.job || (!airDone(j) && !going), showReal = !opts.job || (airDone(j) && !going);
+    // in a job's Cut step the job is the page's own subject: no name card, no segment count (the title says it)
+    return h('div', { class: `card${opts.job ? ' nextcard' : ''}` },
+      opts.job ? null : h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
         h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Unload job', 'data-tip': 'Unload this job', onclick: () => app.act('/api/job/unload', {}, { what: 'unload job' }) }, icon('close', 14))),
-      h('div', { class: 'note' }, `${j.segments ?? '?'} segments${j.pauses ? ` · ${j.pauses} M0/M1` : ''}${g.real && g.real.est_s ? ` · ~${fmtDur(g.real.est_s)}` : ''}${j.tool ? ` · tool ${j.tool.name || j.tool.id || ''}` : ''}`),
-      gateChain([['Simulated', simulated() ? 'done' : 'open', simulated() ? 'path played through' : h('span', {}, 'play it through', covSpan(jobTrack && jobTrack.id))],
-        ['Air cut', j.air_done ? 'done' : g.airWhy ? 'locked' : 'open', j.air_done ? 'done for this zero' : `Z +${airMm} mm`],
+      opts.job ? null : h('div', { class: 'note' }, `${j.segments ?? '?'} moves${j.pauses ? ` · ${j.pauses} pause${j.pauses > 1 ? 's' : ''}` : ''}${g.real && g.real.est_s ? ` · ~${fmtDur(g.real.est_s)}` : ''}${j.tool ? ` · tool ${j.tool.name || j.tool.id || ''}` : ''}`),
+      gateChain([['Path', simulated() ? 'done' : 'open', simulated() ? 'path played through' : h('span', {}, 'play it through', covSpan(jobTrack && jobTrack.id))],
+        ['Air cut', airDone(j) ? 'done' : g.airWhy ? 'locked' : 'open', airDone(j) ? 'done for this zero' : `Z +${airMm} mm`],
         ['Real cut', g.realWhy ? 'locked' : 'open', g.realWhy || 'ready: hold to start']]),
-      h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Path in twin'), h('div', { class: 'v' }, pathSw), h('div', { class: 'l' }, 'Air gap'), h('div', { class: 'v' }, airF)),
+      opts.job ? null : h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Path shown'), h('div', { class: 'v' }, pathSw), h('div', { class: 'l' }, 'Air gap'), h('div', { class: 'v' }, airF)),
       h('div', { class: 'checks' }, !g.c ? h('div', { class: 'note' }, 'Needs work zero') : [
-        ln(g.real && g.real.ok, `Real path inside the machine box${g.useComp ? ' (with compensation)' : ''}${g.real && g.real.ok ? '' : `: ${plainError((g.real && g.real.error) || 'unknown')}`}`),
-        ln(g.air && g.air.ok, `Air path inside the machine box${g.air && g.air.ok ? '' : `: ${plainError((g.air && g.air.error) || 'unknown')}`}`),
+        ln(g.real && g.real.ok, `Real path inside the machine's travel${g.useComp ? ' (with compensation)' : ''}${g.real && g.real.ok ? '' : `: ${plainError((g.real && g.real.error) || 'unknown')}`}`),
+        ln(g.air && g.air.ok, `Air path inside the machine's travel${g.air && g.air.ok ? '' : `: ${plainError((g.air && g.air.error) || 'unknown')}`}`),
         ln(!!j.dfm_ok, j.dfm_ok ? 'Program checked' : 'Program not checked by a person: air cut only')]),
-      compBox, govBox, h('div', { class: 'gap8' }), airB, h('div', { class: 'gap8' }), tick, realB,
-      !j.air_done && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null);
+      opts.job && !cp.available ? null : compBox, opts.job && !au.available ? null : govBox,
+      showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal ? tick : null, showReal ? realB : null,
+      !airDone(j) && !j.running && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null);
   }
 
   // ---------------------------------------------------------------- run controls (pinned at the bottom
@@ -265,10 +282,10 @@ export function createRun(app) {
     const { running, held, fo, foMax, j } = runState();
     const none = running ? '' : 'Nothing running';
     const setFeed = pct => app.act('/api/motion/feed', { pct }, { what: `feed override ${pct}%` });
-    const presets = [50, 75, 100, 125, 150, 200].filter(v => v <= Math.max(100, foMax));
+    const max = Math.max(100, foMax);
     live.ovr = null;
-    live.ch = chips(presets.map(v => ({ value: v, label: `${v}%` })), fo, v => setFeed(v), { label: 'Feed override presets' });
-    if (none) live.ch.buttons.forEach(b => setDisabled(b, none));
+    live.ch = chips(FEED_PRESETS.map(v => ({ value: v, label: `${v}%` })), fo, v => setFeed(v), { label: 'Feed override presets' });
+    live.ch.buttons.forEach((b, i) => setDisabled(b, none || (FEED_PRESETS[i] > max ? `This run allows up to ${max}%` : '')));
     live.bar = h('i', { style: { width: '0%' } });
     live.txt = h('div', { class: 'note mono', 'data-live': 'progress' });
     live.hold = h('div', { class: 'note warn', 'data-live': 'hold', hidden: true });
@@ -321,11 +338,11 @@ export function createRun(app) {
   function loadJob(id) { app.act('/api/job/load', { id }, { what: 'load job', okMsg: `Loaded ${id.split('/').pop()}` }); }
 
   return {
-    requestPlan, clearPlan, planBlocker, runPlan, endPlanIfDone, loadJobs, refreshJobPath, pathError: () => pathErr, loadJob, sectionBody, airCut, realCut, jobBody: () => jobCard(),
+    requestPlan, clearPlan, planBlocker, runPlan, endPlanIfDone, loadJobs, refreshJobPath, pathError: () => pathErr, loadJob, sectionBody, airCut, realCut, jobBody: opts => jobCard(opts),
     planBody: () => { const plan = app.getState().plan; return plan ? planCard(plan) : null; },
     liveControls, liveSig, patchLive, runState, patchCoverage,
     uiSig: () => [routerTick, comp, gov, airMm, pathMode, jobTrack && jobTrack.id, jobsErr],
-    jobs: () => jobs, jobsErr: () => jobsErr, jobGates, routerTicked: () => routerTick, showPath,
+    jobs: () => jobs, jobsErr: () => jobsErr, jobGates, simulated, airDone, routerTicked: () => routerTick, showPath,
     get jobPath() { return jobPath; }, get jobTrack() { return jobTrack; }, get pathMode() { return pathMode; },
     reloadJobTrack() { if (jobTrack && !(app.player.track && app.player.track.kind === 'plan')) app.player.load(jobTrack); },
     confirmHome: async () => { // the checklist is this machine's (GET /api/machines home_checklist)

@@ -6,8 +6,8 @@ shop tools (Jamie's shop, photos 2026-12-18) and written only when the person ch
 
     <data root>/studio/toollib.json   {"version": 1, "tools": [entry, ...]}
 
-Entry: {key, name, kind flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, flute_len_mm,
-        angle_deg (vee/chamfer), coating, tool_material, count, materials (None = any, or a list of
+Entry: {key, name, kind flat|ball|vee|chamfer|drill|spot, dia_mm, flutes, stickout_mm, flute_len_mm,
+        angle_deg (vee/chamfer: included; spot: point, required; drill: point, optional), coating, tool_material, count, materials (None = any, or a list of
         material groups such as ["Wood"]), notes, source, measured {dia_mm?, stickout_mm?,
         runout_um?, at, by} | None}
 
@@ -33,13 +33,13 @@ from pathlib import Path
 from cam.tools import TOOLS, Tool
 
 VERSION = 1
-KINDS = ("flat", "ball", "vee", "chamfer", "drill")
+KINDS = ("flat", "ball", "vee", "chamfer", "drill", "spot")
 COATINGS = ("uncoated", "TiN", "TiAlN", "AlTiN", "ZrN", "DLC", "diamond", "other")
 TOOL_MATERIALS = ("carbide", "HSS", "cobalt", "diamond")
 HOLDERS = ("router-collet", "er-collet", "shrink-fit", "other")  # router-collet: the machine's own
 LEARNED = ("deflection_tool_mm_per_n",)  # Learn results that attach to a tool assembly
-CAM_KIND = {"flat": "flat", "ball": "ball", "vee": "vee", "chamfer": "vee", "drill": "drill"}
-SOLVER_KINDS = ("flat", "vee")  # what the planner plans with today (ball and drill: not yet)
+CAM_KIND = {"flat": "flat", "ball": "ball", "vee": "vee", "chamfer": "vee", "drill": "drill", "spot": "spot"}
+SOLVER_KINDS = ("flat", "vee", "drill", "spot")  # what the planner plans with (ball: not yet)
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 CATALOG: dict[str, Tool] = dict(TOOLS)  # pristine copy, taken at import
 _LOCK = threading.Lock()
@@ -175,6 +175,40 @@ def seed() -> list[dict]:
     return out
 
 
+def shelf_entry(key: str) -> dict:
+    """A catalog cutter as a new library entry, as the shop's own seed keeps it (one, uncoated,
+    carbide). The stick-out: the seed's where it has one, else the flutes plus a little shank
+    showing (a V-bit or engraver: its flute length)."""
+    if key in _SHOP:
+        return next(e for e in seed() if e["key"] == key)
+    base = _from_catalog(key)
+    stick = base["flute_len_mm"] if base["kind"] == "vee" else round(base["flute_len_mm"] + 2.3, 1)
+    return {"key": key, **base, "stickout_mm": stick, "coating": "uncoated", "tool_material": "carbide",
+            "count": 1, "materials": None, "notes": "", "source": "chosen in setup (catalog cutting data)",
+            "measured": None, "holder": "router-collet", "helix_deg": None, "learn": {}}
+
+
+def set_shelf(path: Path, keys: list[str]) -> list[dict]:
+    """The cutters the person says they have (setup's shop page): catalog cutters become exactly
+    these (one already in the library keeps what was recorded for it), and a cutter the person
+    added themselves (not a catalog key) stays. Writes the file, so a new install's library is
+    what was chosen, never the seed."""
+    if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+        raise ToolLibError("keys: a list of catalog tool keys")
+    bad = [k for k in keys if k not in CATALOG and k not in _EXTRA]
+    if bad:
+        raise ToolLibError(f"not catalog cutters: {', '.join(bad)}")
+    with _LOCK:
+        try:
+            cur = load(path) if Path(path).exists() else []
+        except ToolLibError:
+            cur = []
+        have = {e["key"]: e for e in cur}
+        own = [e for e in cur if e["key"] not in CATALOG and e["key"] not in _EXTRA]
+        picked = [have.get(k) or validate(shelf_entry(k)) for k in dict.fromkeys(keys)]
+        return _write(path, [*picked, *own])
+
+
 def _num(v, name: str, lo: float, hi: float) -> float:
     if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or not lo < v <= hi:
         raise ToolLibError(f"{name}: a number above {lo:g} and at most {hi:g}")
@@ -198,8 +232,10 @@ def validate(e: dict) -> dict:
     if not isinstance(out["flutes"], int) or isinstance(out["flutes"], bool) or not 1 <= out["flutes"] <= 8:
         raise ToolLibError("flutes: a whole number from 1 to 8")
     ang = e.get("angle_deg")
-    if kind in ("vee", "chamfer"):
+    if kind in ("vee", "chamfer", "spot"):
         out["angle_deg"] = _num(ang, "angle", 0.0, 179.0)
+    elif kind == "drill" and ang not in (None, ""):
+        out["angle_deg"] = _num(ang, "point angle", 60.0, 179.0)
     else:
         out["angle_deg"] = None
     out["stickout_mm"] = _num(e.get("stickout_mm", 20.0), "stick-out", 0.0, 200.0)
@@ -372,7 +408,7 @@ def to_cam(e: dict) -> Tool:
     lc = lc if lc and abs(lc["stickout_mm"] - e["stickout_mm"]) < 1e-6 else None  # only at the measured stick-out
     asm = {"stickout_mm": e["stickout_mm"], "runout_um": runout_um(e), "holder": e.get("holder") or "router-collet",
            "helix_deg": e.get("helix_deg"), "compliance_mm_per_n": lc["value"] if lc else None,
-           "compliance_source": lc["source"] if lc else ""}
+           "compliance_source": lc["source"] if lc else "", "tool_material": e.get("tool_material") or ""}
     base = CATALOG.get(e["key"])
     if base is not None:
         return replace(base, dia=d, flutes=e["flutes"], flute_len=float(e["flute_len_mm"]), **asm)

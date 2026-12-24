@@ -43,6 +43,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
 """
 from __future__ import annotations
 
+import json
 import secrets
 import threading
 import time
@@ -55,9 +56,10 @@ from . import settings as S
 AGENT_HEADER = "X-Studio-Agent"
 SESSION_COOKIE = "studio_ui"
 UNIDENTIFIED = "unidentified local process"
-STEP_MISSING = ("STEP import is not included in this copy of Studio (the downloadable app includes it). "
-                "Export the part as DXF or SVG, or install OtterCNC from the download page.")
-GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester")
+STEP_MISSING = ("This copy of OtterCNC runs from source without STEP support (the downloaded app has it): "
+                "use a DXF, SVG or STL here.")
+GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester",
+               "/api/setup")
 TOKEN_HEADER = "X-Studio-Token"
 LAUNCH_PARAM = "launch"
 MAX_LAUNCH_TOKENS = 16
@@ -166,7 +168,7 @@ class Router:
         a = st["assistant"]
         if not a["enabled"]:
             h._json(403, {"error": "the AI assistant is off in OtterCNC (a person turns it on there: "
-                                   "Help > AI assistant…)", "assistant": "off"})
+                                   "Settings > AI assistant)", "assistant": "off"})
             return True
         if a["require_token"]:
             sent, want = h.headers.get(TOKEN_HEADER) or "", a.get("token") or ""
@@ -174,7 +176,7 @@ class Router:
                 why = ("OtterCNC needs the pairing token: set STUDIO_TOKEN for the MCP server"
                        if not sent else "the pairing token is wrong or out of date (a new token was made): "
                                         "copy the setup again")
-                h._json(401, {"error": f"{why} (in OtterCNC: Help > AI assistant…)", "assistant": "token"})
+                h._json(401, {"error": f"{why} (in OtterCNC: Settings > AI assistant)", "assistant": "token"})
                 return True
         hint = None
         for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
@@ -284,6 +286,10 @@ class Router:
             if agent:
                 return self._human(h, "settings belong to the person at this computer")
             out = S.update(app, b)
+            if isinstance(b, dict) and "equipment" in b:   # one shop list: every machine's Learn state reads the same one
+                from . import profiles as PR
+                PR.share_equipment(app, out["equipment"], self.mroot)
+                out = S.load(app)
             if not out["assistant"]["enabled"]:
                 self.guide.forget_agents()  # off: nothing is connected any more
             h._json(200, out)
@@ -489,6 +495,8 @@ class Router:
             own = ms[0] if code == 200 and ms else {"id": "machine", "name": "Machine", "kind": "router", "controller": ""}
             known = {m["id"].replace("-", ""): m["id"] for m in P.list_machines(root)}
             mid = known.get(own["id"].replace("-", ""))
+            if mid and self._example_only(mid):
+                self._start_empty(mid)   # the shipped example's measurements were made on another machine
             if not mid:
                 mid = PR.create(P.check_id(own["id"].lower()), own["name"], own.get("kind") or "router",
                                 own.get("controller") or "", root)["id"]
@@ -517,6 +525,8 @@ class Router:
             conn = {"kind": "profile-only"}
             if src == "library":
                 self._vmc_typical(b["key"], mid, root)
+                # the short name the person picked on the setup grid, else the preset's short name
+                name = str(b.get("name") or PR.SHORT_NAMES.get(b["key"], (name,))[0])[:80]
         elif src == "bridge":   # LinuxCNC: pair with studio-bridge (controllers.lcnc_api), then remember it here
             from controllers import lcnc_api
             host, port = str(b.get("host") or ""), int(b.get("port_number") or 0) or lcnc_api.D.DEFAULT_PORT
@@ -534,7 +544,13 @@ class Router:
             kind = b.get("kind") or ("mill" if src == "bridge" else "router")
             base = "-".join(x for x in "".join(c if c.isalnum() else " " for c in name.lower()).split())[:50] or "machine"
             fw = str(b.get("firmware") or ("linuxcnc" if src == "bridge" else ""))
-            mid = PR.create(base, name, kind, fw, root)["id"]
+            lib = {x["key"]: x for x in PR.library(root)} if b.get("key") else {}
+            if b.get("key") in lib:   # the model chosen in setup: its published specs, on this port
+                prof = PR.import_file(lib[b["key"]]["file"], root, event="example")
+                mid, name = prof["id"], str(b.get("name") or PR.SHORT_NAMES.get(b["key"], (prof["name"],))[0])[:80]
+                self._vmc_typical(b["key"], mid, root)
+            else:
+                mid = PR.create(base, name, kind, fw, root)["id"]
             conn = ({"kind": "serial", "port": str(b.get("port") or ""), "firmware": fw} if src == "serial"
                     else {"kind": "linuxcnc", "host": str(b.get("host") or ""), "port_number": int(b.get("port_number") or 0) or 7781})
         else:
@@ -580,6 +596,31 @@ class Router:
     # controller settings the server's machine model holds -> profile keys (audit 2 C14)
     MODEL_KEYS = {"travel_mm": "travel_{a}_mm", "steps_per_mm": "steps_per_mm_{a}",
                   "max_rate_mm_min": "max_rate_{a}_mm_min", "accel_mm_s2": "accel_{a}_mm_s2"}
+
+    def _example_only(self, mid: str) -> bool:
+        """This profile is the shipped example (examples/machines, measured in its owner's shop) and
+        nothing has been measured or changed on it in this install."""
+        from learn import profile as P
+        try:
+            rows = P.read_history(mid, self.mroot)
+        except P.ProfileError:
+            return False
+        ev = [r.get("evidence") or {} for r in rows]
+        return bool(ev) and all(e.get("event") == "example" for e in ev) \
+            and any(str(e.get("file") or "").startswith("examples/machines/") for e in ev)
+
+    def _start_empty(self, mid: str) -> None:
+        """The machine this server drives starts from typical values and its own controller settings,
+        never from measurements this install did not make (a fresh simulator used to show "Lost
+        motion X 131.5 um, measured 4 d ago" from the example)."""
+        from learn import profile as P
+        prof = P.load_profile(mid, self.mroot)
+        P.save_profile({**prof, "params": P.template(prof["kind"])}, self.mroot)
+        P.append_history(mid, {"key": None, "before": None, "after": None, "actor": "studio",
+                               "evidence": {"event": "created", "note": "started from typical values: the "
+                                            "example's measurements belong to the machine they were made on"}},
+                         self.mroot)
+        self._seed_from_model(mid)
 
     def _seed_from_model(self, mid: str) -> None:
         """A machine added from this server starts from the machine the server drives (its model
@@ -648,16 +689,21 @@ class Router:
             env = camdocs.get(root, job)
         except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
             return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
-        doc, notes = FX.design(env["doc"], self.machine_kind(env["doc"]), self.machine_floor(env["doc"]))
-        if doc is env["doc"]:
-            return 200, {"name": job, "rev": env["rev"], "changed": False, "refused": [], "setups": len(doc["setups"])}
+        kind = self.machine_kind(env["doc"])
+        doc, notes = FX.design(env["doc"], kind, self.machine_floor(env["doc"]))
+        ask = FX.hold_question(doc, kind)   # a mill part cut out through: how it is held (the plan waits)
+        # designed again to the same document: nothing is saved, so the page keeps its plan (a new
+        # revision for every Plan press made the page take the job again and drop the plans running)
+        if doc is env["doc"] or json.dumps(doc, sort_keys=True) == json.dumps(env["doc"], sort_keys=True):
+            return 200, {"name": job, "rev": env["rev"], "changed": False, "refused": notes, "setups": len(doc["setups"]),
+                         "ask": ask}
         try:
             r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
         except camdocs.DocError as exc:
             return 400, {"error": str(exc)}
-        return 200, {**r, "changed": True, "refused": notes, "setups": len(doc["setups"])}
+        return 200, {**r, "changed": True, "refused": notes, "setups": len(doc["setups"]), "ask": ask}
 
     def machine_floor(self, doc: dict) -> float | None:
         """The job machine's floor in mm (None when its profile cannot be read)."""

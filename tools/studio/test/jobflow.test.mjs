@@ -1,0 +1,200 @@
+// The job flow rebuild (Setup as a setup assistant, honest import, prefilled material, the cut lock):
+// node --test tools/studio/test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const mem = new Map();
+globalThis.localStorage ??= { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+
+const { createRunner } = await import('../js/ui/setup.js');
+const { jobSetupFlow, stackFromAnswers, answersFrom } = await import('../js/flows/job_setup.js');
+const { defaultMaterial, cutLock, nominal, FAMILY_MATERIAL, SETUP_ITEMS } = await import('../js/views/flow_logic.js');
+const { stlNote } = await import('../js/views/part_import.js');
+const { createPlayer } = await import('../js/ui/player.js');
+const { MATERIALS, newDoc } = await import('../js/ws/doc.js');
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function fakeTimers() {
+  let q = [], id = 0;
+  return { set(f, ms) { q.push({ id: ++id, f, ms }); return id; }, clear(t) { q = q.filter(x => x.id !== t); }, flush() { const r = q; q = []; r.forEach(x => x.f()); } };
+}
+const tick = () => new Promise(r => setImmediate(r));
+
+/** a job, its setup api (job_shop.js S) and an app, all in memory */
+const TWO = [{ kind: 'clamp', rect: [-30, 15, -2, 35] }, { kind: 'clamp', rect: [82, 15, 110, 35] }];
+function rig({ haas = false, twin = {}, reach = [], stack = { under: 'spoilboard', hold: 'clamps', through: 'skin', around: TWO } } = {}) {
+  const doc = newDoc({ title: 't', machine: 'm' });
+  const ticked = [];
+  const calls = [];
+  let st = { ...stack };
+  const state = { twin: { connected: true, homed: true, work_zero: [-300, -200, -20], ...twin } };
+  const app = { units: () => 'mm', getState: () => state, post: async p => { calls.push(p); return { ok: true }; }, setup: null };
+  const S = {
+    job: { doc: () => doc, paint() {}, go: s => calls.push(`go:${s}`), feature: async () => true, stale() {} },
+    haas: () => haas, kind: () => (haas ? 'mill' : 'router'), frame: () => ({ x: 80, y: 50, z: 6 }),
+    stack: () => st, applyStack: s => { st = s; calls.push('apply'); }, at: () => null,
+    result: () => ({ ok: true }), tools: () => ['102'], post: async () => { calls.push('post'); ticked.push('post'); return true; }, postWhy: () => '',
+    tick: k => ticked.push(k), reach: () => reach, haasOffset: () => null,
+    replan: async () => { calls.push('replan'); return true; }, planWhy: () => '',
+    margin: () => 0, setMargin() {}, clampWarn: () => 0, clampWords: () => '',
+  };
+  return { doc, S, app, ticked, calls, state };
+}
+const ids = f => f.steps.map(s => s.id);
+
+test('job setup: one decision per page, in the order the shop does it', () => {
+  const { S, app } = rig();
+  const f = jobSetupFlow(app, S);
+  const order = ids(f);
+  for (const [a, b] of [['blank', 'under'], ['under', 'hold'], ['hold', 'clamp'], ['clamp', 'tool'], ['tool', 'post'], ['post', 'zero'], ['zero', 'check'], ['check', 'review']])
+    assert.ok(order.indexOf(a) < order.indexOf(b), `${a} before ${b}: ${order.join(' ')}`);
+  // every page asks one thing: one body or one action, never both
+  for (const s of f.steps) assert.ok(!(s.body && s.action), `${s.id} has a body and an action`);
+});
+
+test('job setup: the program is written before work zero, so the zero page checks the program itself', () => {
+  const { S, app } = rig();
+  const order = ids(jobSetupFlow(app, S));
+  assert.ok(order.indexOf('post') < order.indexOf('zero'));
+});
+
+test('job setup: Continue on the zero page waits for a zero that fits, with the reason', () => {
+  const r1 = rig({ twin: { work_zero: [null, null, null] } });
+  const z1 = jobSetupFlow(r1.app, r1.S).steps.find(s => s.id === 'zero');
+  assert.equal(z1.canContinue({}), 'Set work zero first.');
+  const r2 = rig({ reach: ['X: the stock reaches 137.0 mm past the machine\'s travel at this zero.'] });
+  const z2 = jobSetupFlow(r2.app, r2.S).steps.find(s => s.id === 'zero');
+  assert.match(z2.canContinue({}), /137\.0 mm past the machine's travel/);
+  const r3 = rig();
+  assert.equal(jobSetupFlow(r3.app, r3.S).steps.find(s => s.id === 'zero').canContinue({}), true);
+});
+
+test('job setup: connect and home pages only when the machine needs them', () => {
+  const { S, app, state } = rig({ twin: { connected: false, homed: false } });
+  const f = jobSetupFlow(app, S);
+  const when = id => f.steps.find(s => s.id === id).when;
+  assert.equal(when('connect')({}), true);
+  assert.equal(when('homeok')({}), true);
+  state.twin = { ...state.twin, connected: true, homed: true };
+  assert.equal(when('connect')({}), false);
+  assert.equal(when('homeok')({}), false);
+});
+
+test('job setup on a Haas: no jog, no connect; the work offset is set at the control (HAAS_SETUP_ITEMS)', () => {
+  const { S, app } = rig({ haas: true });
+  const order = ids(jobSetupFlow(app, S));
+  assert.ok(!order.includes('connect') && !order.includes('homeok') && !order.includes('check'));
+  assert.ok(order.includes('space') && order.includes('zero') && order.includes('post'));
+});
+
+test('job setup: walking it ticks the checklist items the step boxes read', async () => {
+  const timers = fakeTimers();
+  const { S, app, ticked, calls } = rig();
+  const f = jobSetupFlow(app, S);
+  const r = createRunner(f, { app, timers });
+  r.start();
+  for (let i = 0; i < 40 && !r.snapshot().finished; i++) {
+    const s = r.snapshot();
+    if (s.status === 'running') { await tick(); timers.flush(); continue; }
+    if (s.status === 'done') { timers.flush(); continue; }
+    r.next();
+    await tick();
+  }
+  assert.ok(r.snapshot().finished, `stopped at ${r.snapshot().step}: ${r.snapshot().reason}`);
+  for (const [k] of SETUP_ITEMS) assert.ok(ticked.includes(k), `${k} ticked (${ticked.join(' ')})`);
+  assert.ok(calls.includes('post'));
+  assert.ok(calls.includes('go:cut'), 'Go to Cut ends on Cut');
+  assert.ok(!calls.includes('apply'), 'an unchanged stack is not saved again');
+});
+
+test('job setup: a changed stack is saved and planned again before the clamps page', async () => {
+  const timers = fakeTimers();
+  const { S, app, calls } = rig();
+  const r = createRunner(jobSetupFlow(app, S), { app, timers });
+  r.start();
+  r.next();                       // blank
+  r.choose('sheet'); r.next();    // under
+  assert.equal(r.snapshot().step, 'layer');
+  assert.notEqual(r.snapshot().canContinue, true, 'a sheet needs its thickness');
+  r.field('6'); r.next();
+  r.next();                       // sheet material
+  r.next();                       // hold (clamps)
+  r.next();                       // count
+  assert.equal(r.snapshot().step, 'save');
+  await tick(); await tick();
+  assert.deepEqual(calls.filter(c => c === 'apply' || c === 'replan'), ['apply']);   // no plan yet in this job: saved only
+});
+
+test('stackFromAnswers: a sheet carries its thickness; clamps and screws go where the old editor put them', () => {
+  const fr = { x: 80, y: 50, z: 6 };
+  const s = stackFromAnswers({ under: 'spoilboard', hold: 'clamps' }, { under: 'sheet', layer: 6, sheet: 'mdf', hold: 'clamps', count: 2 }, fr);
+  assert.equal(s.under, 'sheet');
+  assert.equal(s.layer.thickness_mm, 6);
+  assert.equal(s.layer.material, 'mdf');
+  assert.equal(s.around.length, 2);
+  assert.deepEqual(s.around.map(a => a.kind), ['clamp', 'clamp']);
+  // clamps beside the stock, never over it
+  for (const a of s.around) assert.ok(a.rect[2] <= 0 || a.rect[0] >= fr.x || a.rect[3] <= 0 || a.rect[1] >= fr.y);
+  const sc = stackFromAnswers(s, { ...answersFrom(s), hold: 'screws', count: 4 }, fr);
+  assert.equal(sc.around.filter(a => a.kind === 'screw').length, 4);
+  assert.equal(sc.around.filter(a => a.kind === 'clamp').length, 0);
+  const inch = stackFromAnswers({}, { under: 'parallels', par_h: 0.5, hold: 'vise', jaws: 0.25 }, fr, 'in');
+  assert.equal(inch.parallels[0].height_mm, 12.7);
+  assert.equal(inch.above_jaws_mm, 6.35);
+});
+
+test('the main material from first run prefills a new job', () => {
+  assert.equal(defaultMaterial({}, { materials: ['aluminium'] }, MATERIALS), '6061');
+  assert.equal(defaultMaterial({ material: 'delrin' }, { materials: ['aluminium'] }, MATERIALS), 'delrin');
+  assert.equal(defaultMaterial({}, {}, MATERIALS), null);
+  assert.equal(defaultMaterial({}, { materials: ['unobtainium'] }, MATERIALS), null);
+  for (const v of Object.values(FAMILY_MATERIAL)) assert.ok(MATERIALS.some(m => m.value === v), `${v} is in the materials list`);
+});
+
+test('the part and its plan are locked only while this job\'s program runs', () => {
+  const job = { setup: { job_id: 'a/b', programs: [{ id: 'a/b' }] } };
+  assert.match(cutLock(job, { loaded: true, id: 'a/b', running: true }), /being cut/);
+  assert.equal(cutLock(job, { loaded: true, id: 'a/b', running: false }), '');
+  assert.equal(cutLock(job, { loaded: true, id: 'other', running: true }), '');
+});
+
+test('a polygon outline has a width to measure', () => {
+  assert.deepEqual(nominal({ geometry: { polygon: [[0, 0], [40, 0], [40, 10], [0, 30]] } }), { what: 'width', mm: 40 });
+});
+
+test('an STL note never points at a STEP this copy cannot open', () => {
+  assert.match(stlNote(true), /import the STEP/);
+  assert.doesNotMatch(stlNote(false), /STEP/);
+  const part = readFileSync(join(ROOT, 'js/views/job_part.js'), 'utf8');
+  assert.doesNotMatch(part, /STEP files cannot be opened in this copy/);
+});
+
+test('End on the player counts as watched', () => {
+  const p = createPlayer();
+  p.load({ id: 'job-1', profile: { total: 12 }, ops: [], marks: [] });
+  assert.equal(p.watched('job-1'), false);
+  p.end();
+  assert.equal(p.watched('job-1'), true);
+  assert.equal(p.t, 12);
+  const q = createPlayer();
+  q.load({ id: 'job-2', profile: { total: 12 }, ops: [], marks: [] });
+  q.seek(12);
+  assert.equal(q.watched('job-2'), false, 'a scrub to the end still adds nothing');
+});
+
+test('one set of feed overrides, the same six in Control and the job', () => {
+  const run = readFileSync(join(ROOT, 'js/ws/control_run.js'), 'utf8');
+  assert.match(run, /FEED_PRESETS = \[50, 75, 100, 125, 150, 200\]/);
+  const shop = readFileSync(join(ROOT, 'js/views/job_shop.js'), 'utf8');
+  assert.doesNotMatch(shop, /chips\(\[/, 'the job draws no feed chips of its own');
+});
+
+test('the job bar has no machine picker, quantity or priority, and no dropdown', () => {
+  const src = readFileSync(join(ROOT, 'js/views/job.js'), 'utf8');
+  const head = src.slice(src.indexOf('function header('), src.indexOf('function pickMaterial('));
+  assert.doesNotMatch(head, /picker\(|stepper\(|segmented\(|<select|'select'/);
+});

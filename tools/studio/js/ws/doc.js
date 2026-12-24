@@ -84,6 +84,11 @@ export async function loadTools() {
 }
 export const ORIGINS = ['top', 'mid', 'bottom'].flatMap(z => ['back', 'mid', 'front'].flatMap(y => ['left', 'mid', 'right'].map(x => `${z}-${y}-${x}`)));
 
+// what setup answered that a new job starts from (settings "material": the material cut most);
+// app.js keeps it current. A job's own choice always wins once made.
+const defaults = { material: null };
+export function setJobDefaults(d = {}) { defaults.material = typeof d.material === 'string' && d.material ? d.material : null; }
+
 let seq = 0;
 const uid = p => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
 
@@ -95,14 +100,14 @@ export function newDoc({ title = 'New job', machine = null } = {}) {
     version: 1, name: title, units: 'mm', machine: machine || 'shapeoko-4xl',
     setups: [{ ...s, machine: machine || s.machine }],
     design: { sketches: [], regions: [], history: [] },
-    job: { material: null, quantity: 1, priority: 'balanced', part: null, plan: null, setup: {}, cut: null, check: null, stale: [], log: [] },
+    job: { material: defaults.material, quantity: 1, priority: 'balanced', part: null, plan: null, setup: {}, cut: null, check: null, stale: [], log: [] },
   });
 }
 
 export function newSetup(n, from = null) {
   return {
     id: uid('s'), name: `Setup ${n}`, machine: (from && from.machine) || 'shapeoko-4xl', op: 'milling',
-    stock: from ? { ...from.stock } : { mode: 'fixed', x: 120, y: 60, z: 12, material: '6061', sides: 2, top: 1, bottom: 0 },
+    stock: from ? { ...from.stock } : { mode: 'fixed', x: 120, y: 60, z: 12, material: defaults.material || '6061', sides: 2, top: 1, bottom: 0 },
     wcs: { orientation: 'stock', origin: 'top-front-left', probe: [0, 0, 0] },
     fixtures: from ? (from.fixtures || []).map(f => ({ ...f, id: uid('fx') })) : [],
     keepouts: from ? (from.keepouts || []).map(k => ({ ...k })) : [],
@@ -222,7 +227,8 @@ export function pinsFromPoint(p) {
 }
 export const hasPins = f => !!(f.pins && Object.keys(f.pins).length);
 
-/** The setup as the solver's job_spec, in stock coordinates (front-left-top corner 0,0,0). */
+/** The setup as the solver's job_spec, in stock coordinates (front-left-top corner 0,0,0). stock.bottom:
+ *  the stock left under the part (a hole to the part's bottom goes through the part: it may be drilled). */
 export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
   const skipped = [];
   const feats = [];
@@ -251,7 +257,7 @@ export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
   const tools = setup.features.some(f => f.intent.tools === 'loaded') ? pool.slice(0, 1) : pool.slice();
   const wo = wcsOffset(setup);
   const stack = stackForApi(setup.stack);  // none on a job made before the stack: it plans as it always did
-  return { spec: { name: setup.name, machine: setup.machine, stock: { x: +fr.x.toFixed(3), y: +fr.y.toFixed(3), z: +fr.z.toFixed(3), material: setup.stock.material }, tools, features: feats,
+  return { spec: { name: setup.name, machine: setup.machine, stock: { x: +fr.x.toFixed(3), y: +fr.y.toFixed(3), z: +fr.z.toFixed(3), material: setup.stock.material, ...(+setup.stock.bottom > 0 ? { bottom: +(+setup.stock.bottom).toFixed(3) } : {}) }, tools, features: feats,
     wcs: { origin: setup.wcs.origin, offset_mm: wo.map(v => +v.toFixed(3)), register: setup.post.wcs || 'G54' }, ...(stack ? { stack } : {}) }, skipped };
 }
 export const wcsIsDefault = setup => (setup.wcs || {}).origin === 'top-front-left' || (setup.wcs.origin === 'probe' && wcsOffset(setup).every(v => Math.abs(v) < 1e-9));

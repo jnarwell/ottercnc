@@ -65,7 +65,7 @@ def test_add_learns_on_connect_and_remembers(env):
     assert call(app, "POST", "/api/haas/add", {"host": "127.0.0.1"}, agent="bot")[0] == 403
     out = _add(app, sim)
     mid = out["machine"]
-    assert mid == "haas-vf-2" and out["units"] == "inch" and out["tools"] == 6
+    assert mid == "haas-vf-2" and out["units"] == "inch" and out["tools"] == 8
     prof = P.load_profile(mid, app.machines_root)
     assert prof["kind"] == "mill" and prof["params"]["spindle_max_rpm"]["value"] == 8100
     assert (app.machines_root / mid / "control.json").exists()
@@ -191,7 +191,7 @@ def test_a_haas_plans_with_the_tools_its_control_reports(env):
     code, lst = TA.handle(app, "GET", "/api/tools", {"machine": [mid]}, None, None)
     assert code == 200 and lst["from_control"]
     keys = [t["key"] for t in lst["tools"]]
-    assert keys == ["T1", "T2", "T3", "T4", "T5", "T6"]  # the sim's table, nothing from the router shelf
+    assert keys == ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]  # the sim's table, nothing from the router shelf
     t1 = lst["tools"][0]
     assert t1["dia_mm"] == pytest.approx(12.7) and t1["control"]["length_mm"] == pytest.approx(102.5)
     assert "assumed" in t1["notes"] and t1["source"].startswith("read from the control")
@@ -267,8 +267,8 @@ def test_t_numbers_are_checked_against_the_control_tool_table(env):
     assert code == 200 and not pv["ok"] and "T1 on the control is 1/2 in" in pv["error"] and "1/4 in" in pv["error"]
     code, err = call(app, "POST", f"/api/haas/{mid}/save", {"job_id": job, "folder": str(usb), "tool_map": {"201": 1}})
     assert code == 409 and "T1 on the control" in err["error"] and not list(usb.iterdir())
-    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "tool_map": {"201": 7}})
-    assert not pv["ok"] and "T7 is not in the control's tool table" in pv["error"]
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "tool_map": {"201": 9}})  # the sim has T1 to T8
+    assert not pv["ok"] and "T9 is not in the control's tool table" in pv["error"]
     ctl = app.machines_root / mid / "control.json"
     c = json.loads(ctl.read_text())
     c["tool_table"]["2"]["length_mm"] = 0.0

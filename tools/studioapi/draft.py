@@ -123,24 +123,37 @@ def _list(spec: dict, key: str) -> list:
 
 
 MATTERS_TOL = {"fit": 0.02, "tolerance": 0.05, "cosmetic": 0.2, "dontcare": 0.2}
-LOOSER = ("fit", "tolerance", "cosmetic")
 FLOOR_SHARE = 0.5  # a default class keeps at least half its tolerance above the machine floor
+
+
+def class_tolerance(m: str, floor_mm: float | None) -> float:
+    """The tolerance a "what matters" class starts at on this machine. "Tolerance" (a size that
+    matters) opens to twice the machine floor when ±0.05 mm is inside it, so marking a size plans on
+    a machine that holds ±0.05 mm only with no margin (round 2: X-Carve Pro floor ±0.052 mm). "Fit"
+    keeps its ±0.02 mm: a mating size the machine cannot hold is refused and the plan says what it holds."""
+    tol = MATTERS_TOL[m]
+    if m == "tolerance" and floor_mm and tol * FLOOR_SHARE < floor_mm:
+        tol = math.ceil(floor_mm / FLOOR_SHARE * 100.0 - 1e-9) / 100.0
+    return tol
 
 
 def plannable(matters: str, floor_mm: float | None) -> str:
     """The default "what matters" for a new feature on this machine: the asked class when its
-    tolerance is at least twice the machine floor (step grid + lost motion), else the next
-    looser one, so a first part plans with the defaults. An unknown floor keeps the class."""
-    if floor_mm is None or matters not in LOOSER:
+    tolerance is at least twice the machine floor (step grid + lost motion), else "tolerance",
+    which opens to twice the floor (class_tolerance). So a first part plans with the defaults and
+    its sizes stay measured: Check has something to measure on every imported part (UX inventory
+    G42: on a router every default fell to "cosmetic" and Check said "Nothing to measure").
+    An unknown floor keeps the class."""
+    if floor_mm is None or matters not in ("fit", "tolerance"):
         return matters
-    for m in LOOSER[LOOSER.index(matters):]:
-        if MATTERS_TOL[m] * FLOOR_SHARE >= floor_mm:
-            return m
-    return "cosmetic"
+    if MATTERS_TOL[matters] * FLOOR_SHARE >= floor_mm:
+        return matters
+    return "tolerance"
 
 
-def feature(kind: str, name: str, geometry: dict, depth: float, matters: str = "dontcare", source: str = "agent") -> dict:
-    tol = MATTERS_TOL[matters]
+def feature(kind: str, name: str, geometry: dict, depth: float, matters: str = "dontcare", source: str = "agent",
+            floor_mm: float | None = None) -> dict:
+    tol = class_tolerance(matters, floor_mm)
     finish = {"fit": "machined", "tolerance": "machined", "cosmetic": "smooth", "dontcare": "any"}[matters]
     return {"id": _uid("f"), "name": name, "kind": kind, "geometry": geometry, "depth": round(depth, 4),
             "heights": {"clearance": None, "retract": None}, "linking": {"ramp": None, "lead": None, "retract": None},
@@ -213,18 +226,21 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
             w, h = _num(r[0], "outline width", 0, 3000, True), _num(r[1], "outline height", 0, 3000, True)
             sk.append({"id": _uid("e"), "kind": "rect", "x": 0, "y": 0, "w": w, "h": h, "as": "profile-outside", "depth": th, "name": "Outline"})
             fs.append(feature("profile", "Outline", {"rect": [0, 0, w, h], "side": "outside",
-                                                    "tabs": {"count": 4, "width": 6, "height": min(1.5, th / 2)}}, th))
+                                                    "tabs": {"count": 4, "width": 6, "height": min(1.5, th / 2)}}, th,
+                              plannable("tolerance", floor_mm), floor_mm=floor_mm))
         else:
             pts = _poly(ol.get("polygon"), "outline.polygon")
             sk.append({"id": _uid("e"), "kind": "poly", "pts": pts, "closed": True, "as": "profile-outside", "depth": th, "name": "Outline"})
             fs.append(feature("profile", "Outline", {"polygon": pts, "side": "outside",
-                                                    "tabs": {"count": 4, "width": 6, "height": min(1.5, th / 2)}}, th))
+                                                    "tabs": {"count": 4, "width": 6, "height": min(1.5, th / 2)}}, th,
+                              plannable("tolerance", floor_mm), floor_mm=floor_mm))
     for i, hd in enumerate(_list(spec, "holes"), 1):
         x, y = _pt([hd.get("x"), hd.get("y")], f"holes[{i - 1}]")
         dia = _num(hd.get("dia"), f"holes[{i - 1}].dia", 0, 500, True)
         dep = _num(hd.get("depth", th), f"holes[{i - 1}].depth", 0, 300, True)
         sk.append({"id": _uid("e"), "kind": "circle", "cx": x, "cy": y, "r": dia / 2, "as": "hole", "depth": dep, "name": f"Hole{i}"})
-        fs.append(feature("hole", f"Hole{i}", {"cx": x, "cy": y, "dia": dia}, dep, hd["matters"] if hd.get("matters") in ("fit", "tolerance", "cosmetic", "dontcare") else plannable("fit", floor_mm)))
+        fs.append(feature("hole", f"Hole{i}", {"cx": x, "cy": y, "dia": dia}, dep, hd["matters"] if hd.get("matters") in ("fit", "tolerance", "cosmetic", "dontcare") else plannable("fit", floor_mm),
+                          floor_mm=floor_mm))
     for i, pk in enumerate(_list(spec, "pockets"), 1):
         dep = _num(pk.get("depth"), f"pockets[{i - 1}].depth", 0, 300, True)
         if "rect" in pk:
@@ -244,12 +260,12 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
             if not isinstance(isl, list) or len(isl) > MAX_ITEMS:
                 raise DraftError(f"pockets[{i - 1}].islands: a list of at most {MAX_ITEMS:,} polygons")
             g["islands"] = [_poly(q, f"pockets[{i - 1}].islands[{k}]") for k, q in enumerate(isl)]
-        fs.append(feature("pocket", f"Pocket{i}", g, dep, plannable("tolerance", floor_mm)))
+        fs.append(feature("pocket", f"Pocket{i}", g, dep, plannable("tolerance", floor_mm), floor_mm=floor_mm))
     for i, sl in enumerate(_list(spec, "slots"), 1):
         a, b = _pt(sl.get("a"), f"slots[{i - 1}].a"), _pt(sl.get("b"), f"slots[{i - 1}].b")
         dep = _num(sl.get("depth"), f"slots[{i - 1}].depth", 0, 300, True)
         sk.append({"id": _uid("e"), "kind": "poly", "pts": [a, b], "closed": False, "as": "slot", "depth": dep, "name": f"Slot{i}"})
-        fs.append(feature("slot", f"Slot{i}", {"a": a, "b": b}, dep, plannable("tolerance", floor_mm)))
+        fs.append(feature("slot", f"Slot{i}", {"a": a, "b": b}, dep, plannable("tolerance", floor_mm), floor_mm=floor_mm))
     for i, tx in enumerate(_list(spec, "text"), 1):
         s = tx.get("text")
         if not isinstance(s, str) or not 0 < len(s) <= 200:

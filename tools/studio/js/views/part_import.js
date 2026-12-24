@@ -214,8 +214,10 @@ export function hull(pts) {
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
-/** a mesh has no features: Studio uses its top-view footprint (convex hull) and its thickness, and says so */
-export function draftFromMesh(mesh) {
+/** a mesh has no features: Studio uses its top-view footprint (convex hull) and its thickness, and says so.
+ *  step: whether this copy opens STEP files (GET /api/studio/capabilities), so the note never points
+ *  at a door the same screen says is shut (UX inventory G8) */
+export function draftFromMesh(mesh, { step = false } = {}) {
   const v = mesh.verts;
   const pts = [];
   let z0 = Infinity, z1 = -Infinity;
@@ -225,5 +227,9 @@ export function draftFromMesh(mesh) {
   const th = r4(z1 - z0);
   if (!(th > 0)) throw new Error('the mesh is flat (no thickness)');
   return { draft: { thickness: th, outline: { polygon: hl.map(p => [r4(p[0] - x0), r4(p[1] - y0)]) } },
-    notes: ['STL is a mesh: only its outline and thickness came in (holes and pockets: import STEP or DXF, or ask your assistant)'] };
+    notes: [stlNote(step)] };
+}
+export function stlNote(step) {
+  return step ? 'an STL is a mesh, so only its outline and thickness came in: import the STEP file to get its holes and pockets'
+    : 'an STL is a mesh, so only its outline and thickness came in: import a DXF or SVG of the top face to get its holes and pockets';
 }

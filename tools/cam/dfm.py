@@ -108,6 +108,10 @@ def gouges(op, sample: float = 0.25) -> int:
             bad += int((~shapely.contains_xy(allowed.at((b * allowed.band + GOUGE_TOL) / t.vee_k()),
                                              x[m], y[m])).sum())
         return bad
+    if kind == "drill":  # a drill or spot drill: on the hole's centre, straight down
+        g = op.area.centroid.buffer(GOUGE_TOL)
+        shapely.prepare(g)
+        return int((~shapely.contains_xy(g, x, y)).sum())
     if kind in ("pocket", "bore"):
         g = op.area.buffer(-t.r + GOUGE_TOL)
         shapely.prepare(g)
@@ -168,13 +172,19 @@ def check(job, progress=None, below_mm: float = 0.3, under: str = "the spoilboar
             r.err(f"{op.name}: {g} cutting samples outside the allowed region (gouge)")
         else:
             r.info.append(f"{op.name}: gouge check 0 of {len(cut)} samples outside")
-        if n := _rapid_in_material(op):
+        # a peck cycle goes back down its own drilled hole at the rapid rate (the control's G73 / G83)
+        if kind != "drill" and (n := _rapid_in_material(op)):
             r.err(f"{op.name}: {n} rapid-feed moves below the top face")
         for n in op.notes:
             (r.warnings if "uncut" in n or "too small" in n else r.info).append(f"{op.name}: {n}")
-        _predict(r, op, model)
-    bad, r.heightmap = stocksim.check(job.moves(), job.tool, st, progress=progress)
-    if bad:
+        if kind != "drill":
+            _predict(r, op, model)
+    drilling = job.tool.kind in ("drill", "spot")
+    # a drill goes straight down: that is how it cuts (the ramp rule is for end mills)
+    bad, r.heightmap = ([], None) if drilling else stocksim.check(job.moves(), job.tool, st, progress=progress)
+    if drilling:
+        r.info.append("drill: straight down on each hole's centre (no ramp check)")
+    elif bad:
         w = max(bad, key=lambda e: e.engaged)
         r.err(f"{len(bad)} moves enter material steeper than {stocksim.RAMP_DEG:g} deg "
               f"(worst {w.engaged:.3f} mm down over {w.run:.3f} mm at X{w.x:.2f} Y{w.y:.2f} Z{w.z:.3f})")

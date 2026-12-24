@@ -7,7 +7,7 @@
 
 export const DRO_FRAMES = [
   { value: 'auto', label: 'Auto', tip: 'Work coordinates once a work zero is set, machine coordinates until then' },
-  { value: 'work', label: 'Work G54', tip: 'Work coordinates from G54 (on a Haas, the control\'s G54 and the tool\'s length offset). Showing them changes nothing on the machine.' },
+  { value: 'work', label: 'Work', tip: 'Work coordinates from G54 (on a Haas, the control\'s G54 and the tool\'s length offset). Showing them changes nothing on the machine.' },
   { value: 'machine', label: 'Machine G53', tip: 'Machine coordinates from homing. Showing them changes nothing on the machine.' },
 ];
 
@@ -21,15 +21,22 @@ const zeroSet = tw => !!(tw && Array.isArray(tw.work_zero) && tw.work_zero.lengt
 export function droView(tw, pref = 'auto') {
   const hasZero = zeroSet(tw);
   const frame = pref === 'machine' ? 'machine' : pref === 'work' ? 'work' : hasZero ? 'work' : 'machine';
-  if (!tw || !tw.connected) return { frame, label: frame === 'work' ? 'Work G54' : 'Machine', values: null, note: 'not connected', unknown: true };
+  if (!tw || !tw.connected) return { frame, label: frame === 'work' ? 'Work' : 'Machine', values: null, note: 'not connected', unknown: true };
   if (frame === 'work') {
     if (!hasZero) {
       const part = tw.wpos && tw.work_zero ? tw.wpos.map((v, i) => (tw.work_zero[i] == null ? null : v)) : [null, null, null];
-      return { frame, label: 'Work G54', values: part, note: 'work zero not set', unknown: false };
+      return { frame, label: 'Work', values: part, note: 'work zero not set', unknown: false };
     }
-    return { frame, label: 'Work G54', values: tw.wpos, note: tw.homed ? '' : 'not homed', unknown: false };
+    return { frame, label: 'Work', values: tw.wpos, note: tw.homed ? '' : 'not homed', unknown: false };
   }
   return { frame, label: 'Machine', values: tw.mpos, note: tw.homed ? '' : 'not homed: from where it started', unknown: !tw.homed };
+}
+
+/** the active machine has no link yet (added from a preset or a profile file) */
+export function profileOnly(s) {
+  const st = (s && s.settings) || {};
+  const m = (st.machines || []).find(x => x.id === st.active_machine);
+  return !!(m && m.connection && m.connection.kind === 'profile-only');
 }
 
 /** What the readout reads: the twin's controller, or for an active Haas its polled machine
@@ -38,6 +45,9 @@ export function droView(tw, pref = 'auto') {
 export function droSource(s) {
   const st = s.settings || {};
   const m = (st.machines || []).find(x => x.id === st.active_machine);
+  // a machine added without a link (a preset, a profile file): nothing reads it, so nothing is shown,
+  // whatever else this server is connected to (the simulator's position is not this machine's)
+  if (profileOnly(s)) return { tw: null, pref: s.frame };
   if (!(m && m.connection && m.connection.kind === 'haas')) return { tw: s.twin, pref: s.frame };
   const p = s.haasLink && s.haasLink !== 'down' && s.haasLink !== 'connecting' ? s.haasPos : null;
   if (!p) return { tw: null, pref: s.frame };

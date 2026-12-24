@@ -10,7 +10,16 @@ export const unitDigits = unit => ([...TOL_UNITS, ...RA_UNITS].find(u => u[0] ==
 /** the unit the person types tolerances in (Part > What matters); every tolerance, prediction and
  *  measured error in the job is shown in it, so a tolerance and its prediction read side by side */
 export function tolUnit() {
-  try { const u = globalThis.localStorage && globalThis.localStorage.getItem('studio.tolUnit'); return TOL_UNITS.some(x => x[0] === u) ? u : 'mm'; } catch { return 'mm'; }
+  // not chosen yet: the person's length units (an inch shop reads tolerances in inches)
+  try {
+    const ls = globalThis.localStorage, u = ls && ls.getItem('studio.tolUnit');
+    return TOL_UNITS.some(x => x[0] === u) ? u : ls && ls.getItem('studio.units') === 'in' ? 'in' : 'mm';
+  } catch { return 'mm'; }
+}
+/** the person's length unit (Settings > Units, mirrored to the page's storage by app.js), for words
+ *  written away from the app object (plan sentences) */
+export function lenUnit() {
+  try { return globalThis.localStorage && globalThis.localStorage.getItem('studio.units') === 'in' ? 'in' : 'mm'; } catch { return 'mm'; }
 }
 /** a length in mm, in a tolerance unit: fmtTol(0.015, 'µm') = "15 µm" */
 export const fmtTol = (mm, unit = tolUnit(), { sign = false } = {}) => {
@@ -30,7 +39,7 @@ export function deadlineWords(d, today = new Date()) {
 }
 
 // Lengths on a job (blank, plate, positions, sizes, depths): stored in mm, shown in the person's
-// units (Units: mm / in in the status bar). mmDigits is the precision in mm; inches get two more.
+// units (Settings > Units). mmDigits is the precision in mm; inches get two more.
 export const LEN_SCALE = { mm: 1, in: 25.4 };
 export const lenDigits = (unit, mmDigits = 2) => (unit === 'in' ? Math.min(4, mmDigits + 2) : mmDigits);
 /** a length in mm as a number string in `unit`: fmtLen(25.4, 'in', 1) = "1.000" */

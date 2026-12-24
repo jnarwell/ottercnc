@@ -638,7 +638,11 @@ def from_dict(d: dict) -> JobSpec:
                              _options(fid, kind, opts)))
     if not feats:
         raise SpecError("no features")
-    return JobSpec(str(d.get("name") or "studio-job"), {"x": st["x"], "y": st["y"], "z": st["z"], "material": mat},
+    stock = {"x": st["x"], "y": st["y"], "z": st["z"], "material": mat}
+    bot = st.get("bottom")  # stock left under the part (a face-off setup takes it off): a hole to the part's
+    if isinstance(bot, (int, float)) and not isinstance(bot, bool) and 0 < bot < st["z"]:  # bottom goes through it
+        stock["bottom"] = float(bot)
+    return JobSpec(str(d.get("name") or "studio-job"), stock,
                    tools, tuple(feats), str(d.get("machine") or "shapeoko-4xl"),
                    bool(d.get("single_tool", True)), bool(d.get("lost_motion_comp", True)),
                    bool(d.get("deflection_comp", True)), stk)
@@ -661,6 +665,8 @@ def _tools_for(fid: str, kind: str, tools: tuple, pin: Any) -> None:
     """Refuse early, naming the real problem, when no tool in the job can cut this kind."""
     from cam.tools import TOOLS
     kinds = {TOOLS[t].kind for t in tools}
+    if kind == "bore" and kinds & {"flat", "drill"}:
+        return
     if kind in FLAT_ONLY and "flat" not in kinds:
         raise SpecError(f"{fid}: a {kind} needs a flat end mill; the job's tools have none ({list(tools)}: "
                         f"{', '.join(sorted(kinds))})")

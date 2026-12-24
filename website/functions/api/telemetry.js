@@ -6,7 +6,7 @@ export const MAX_BODY = 256 * 1024;
 export const MAX_EVENTS = 200;
 export const MAX_EVENT = 64 * 1024;
 
-const USAGE = new Set(["app_open", "tab", "first_run_step", "plan_view", "plan_step", "learn_start", "job_new", "settings_open"]);
+const USAGE = new Set(["app_open", "tab", "first_run_step", "first_run_done", "add_machine_step", "plan_view", "plan_step", "learn_start", "job_new", "settings_open"]);
 const INTAKE = {
   role: ["hobbyist", "machinist", "engineer", "student"],
   experience: ["new", "1-5", "5-15", "15+"],

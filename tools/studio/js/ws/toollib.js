@@ -2,8 +2,8 @@
 // tools the shop does not own). Pure helpers, mirrored from tools/intent/toollib.py.
 import { MATERIALS } from './doc.js';
 
-export const KINDS = [['flat', 'Flat end mill'], ['ball', 'Ball end mill'], ['vee', 'V-bit'], ['chamfer', 'Chamfer mill'], ['drill', 'Drill']];
-export const PLANNED = ['flat', 'vee', 'chamfer']; // kinds the planner cuts with today
+export const KINDS = [['flat', 'Flat end mill'], ['ball', 'Ball end mill'], ['vee', 'V-bit'], ['chamfer', 'Chamfer mill'], ['drill', 'Twist drill'], ['spot', 'Spot drill']];
+export const PLANNED = ['flat', 'vee', 'chamfer', 'drill', 'spot']; // kinds the planner cuts with today (ball: not yet)
 const INCH = 25.4;
 
 export function fraction(mm) {
@@ -13,7 +13,7 @@ export function fraction(mm) {
   }
   return `${+(+mm).toFixed(3)} mm`;
 }
-const kindWord = t => (t.kind === 'vee' ? `${t.angle_deg ?? ''}° V` : t.kind === 'chamfer' ? `${t.angle_deg ?? ''}° chamfer` : t.kind);
+const kindWord = t => (t.kind === 'vee' ? `${t.angle_deg ?? ''}° V` : t.kind === 'chamfer' ? `${t.angle_deg ?? ''}° chamfer` : t.kind === 'spot' ? `${t.angle_deg ?? ''}° spot` : t.kind === 'drill' && t.angle_deg ? `${t.angle_deg}° drill` : t.kind);
 export const toolTag = k => (/^\d+$/.test(String(k)) ? `T${k}` : String(k));
 export const toolLabel = t => `${toolTag(t.key)} · ${fraction(t.dia_mm)} ${t.flutes}FL ${kindWord(t)}`;
 

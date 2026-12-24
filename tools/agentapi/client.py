@@ -120,7 +120,7 @@ class Client:
         self.url = url.rstrip("/")
         self.agent = (agent or os.environ.get("STUDIO_AGENT") or "agent")[:80]
         self.timeout = timeout
-        self.token = os.environ.get("STUDIO_TOKEN") or ""  # Studio's pairing token (Help > AI assistant…)
+        self.token = os.environ.get("STUDIO_TOKEN") or ""  # Studio's pairing token (Settings > AI assistant)
 
     def _tok(self) -> dict:
         return {"X-Studio-Token": self.token} if self.token else {}

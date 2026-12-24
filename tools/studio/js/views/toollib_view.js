@@ -58,7 +58,7 @@ export function toolLibrary(app, { paint, onBack }) {
         h('div', { class: 'row between' }, h('h2', {}, 'Tool library'), onBack ? button('Back to the machine', { icon: 'machine', onClick: onBack }) : null),
         h('p', { class: 'lead' }, L.length ? `${L.length} tools read from the control: numbers, diameters and length offsets. Plans for this machine use only these. Set each tool's kind and flutes; they are assumed until you do.`
           : 'The control reported no tools with a diameter. Set the tool offsets at the control, then read the control again.'),
-        h('table', { class: 'kvt', style: { whiteSpace: 'nowrap' } }, h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Length offset', 'Stick-out', 'Coating'].map((x, i) => h('th', { class: i >= 2 && i <= 5 ? 'n' : '' }, x))),
+        h('table', { class: 'kvt ctl', style: { whiteSpace: 'nowrap' } }, h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Length offset', 'Stick-out', 'Coating'].map((x, i) => h('th', { class: i >= 2 && i <= 5 ? 'n' : '' }, x))),
           L.map(t => { const tr = h('tr', { class: st.sel === t.key ? 'on' : '', 'data-tool': t.key },
             h('td', {}, h('b', {}, t.key)), h('td', {}, KIND_WORD[t.kind] || t.kind), h('td', { class: 'n mono' }, dia(t)), h('td', { class: 'n' }, t.flutes),
             h('td', { class: 'n mono' }, t.control && t.control.length_mm != null ? `${fmt(t.control.length_mm, 3)} mm` : '-'),
@@ -99,22 +99,19 @@ export function toolLibrary(app, { paint, onBack }) {
     const key = t ? null : h('input', { class: 'tin', type: 'text', value: v.key || '', maxlength: '32', 'aria-label': 'Tool number', style: { width: '90px' } });
     if (key) key.addEventListener('input', () => { v.key = key.value; });
     const num = (label, val, o) => stepper({ value: val, step: o.step || 0.1, min: o.min ?? 0.01, max: o.max || 200, unit: o.unit ?? 'mm', digits: o.digits ?? 3, label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
-    const kindP = picker({ items: KINDS.map(([k, l]) => ({ value: k, label: l })), value: v.kind, label: 'Kind', width: '150px', onChange: k => { v.kind = k; paint(); } });
+    const kindP = picker({ items: KINDS.map(([k, l]) => ({ value: k, label: l })), value: v.kind, label: 'Kind', width: '150px', onChange: k => { if (k === 'drill' && v.kind !== 'drill' && v.angle_deg === 90) v.angle_deg = 118; v.kind = k; paint(); } });
     const coatP = picker({ items: (st.meta ? st.meta.coatings : ['uncoated']).map(c => ({ value: c, label: c })), value: v.coating, label: 'Coating', width: '120px', onChange: c => { v.coating = c; } });
     const matP = picker({ items: (st.meta ? st.meta.tool_materials : ['carbide']).map(c => ({ value: c, label: c })), value: v.tool_material, label: 'Tool material', width: '120px', onChange: c => { v.tool_material = c; } });
     const forP = picker({ items: [{ value: '*', label: 'Any material' }, ...GROUPS().map(g => ({ value: g, label: `${g} only` }))], value: v.materials && v.materials.length ? v.materials[0] : '*', label: 'For', width: '150px', onChange: g => { v.materials = g === '*' ? null : [g]; } });
     const holdP = picker({ items: (st.meta && st.meta.holders ? st.meta.holders : ['router-collet']).map(c => ({ value: c, label: HOLDER_WORD[c] || c })), value: v.holder || 'router-collet', label: 'Held in', width: '150px', onChange: c => { v.holder = c; } });
-    const helix = h('input', { class: 'tin', type: 'text', inputmode: 'decimal', value: v.helix_deg != null ? String(v.helix_deg) : '', maxlength: '5', 'aria-label': 'Helix angle in degrees', style: { width: '64px' } });
-    helix.addEventListener('input', () => { v.helix_txt = helix.value; });
     const bend = t && t.learn && t.learn.deflection_tool_mm_per_n;
     const angle = v.kind === 'vee' || v.kind === 'chamfer';
+    const point = v.kind === 'drill' || v.kind === 'spot';   // a drill or spot drill: its flute length and its point angle
     async function saveIt() {
-      const hx = helix.value.trim();
-      if (hx && !(Number(hx) > 0 && Number(hx) <= 60)) { toast('Helix angle: a number of degrees, up to 60', 'warn', { title: 'Tool' }); return; }
       if (!angle && !(v.flute_len_mm > 0)) { toast('Type the flute length: how long the cutting edges are. The plan checks every cut\'s depth against it.', 'warn', { title: 'Tool' }); return; }
       if (!angle && v.flute_len_mm > v.stickout_mm) { toast('The flutes are longer than the stick-out: the collet would grip the flutes. Set the stick-out to at least the flute length.', 'warn', { title: 'Tool' }); return; }
       const body = { name: name.value.trim(), kind: v.kind, dia_mm: v.dia_mm, flutes: v.flutes, stickout_mm: v.stickout_mm, ...(angle ? {} : { flute_len_mm: v.flute_len_mm }), coating: v.coating, tool_material: v.tool_material,
-        count: v.count, materials: v.materials, holder: v.holder || (t && t.control ? 'other' : 'router-collet'), helix_deg: hx ? Number(hx) : null, ...(angle ? { angle_deg: v.angle_deg } : {}) };
+        count: v.count, materials: v.materials, holder: v.holder || (t && t.control ? 'other' : 'router-collet'), helix_deg: v.helix_deg ?? null, ...(angle || point ? { angle_deg: v.angle_deg } : {}) };
       if (t) { if (await done(await app.put(`/api/tools/${t.key}${q()}`, body), `Saved ${toolTag(t.key)}`)) { st.draft = null; paint(); } return; }
       const k = key.value.trim();
       await add({ ...body, ...(k ? { key: k } : {}) });
@@ -124,10 +121,9 @@ export function toolLibrary(app, { paint, onBack }) {
         t && t.control ? null : t ? iconButton({ icon: 'trash', label: 'Remove from the library', onClick: () => remove(t) }) : iconButton({ icon: 'close', label: 'Cancel', onClick: () => { st.form = null; paint(); } })),
       h('div', { class: 'row' }, key ? field('Number', key) : null, field('Name', name)),
       h('div', { class: 'row wrap' }, field('Kind', kindP), t && t.control ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, `${fmt(t.dia_mm, 3)} mm`)) : field('Diameter', num('Diameter', v.dia_mm, { k: 'dia_mm', step: 0.1, max: 50 })), field('Flutes', num('Flutes', v.flutes, { k: 'flutes', step: 1, min: 1, max: 8, unit: '', digits: 0, width: '76px' }))),
-      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, step: 0.5, min: 0.5, max: 200, unit: 'mm', digits: 2, label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
-      h('div', { class: 'row wrap' }, field('Helix', h('span', { class: 'row', style: { gap: '4px' } }, helix, h('span', { class: 'muted' }, '°'))),
-        field('How many', num('How many', v.count, { k: 'count', step: 1, min: 0, max: 999, unit: '', digits: 0, width: '76px' }))),
-      h('small', { class: 'muted' }, 'Helix: recorded, not used yet.'),
+      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, step: 0.5, min: 0.5, max: 200, unit: 'mm', digits: 2, label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null,
+        point ? field('Point angle', num('Point angle', v.angle_deg, { k: 'angle_deg', step: 1, min: 60, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
+      h('div', { class: 'row wrap' }, field('How many', num('How many', v.count, { k: 'count', step: 1, min: 0, max: 999, unit: '', digits: 0, width: '76px' }))),
       bend ? h('small', { class: 'muted', 'data-tip': bend.source }, `Bend measured: ${(bend.value * 1000).toFixed(3)} µm/N at ${+Number(bend.stickout_mm).toFixed(1)} mm stick-out`) : null,
       h('div', { class: 'row wrap' }, field('Coating', coatP), field('Tool material', matP), field('For', forP)),
       t && t.notes ? h('small', { class: 'muted' }, t.notes) : null,
@@ -138,15 +134,15 @@ export function toolLibrary(app, { paint, onBack }) {
 
   function measureCard(t) {
     const m = {};
-    const by = h('input', { class: 'tin', type: 'text', value: localStorage.getItem('studio.operator') || '', maxlength: '60', 'aria-label': 'Measured by', style: { width: '140px' } });
+    const by = () => (app.settings() || {}).operator || localStorage.getItem('studio.operator') || 'studio';   // the app has one user (Settings)
     const num = (label, k, o = {}) => field(label, stepper({ value: null, allowEmpty: true, step: o.step || 0.001, min: 0, max: o.max || 50, unit: o.unit || 'mm', digits: o.digits ?? 4, label, width: '110px', onChange: x => { m[k] = x; } }));
     const last = t.measured;
     return h('div', { class: 'card tform' }, h('b', {}, 'Measure it'),
       h('small', { class: 'muted' }, 'Plans use the measured diameter.'),
       h('div', { class: 'row wrap' }, num('Diameter', 'dia_mm'), num('Stick-out', 'stickout_mm', { step: 0.1, max: 200, digits: 2 }), num('Runout', 'runout_um', { step: 1, max: 1000, unit: 'µm', digits: 0 })),
-      h('div', { class: 'row' }, field('By', by), button('Record', { icon: 'measure', onClick: async () => {
+      h('div', { class: 'row' }, button('Record', { icon: 'measure', onClick: async () => {
         if (m.dia_mm == null && m.stickout_mm == null && m.runout_um == null) { toast('Type at least one measured value', 'warn', { title: 'Measure' }); return; }
-        await done(await app.post(`/api/tools/${t.key}/measure${q()}`, { ...m, by: by.value.trim() || 'studio' }), `Recorded on ${toolTag(t.key)}`);
+        await done(await app.post(`/api/tools/${t.key}/measure${q()}`, { ...m, by: by() }), `Recorded on ${toolTag(t.key)}`);
       } })),
       last ? h('small', { class: 'muted' }, `Last: ${[last.dia_mm != null ? `Ø ${last.dia_mm} mm` : null, last.stickout_mm != null ? `stick-out ${last.stickout_mm} mm` : null, last.runout_um != null ? `runout ${last.runout_um} µm` : null].filter(Boolean).join(', ')} · ${String(last.at).slice(0, 16).replace('T', ' ')} · ${last.by}`) : null);
   }
@@ -164,7 +160,7 @@ export function toolLibrary(app, { paint, onBack }) {
     let nm = `${stem} (copy)`;
     for (let i = 2; names.has(nm); i++) nm = `${stem} (copy ${i})`;
     body.name = nm.slice(0, 80);
-    if (body.kind !== 'vee' && body.kind !== 'chamfer') delete body.angle_deg;
+    if (!['vee', 'chamfer', 'drill', 'spot'].includes(body.kind)) delete body.angle_deg;
     return body;
   }
   async function add(body) {

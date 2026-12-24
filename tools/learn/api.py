@@ -274,7 +274,14 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             if agent and rest in PHYSICAL:
                 return 403, {"error": PHYSICAL_MSG[rest[-1]]}
             if rest == ["equipment"]:
-                return 200, set_equipment(mid, list(b.get("owned", [])), root=R)
+                out = set_equipment(mid, list(b.get("owned", [])), root=R)
+                if app is not None:   # the shop's one list (settings "equipment"), shared by every machine
+                    try:
+                        from studioapi import profiles as PR
+                        PR.share_equipment(app, out["equipment_owned"], R, skip=mid)
+                    except Exception:  # noqa: BLE001 - this machine's list is written; the rest catch up
+                        pass
+                return 200, out
             if rest == ["session", "start"]:
                 return 200, session_start(mid, b["test_id"], b.get("context"), root=R)
             if rest == ["session", "step"]:

@@ -161,3 +161,11 @@ test('Haas setup asks for nothing that jogs or zeroes from OtterCNC (M4)', () =>
   const p = setupProgress({ items: Object.fromEntries(HAAS_SETUP_ITEMS.map(([k]) => [k, true])) }, HAAS_SETUP_ITEMS);
   assert.ok(p.complete && p.total === HAAS_SETUP_ITEMS.length);
 });
+
+test('a reading with its uncertainty never shows more digits in the ± than in the reading', async () => {
+  const { fmtPm } = await import('../js/core/humane.js');
+  assert.equal(fmtPm(3.0127, 0.1856), '3.01 ± 0.19');
+  assert.equal(fmtPm(40.0213, 0.0042), '40.0213 ± 0.0042');
+  assert.equal(fmtPm(812.4, 23), '812 ± 23');
+  assert.equal(fmtPm(5, null), '5');
+});

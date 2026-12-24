@@ -240,6 +240,9 @@ def test_export_import_roundtrip_and_library(server):
     # a Haas VF preset gets the servo-VMC values a connected Haas gets, not the template's 2 N/um
     code, s4 = req(port, "POST", "/api/studio/machines", {"from": "library", "key": "haas-vf-2"})
     assert code == 200
+    # a preset added without a name is called by its short name, as on the setup grid
+    code, s5 = req(port, "POST", "/api/studio/machines", {"from": "library", "key": "shapeoko-4-xl"})
+    assert code == 200 and next(m["name"] for m in s5["machines"] if m["id"] == s5["added"]) == "Shapeoko 4 XL"
     from learn import profile as LP
     params = LP.load_profile(s4["added"], app.machines_root)["params"]
     assert (params["stiffness_x_n_per_mm"]["value"], params["stiffness_y_n_per_mm"]["value"]) == (14800.0, 18400.0)

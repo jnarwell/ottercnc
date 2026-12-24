@@ -132,3 +132,8 @@ p { margin: 0; }
   .nav nav { gap: 12px; }
   .nav nav a { font-size: 14px; }
 }
+
+@media (max-width: 480px) {  /* four links in the nav: still one row on a phone */
+  .nav nav { gap: 9px; }
+  .nav nav a { font-size: 13px; }
+}

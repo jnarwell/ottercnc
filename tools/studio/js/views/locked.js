@@ -13,7 +13,7 @@ export function lockedView(app) {
           h('h2', {}, 'Add a machine first'),
           null,
           h('div', { class: 'row' },
-            button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => app.openFirstRun({ step: 'machines' }) }),
+            button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => app.openAddMachine() }),
             button(sim ? 'Use the simulator' : 'Use this Studio\'s machine', { icon: 'machine', onClick: async () => {
               const r = await app.post('/api/studio/machines', { from: 'this-server' });
               if (r.ok) { app.set({ settings: r.data }); app.reenter(); }

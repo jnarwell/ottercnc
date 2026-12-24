@@ -113,8 +113,10 @@ def _key_gap(prof: dict, key: str, stale: bool, estimate_only: bool = False) -> 
 
 
 # one test standing in for another on a controller family: reading LinuxCNC's INI does what
-# reading Grbl's $$ does (the controller's own limits), so tests that need one accept the other
-EQUIVALENT = {"controller-settings": ("linuxcnc-config",)}
+# reading Grbl's $$ does (the controller's own limits), so tests that need one accept the other; a
+# control that enforces its own travel (LinuxCNC soft limits, a Haas) is read, and that read stands in
+# for the travel test, which only the Grbl family gets
+EQUIVALENT = {"controller-settings": ("linuxcnc-config",), "travel-check": ("linuxcnc-config", "haas-control")}
 
 
 def _prereq_ok(state: dict, t: catalog.LearnTest, today: dt.date | None) -> list[str]:
@@ -156,8 +158,13 @@ def score(prof: dict, state: dict, t: catalog.LearnTest, today: dt.date | None =
 def recommend(prof: dict, state: dict, today: dt.date | None = None) -> list[dict]:
     """Tests worth running, best first: most profile value for the least equipment, time and risk.
     Blocked tests (prerequisite not done) and tests with nothing left to fill come last / not at all."""
-    rows = [score(prof, state, t, today) for t in catalog.for_kind(prof["kind"], prof.get("controller") or "")]
-    rows = [r for r in rows if r["value"] > 0]
+    tests = catalog.for_kind(prof["kind"], prof.get("controller") or "")
+    rows = [score(prof, state, t, today) for t in tests]
+    # a test other tests wait for stays in the list until it has run on this install, even when the
+    # profile already holds its values (a bundled profile): reading the controller's settings is the
+    # prerequisite of most tests and was never offered (UX inventory F14)
+    needed = {p for t in tests for p in t.prereqs}
+    rows = [r for r in rows if r["value"] > 0 or (r["id"] in needed and r["status"] in ("never", "failed"))]
     return sorted(rows, key=lambda r: (bool(r["blocked_by"]), -r["score"], r["id"]))
 
 

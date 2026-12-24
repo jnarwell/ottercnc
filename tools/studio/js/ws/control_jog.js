@@ -13,6 +13,7 @@ import { h, icon, fmt } from '../core/dom.js';
 import { segmented, chips, stepper, button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import { stepChips, feedChips, lenWord, feedWord, FEED_U } from './units.js';
+import { profileOnly } from './dro.js';
 
 const BEAT_MS = 100;
 const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), list[0]);
@@ -25,7 +26,14 @@ export function createJog(app, { onGoto }) {
   const pref = (k, d) => { const v = Number(localStorage.getItem(`studio.jog.${k}`)); return Number.isFinite(v) && v > 0 ? v : d; };
   let step = pref('step', 1), feedC = pref('feedC', 1000), feedS = pref('feedS', 1000);
   const feedOf = () => (mode() === 'step' ? feedS : feedC);
-  let goto = { x: null, y: null, z: null, frame: 'work' };
+  let goto = { x: null, y: null, z: null };
+  // Go to types in the readout's frame (Work G54 / Machine above the view): one switch for both
+  // (inventory C11); work needs a work zero, else machine
+  const frameNow = () => {
+    const s = app.getState(), tw = s.twin || {};
+    const zero = tw.work_zero && tw.work_zero.every(v => v != null);
+    return s.frame === 'machine' || !zero ? 'machine' : 'work';
+  };
   let held = null; // {token, dir, msg, timer}
   const FALLBACK = { jog_feed_xy: 1000, jog_feed_z: 300, step_cap_mm: { X: 10, Y: 10, Z: 5 }, step_feed_max: 1000, step_feed: { X: 1000, Y: 1000, Z: 1000 } };
   const lim = () => { const l = (app.getState().twin || {}).limits || (app.getState().model && app.getState().model.limits) || {}; return { ...FALLBACK, ...Object.fromEntries(Object.entries(l).filter(([, v]) => v != null)) }; };
@@ -33,9 +41,11 @@ export function createJog(app, { onGoto }) {
   /** why a jog can't run now ('' = it can); the server decides again */
   function jogWhy() {
     const s = app.getState(), t = s.twin || {};
-    if (s.link !== 'ok') return 'the server is not answering';
+    if (s.link !== 'ok') return 'OtterCNC is not answering';
     if (!t.connected) return 'not connected: press Connect first';
-    if (t.tripped) return `stopped (${t.tripped}): Re-arm, then Home`;
+    const st = s.settings || {}, act = (st.machines || []).find(m => m.id === st.active_machine);
+    if (act && act.connection && act.connection.kind === 'profile-only') return `${act.name} is not connected yet: press Connect`;
+    if (t.tripped) return `stopped (${t.tripped}): Re-arm first`;
     if (t.state === 'Alarm') return 'alarm: Home, or Unlock to jog near here';
     if ((s.jobStatus || {}).running || (t.motion && t.motion.kind !== 'jog')) return 'a job or move is running';
     if (t.limits && t.limits.known === false) return `machine speed limits unknown: motion refused${t.limits.error ? ` (${t.limits.error})` : ''}`;
@@ -131,7 +141,7 @@ export function createJog(app, { onGoto }) {
     // a feed or step kept from the other unit snaps to this unit's nearest chip, so one is always lit
     if (list.length && !list.includes(cont ? feedC : feedS)) { const v = nearest(list, cont ? feedC : feedS); if (cont) feedC = v; else feedS = v; }
     const cur = cont ? feedC : feedS;
-    const fChips = chips(list.map(v => ({ value: v, label: feedWord(v, u), tip: `${feedWord(v, u)} ${FEED_U(u)}${v === xyCap ? ' (the most the server allows now)' : ''}; Z at most ${feedWord(zCap, u)}` })), list.includes(cur) ? cur : null,
+    const fChips = chips(list.map(v => ({ value: v, label: feedWord(v, u), tip: `${feedWord(v, u)} ${FEED_U(u)}${v === xyCap ? ' (the fastest allowed now)' : ''}; Z at most ${feedWord(zCap, u)}` })), list.includes(cur) ? cur : null,
       v => { if (cont) { feedC = v; localStorage.setItem('studio.jog.feedC', String(v)); } else { feedS = v; localStorage.setItem('studio.jog.feedS', String(v)); } }, { label: 'Jog feed' });
     const steps = stepChips(u, Math.max(l.step_cap_mm.X, l.step_cap_mm.Y));
     if (steps.length && !steps.includes(step)) step = nearest(steps, step);
@@ -145,6 +155,8 @@ export function createJog(app, { onGoto }) {
       h('button', { class: 'jogb', type: 'button', style: { gridColumn: 1, gridRow: 2 }, 'aria-label': 'Z safe', 'data-tip': 'Z to safe height: preview a move to the top of the homed box', onclick: () => zSafe() }, h('span', { class: 'jl' }, 'Z safe')));
     // greyed with the reason, but still pressable: a press explains the refusal (C6)
     for (const b of padButtons) { b.classList.toggle('off', !!why); b.dataset.tip = why ? `Jog ${b.dataset.jog}: ${why}` : `Jog ${b.dataset.jog}`; }
+    // the two move buttons plan a move: off, with the same reason, whenever a jog could not run
+    for (const b of [pad.querySelector('.centre'), zcol.querySelector('[aria-label="Z safe"]')]) { b.classList.toggle('off', !!why); if (why) b.dataset.tip = `${b.getAttribute('aria-label')}: ${why}`; }
     roomRefs.line = h('div', { class: 'jogroom mono', 'data-live': 'room', 'aria-live': 'polite' });
     roomRefs.held = h('div', { class: 'note', 'data-live': 'held' });
     const el = h('div', { class: 'jog' }, sw,
@@ -161,7 +173,8 @@ export function createJog(app, { onGoto }) {
   function patch() {
     if (!roomRefs.line || !roomRefs.line.isConnected) return;
     const t = app.getState().twin || {};
-    const r = t.jog_room;
+    // a machine with no link has no room to report (the twin is the simulator's, not this machine's)
+    const r = profileOnly(app.getState()) ? null : t.jog_room;
     if (!r) { roomRefs.line.textContent = ''; roomRefs.held.textContent = ''; return; }
     const hj = t.hold_jog;
     const zone = hj ? hj.slow_zone_mm : null;
@@ -186,33 +199,38 @@ export function createJog(app, { onGoto }) {
     const tw = app.getState().twin || {};
     const s = app.unitScale(), u = app.units();
     const st = (k, i) => stepper({ value: goto[k], step: 1, unit: u, unitScale: s, digits: 3, label: `Go to ${k.toUpperCase()}`, allowEmpty: true, placeholder: 'keep', onChange: v => { goto = { ...goto, [k]: v }; } });
-    const fr = segmented([{ value: 'work', label: 'Work', disabled: tw.work_zero && tw.work_zero.every(v => v != null) ? '' : 'Set work zero first' }, { value: 'machine', label: 'Machine' }], goto.frame, v => { goto = { ...goto, frame: v }; }, { full: true, label: 'Coordinates' });
+    const fr = frameNow();
     const fill = button('Here', { icon: 'pin', kind: 'ghost', tip: 'Fill with the current position', onClick: () => {
-      const p = goto.frame === 'work' ? tw.wpos : tw.mpos;
+      const p = frameNow() === 'work' ? tw.wpos : tw.mpos;
       if (!p) return;
       goto = { ...goto, x: p[0], y: p[1], z: p[2] };
       app.workspace('control').refresh();
     } });
     return h('div', {},
-      h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Frame'), h('div', { class: 'v' }, fr),
-        ...['x', 'y', 'z'].flatMap((k, i) => [h('div', { class: 'l' }, h('b', { class: `ax-${k}` }, k.toUpperCase())), h('div', { class: 'v' }, st(k, i))])),
+      h('div', { class: 'note' }, fr === 'work' ? 'Work coordinates (from work zero)' : 'Machine coordinates'),
+      h('div', { class: 'pg' }, ...['x', 'y', 'z'].flatMap((k, i) => [h('div', { class: 'l' }, h('b', { class: `ax-${k}` }, k.toUpperCase())), h('div', { class: 'v' }, st(k, i))])),
       h('div', { class: 'row', style: { marginTop: '6px' } }, fill, h('span', { class: 'grow' }),
-        button('Preview', { icon: 'simulate', kind: 'primary', tip: 'Ask the server to plan the move; it plays in the twin; Run after watching it', onClick: () => previewGoto() })));
+        button('Preview', { icon: 'simulate', kind: 'primary', tip: 'Plans the move and plays it in the 3D view; Run after watching it', onClick: () => previewGoto() })));
   }
 
   function previewGoto() {
     const tw = app.getState().twin || {};
-    const base = goto.frame === 'work' ? tw.wpos : tw.mpos;
+    const frame = frameNow();
+    const base = frame === 'work' ? tw.wpos : tw.mpos;
     if (!base) { app.refuse('go to', 'not connected'); return; }
     const t = ['x', 'y', 'z'].map((k, i) => (goto[k] == null ? base[i] : goto[k]));
-    onGoto({ target: { x: t[0], y: t[1], z: t[2] }, frame: goto.frame, title: `Go to ${goto.frame} ${t.map(v => lenWord(+v.toFixed(3), app.units())).join(' ')} ${app.units()}` });
+    onGoto({ target: { x: t[0], y: t[1], z: t[2] }, frame, title: `Go to ${frame} ${t.map(v => lenWord(+v.toFixed(3), app.units())).join(' ')} ${app.units()}` });
   }
   function gotoWorkXY0() {
+    const why = jogWhy();
+    if (why) { refuse('go to work XY 0', why); return; }
     const tw = app.getState().twin || {};
     if (!(tw.work_zero && tw.work_zero[0] != null && tw.work_zero[1] != null)) { app.refuse('go to work XY 0', 'set work zero XY first'); return; }
     onGoto({ target: { x: 0, y: 0, z: tw.wpos ? tw.wpos[2] : 0 }, frame: 'work', title: 'Go to work X0 Y0' });
   }
   function zSafe() {
+    const why = jogWhy();
+    if (why) { refuse('Z safe', why); return; }
     const tw = app.getState().twin || {};
     if (!tw.box || !tw.mpos) { app.refuse('Z safe', 'needs the machine homed'); return; }
     onGoto({ target: { x: tw.mpos[0], y: tw.mpos[1], z: tw.box.hi[2] }, frame: 'machine', title: 'Z to safe height' });

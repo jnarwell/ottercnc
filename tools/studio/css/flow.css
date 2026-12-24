@@ -236,7 +236,6 @@ table.caps td.n, table.caps td.conf { white-space: nowrap; }
 .setup-field { display: flex; flex-direction: column; gap: 7px; }
 .setup-field > span { font-size: 13px; font-weight: 500; }
 .setup-in { font: inherit; font-size: 14px; color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
-select.setup-in { appearance: none; padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(135deg, var(--text-2) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .setup-in:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
 textarea.setup-in { resize: vertical; min-height: 96px; }
 .setup-in.short { width: 140px; flex: 0 0 140px; }
@@ -302,3 +301,62 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .fxlines { margin: 6px 0 0 18px; padding: 0; }
 .fxlines li { margin: 2px 0; }
 .fxlines small { display: block; color: var(--muted, #777); }
+
+/* ---------------------------------------------------------------- job bar, Setup page, Cut (job flow rebuild) */
+.jobhead .jobmat { display: inline-flex; align-items: baseline; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--bg-1); color: var(--text-1); font: inherit; cursor: pointer; }
+.jobhead .jobmat small { color: var(--text-3); font-size: 11px; }
+.jobhead .jobmat.none b { color: var(--warn, #9a6700); }
+.jobhead .jobmat:hover { border-color: var(--text-3); }
+.jobhead .jobmat[aria-disabled="true"] { cursor: default; opacity: .7; }
+.setupsum .l { display: flex; align-items: center; gap: 6px; }
+.setupsum .l svg.ic { color: var(--ok, #1f883d); }
+.qtyrow { align-items: center; gap: 8px; }
+.jobstep.locked .partcanvas, .jobstep.locked .featlist, .jobstep.locked .featinsp { pointer-events: none; opacity: .6; }
+/* Cut: Hold, Abort and the feed override stay on screen however far the step scrolls (UX inventory G40) */
+.cutview .runbar { position: sticky; bottom: 0; z-index: 3; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: 0 -4px 10px rgba(0,0,0,.06); display: grid; gap: 6px; }
+.cutview .runbar .prog { height: 4px; }
+
+/* the job's setup assistant (js/flows/job_setup.js): the 3D view a little larger, the zero page beside a jog pad */
+.sa[data-flow="job-setup"] .sa-v-slot { width: min(720px, 100%); height: 320px; }
+.sa[data-flow="job-setup"] .sa-card { width: min(900px, calc(100vw - 48px)); height: min(700px, calc(100vh - 48px)); }
+.jz { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 290px; background: var(--sa-card); text-align: left; }
+.jz-view { position: relative; overflow: hidden; background: linear-gradient(var(--scene-top, #eef0f3), var(--scene-bottom, #d9dde3)); }
+.jz-view > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.jz-side { display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow: hidden; border-left: 1px solid var(--sa-line); }
+.jz-side > .jog { flex: none; }
+.jz-side .seg button[data-value="goto"] { display: none; }
+.jz-side .jogb.centre { visibility: hidden; }
+.jz-zero { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.jz-zero .sa-btn { min-width: 0; height: 32px; padding: 0 6px; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.jz-say { flex: 1 1 auto; min-height: 0; overflow: auto; font-size: 12px; line-height: 1.35; color: var(--sa-muted); }
+.jz-say.ok { color: var(--sa-ok); } .jz-say.bad { color: var(--sa-bad); }
+.jz-stop { height: 34px; flex: none; background: var(--sa-bad) !important; color: #fff !important; font-weight: 700; letter-spacing: .04em; }
+.sa[data-flow="job-setup"] .sa-card[data-step="zero"] .sa-v-slot { height: 430px; width: min(820px, 100%); }
+@media (max-height: 800px) {
+  .sa[data-flow="job-setup"] .sa-v-slot { height: 220px; }
+  .sa[data-flow="job-setup"] .sa-card[data-step="zero"] .sa-v-slot { height: 440px; }
+  .sa[data-flow="job-setup"] .sa-card[data-step="zero"] .sa-main { padding-top: 16px; }
+}
+/* Get more: Back / Continue stay on screen on a long page (the setup assistant's footer is fixed too) */
+.getmore .setup-actions { position: sticky; bottom: -40px; background: var(--bg-1); padding: 14px 0 54px; margin-bottom: -40px; border-top: 1px solid var(--line, rgba(0,0,0,.08)); }
+
+/* Cut: after a STOP (js/views/job_stop.js): where, whether position was kept, the next step, what happened */
+.cutview .stopcard { display: grid; gap: 8px; border-left: 3px solid var(--ok, #1f883d); }
+.cutview .stopcard.lost { border-left-color: var(--err, #cf222e); }
+.cutview .stopcard .stack { display: grid; gap: 6px; }
+.stoplines { margin: 0; padding: 4px 0; background: var(--bg-2); border: 1px solid var(--line); border-radius: 4px; font-size: 11.5px; line-height: 1.5; overflow-x: auto; }
+.stoplines > div { padding: 0 8px; white-space: pre; }
+.stoplines > div.at { background: rgba(207,34,46,.12); box-shadow: inset 3px 0 0 #cf222e; font-weight: 600; }
+.stoplines .ln { display: inline-block; min-width: 4.5em; color: var(--text-3); user-select: none; }
+.stopwhybox { display: grid; gap: 6px; }
+.stopwhy { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; padding: 6px 8px; font: inherit; color: var(--text-1);
+  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r); }
+.stopwhy:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.cutview .nextcard { display: grid; gap: 8px; }
+/* a stop during a test or away from the Cut page (js/ui/stopnote.js) */
+.stopnote { position: fixed; left: 12px; bottom: 34px; z-index: 960; width: min(420px, calc(100vw - 24px)); display: grid; gap: 6px; padding: 10px 12px;
+  background: var(--bg-1); border: 1px solid var(--line); border-left: 3px solid var(--err, #cf222e); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+.stopnote[hidden] { display: none; }
+.cutview .stopcard .badge { white-space: nowrap; flex: none; }

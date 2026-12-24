@@ -2,9 +2,11 @@
 // speed control with presets (0.25× / 1× real time / 4× / 16× / 64× / max), time, loop, and a
 // timeline with operation blocks, issue marks (red error, orange warning), thin tracks under
 // it (binding colour per segment), hover tooltip, click to jump, drag to scrub, wheel to zoom.
-// The model knows when a track has been watched (Control's preview gate): only playback counts,
-// every part of the timeline must have been played through (a seek or End adds nothing), so a
-// gate can be neither skipped by scrubbing nor satisfied by jumping to the end.
+// The model knows when a track has been watched (Control's preview gate): playback counts when
+// every part of the timeline was played through; End (the button or the End key) also counts, by
+// the owner's decision (UX inventory G33: a 7-minute path at 4x was 108 s of watching before the
+// air cut). A scrub or a click on the timeline still adds nothing. The air cut, which traces the
+// whole path above the stock, stays the gate before a real cut.
 import { h, icon, fmtTime, clamp } from '../core/dom.js';
 
 export const SPEEDS = [0.25, 1, 4, 16, 64, 'max'];
@@ -32,6 +34,8 @@ export function createPlayer() {
     pause() { playing = false; emit(); },
     toggle() { if (playing) this.pause(); else this.play(); },
     seek(nt) { t = clamp(nt, 0, total()); emit(); }, // a seek never counts as watching
+    /** End: to the end of the track, and the track counts as watched */
+    end() { if (!track) return; t = total(); playing = false; if (cover) cover.fill(1); watched.add(track.id); emit(); },
     setSpeed(i) { speedIdx = clamp(i, 0, SPEEDS.length - 1); emit(); },
     faster() { this.setSpeed(speedIdx + 1); }, slower() { this.setSpeed(speedIdx - 1); },
     setLoop(v) { loop = v; emit(); },
@@ -85,7 +89,7 @@ export function playerView(player, { empty = 'Nothing to play.', extra = null } 
   const row = h('div', { class: 'prow' },
     b('first', 'Start', 'Home', () => player.seek(0)), b('prevop', 'Previous operation', 'Ctrl+,', () => player.op(-1)),
     b('prevmv', 'Previous move', ',', () => player.step(-1)), playB, b('nextmv', 'Next move', '.', () => player.step(1)),
-    b('nextop', 'Next operation', 'Ctrl+.', () => player.op(1)), b('last', 'End', 'End', () => player.seek(player.total())),
+    b('nextop', 'Next operation', 'Ctrl+.', () => player.op(1)), b('last', 'End', 'End', () => player.end()),
     h('span', { class: 'psep' }), h('span', { class: 'speed', 'data-tip': 'Playback speed ([ and ])' }, speedDown, speedL, speedUp), time, loopB,
     h('span', { class: 'psep' }), title, h('span', { class: 'grow' }), extra);
   const cv = h('canvas', { class: 'tl', height: 48, 'aria-label': 'Timeline: click to jump, drag to scrub, wheel to zoom', role: 'slider', tabindex: '0' });

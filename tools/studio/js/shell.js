@@ -1,13 +1,11 @@
-// Title bar (doc tabs, machine switcher, state chip, approvals, notifications), status bar
-// cells and the refusal banner. Approvals: agent motion requests (GET /api/approvals) as a card
+// Title bar (doc tabs, the one machine switcher, state chip, approvals), the status bar (shown only
+// when it has something to say: the server is not answering, mock mode, recording, a dial in use)
+// and the refusal banner. Approvals: agent motion requests (GET /api/approvals) as a card
 // in the title bar with Approve (hold) / Deny; 404 = "not available on this server".
-import { h, icon, $, fmt, esc } from './core/dom.js';
+import { h, icon, $, fmt } from './core/dom.js';
 import { machineState } from '/twin/js/shell.js';
 import { picker, checkbox } from './ui/components.js';
-import { holdToConfirm, toast, notifications, onNotify, openPop, menu } from './ui/overlay.js';
-import { NOT_HERE } from './core/api.js';
-import * as C from './core/commands.js';
-import { droView, droSource } from './ws/dro.js';
+import { holdToConfirm, toast, openPop, menu } from './ui/overlay.js';
 import { haasActive } from './ws/control_haas.js';
 
 export function createShell(app) {
@@ -15,15 +13,14 @@ export function createShell(app) {
 
   // ---------------------------------------------------------------- machine selector (the user's machines, from settings)
   const sw = picker({ items: [], value: null, label: 'Machine', placeholder: 'No machine yet', width: '210px',
-    manage: { label: 'Machines…', run: () => app.setTab('machines') },
     onChange: id => { app.saveSettings({ active_machine: id }).then(() => app.reenter()); } });
   $('machineSwitch').append(sw);
-  const CONN = { 'this-server': 'this Studio', serial: 'USB', linuxcnc: 'LinuxCNC', haas: 'Haas', 'profile-only': 'profile only' };
+  const CONN = { 'this-server': 'this Studio', serial: 'USB', linuxcnc: 'LinuxCNC', haas: 'Haas', 'profile-only': 'not connected yet' };
   function paintMachines(s) {
     const st = s.settings || {};
     const list = st.machines || [];
     sw.setItems(list.map(m => ({ value: m.id, label: m.name, sub: CONN[m.connection.kind] || m.connection.kind, icon: 'machine',
-      badge: m.connection.kind === 'this-server' ? { text: s.twin && s.twin.connected ? 'live' : 'offline', kind: s.twin && s.twin.connected ? 'ok' : '' } : { text: CONN[m.connection.kind] || '' } })));
+      badge: m.connection.kind === 'profile-only' ? null : m.connection.kind === 'this-server' ? { text: s.twin && s.twin.connected ? 'connected' : 'not connected', kind: s.twin && s.twin.connected ? 'ok' : '' } : { text: CONN[m.connection.kind] || '' } })));
     sw.set(st.active_machine || (list[0] && list[0].id) || null);
     $('machineSwitch').hidden = !list.length;
   }
@@ -38,8 +35,9 @@ export function createShell(app) {
     const els = m.tabs.map((t, i) => {
       const sel = t.id === m.active;
       if (t.kind !== 'job') {
-        const b = h('button', { class: 'tab pinned', role: 'tab', type: 'button', 'aria-selected': String(sel), 'data-tab': t.id, 'aria-label': t.title,
-          'data-tip': `${t.title}${i < 9 ? `  (${mod}${i + 1})` : ''}` }, icon(t.kind === 'control' ? 'control' : 'machine', 16));
+        // the two fixed tabs carry their names: an icon alone did not say which is which (inventory B2, B3)
+        const b = h('button', { class: 'tab pinned', role: 'tab', type: 'button', 'aria-selected': String(sel), 'data-tab': t.id,
+          'data-tip': `${mod}${i + 1}` }, icon(t.kind === 'control' ? 'control' : 'machine', 16), h('span', { class: 'tl' }, t.title));
         b.addEventListener('click', () => app.setTab(t.id));
         return b;
       }
@@ -75,10 +73,17 @@ export function createShell(app) {
     }
   }
 
+  // the window narrowed or widened: fit the job tabs again (the fixed tabs carry names now, so a
+  // row that fitted at 1440 wide no longer does at 1280)
+  let rsT = 0;
+  window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => paintTabs(getState()), 80); });
+
   // ---------------------------------------------------------------- state chip
   function paintChip(s) {
     const hl = haasActive(s) ? (s.haasLink || 'down') : null;
-    const ms = !hl ? machineState(s)
+    const act = ((s.settings || {}).machines || []).find(m => m.id === (s.settings || {}).active_machine);
+    const ms = act && act.connection && act.connection.kind === 'profile-only' ? { cls: '', text: 'Not connected yet' }
+      : !hl ? machineState(s)
       : hl === 'down' ? { cls: '', text: 'Haas not answering' }
       : hl === 'connecting' ? { cls: '', text: 'Haas · connecting' }
       : { cls: hl === 'Alarm' ? 'warn' : hl === 'Idle' ? 'ok' : 'run', text: `Haas · ${hl} · read only` };
@@ -197,72 +202,35 @@ export function createShell(app) {
       h('div', { class: 'note dim' }, 'Approving switches to Control and frames the motion.'));
   }
 
-  // ---------------------------------------------------------------- notification centre (bell)
-  $('bell').addEventListener('click', e => {
-    const list = notifications();
-    const a = getState().approvals;
-    const head = a && a.available === false ? [{ head: 'Approvals' }, { label: 'Agent approvals: not available on this server', icon: 'agent', disabled: NOT_HERE('approvals') }] : [];
-    menu([...head, { head: 'Notifications' }, ...(list.length ? list.slice(0, 14).map(n => ({ label: `${n.t.toTimeString().slice(0, 5)}  ${n.text.slice(0, 70)}`, icon: n.kind === 'bad' ? 'error' : n.kind === 'warn' ? 'warning' : 'info', run: () => {} })) : [{ label: 'Nothing yet', icon: 'info', disabled: 'empty' }])], e.currentTarget, { align: 'right' });
-  });
-  // the bell's dot is for something to look at (a warning or an error), not every "Saved"
-  onNotify(n => { if (n && (n.kind === 'bad' || n.kind === 'warn')) $('bell').querySelector('.dot').hidden = false; });
-
   // ---------------------------------------------------------------- status bar
   const sb = $('statusbar');
-  const cell = (cls, tip, onclick) => h(onclick ? 'button' : 'span', { class: `sb ${cls}`, type: onclick ? 'button' : null, 'data-tip': tip, onclick });
-  const cLink = cell('', 'Server link', () => { app.setTab('control'); app.layout.showTab('console'); });
-  const cState = cell('', 'Machine state', () => app.setTab('control'));
-  const cWcs = cell('', 'Active work coordinates (work zero held by the server)', () => app.setTab('control'));
-  const cPos = cell('', 'Live position: click to switch work / machine (display only)', () => { const f = (({ tw, pref }) => droView(tw, pref))(droSource(getState())).frame === 'work' ? 'machine' : 'work'; localStorage.setItem('studio.dro', f); set({ frame: f }); });
-  const cFeed = cell('', 'Feed and override', null);
-  const cMic = cell('', 'Microphone level: click for the Sound panel', () => { app.setTab('control'); app.layout.showTab('sound'); });
-  const cRec = cell('rec', 'Recording: every session is kept', () => { app.setTab('control'); app.layout.showTab('recording'); });
-  const cCal = cell('', 'Calibration in use', null);
-  const cUnits = cell('units', 'Switch units (mm / in)', () => app.toggleUnits());
-  const cHint = h('span', { class: 'sb hint' });
-  sb.replaceChildren(cLink, cState, cWcs, cPos, cFeed, cMic, cRec, cCal, cUnits, cHint);
-  document.addEventListener('focusin', e => { const t = e.target.closest && e.target.closest('[data-tip],[data-cmd]'); hint(t); });
-  document.addEventListener('pointerover', e => { const t = e.target.closest && e.target.closest('[data-tip],[data-cmd]'); if (t) hint(t); });
-  function hint(t) {
-    if (!t) { cHint.textContent = ''; return; }
-    const c = t.dataset.cmd && C.command(t.dataset.cmd);
-    cHint.textContent = c ? `${c.label}${c.key ? `  (${C.keyText(c.key)})` : ''}` : t.dataset.tip || '';
-  }
+  const cell = (cls, tip) => h('span', { class: `sb ${cls}`, 'data-tip': tip });
+  const cLink = cell('', 'Server link');
+  const cState = cell('', 'Machine state');
+  const cRec = cell('rec', 'Recording: every session is kept');
+  const cCal = cell('', 'Calibration in use');
+  sb.replaceChildren(cLink, cState, cRec, cCal);
 
-  function paintStatus(s, speed) {
+  function paintStatus(s) {
     const tw = s.twin || {};
     const ms = machineState(s);
-    // a few segments, each shown only when it says something: the state chip in the title bar already names the state
+    // each cell is shown only when it says something; with nothing to say the bar is not drawn
     cLink.hidden = s.link === 'ok';
     cLink.replaceChildren(h('span', { class: `dot ${s.link === 'down' ? 'bad' : ''}` }), s.link === 'down' ? 'Server not answering' : 'Connecting');
     cState.hidden = !app.mock;
     cState.replaceChildren(h('span', { class: `dot ${ms.cls}` }), 'Mock machine');
-    const wz = tw.work_zero;
-    cWcs.hidden = !tw.connected;
-    cWcs.textContent = wz && wz.every(v => v != null) ? 'Work zero set' : 'Work zero not set';
-    const d = (({ tw: dt, pref }) => droView(dt, pref))(droSource(s));
-    const p = d.values;
-    cPos.hidden = !(p && p.some(v => v != null));
-    cPos.replaceChildren(h('span', { class: 'dim' }, d.frame === 'work' ? 'W' : 'M'), ...['x', 'y', 'z'].flatMap((a, i) => [h('span', { class: `ax ax-${a}` }, a.toUpperCase()), h('span', { class: 'v' }, p && p[i] != null ? fmt(p[i] / app.unitScale(), app.units() === 'in' ? 4 : 3) : '-')]), h('span', { class: 'dim' }, app.units()));
-    cFeed.hidden = !tw.connected;
-    const sp = speed != null && tw.motion ? speed : 0, inch = app.units() === 'in';
-    cFeed.textContent = `feed ${inch ? (sp / 25.4).toFixed(sp / 25.4 < 10 ? 1 : 0) : Math.round(sp)} ${inch ? 'in/min' : 'mm/min'} · ovr ${tw.feed_override ?? 100}%`;
-    const au = (s.bench || {}).audio || {};
-    const lvl = au.level_dbfs ?? au.dbfs ?? null;
-    cMic.hidden = au.available === false;
-    cMic.replaceChildren(icon('mic', 12), au.available === false ? 'no mic' : 'mic', h('span', { class: 'meter' }, h('i', { style: { width: `${lvl == null ? 0 : Math.max(0, Math.min(100, (lvl + 80) * 1.25))}%`, background: lvl > -3 ? 'var(--err)' : 'var(--ok)' } })));
     const rec = (((s.bench || {}).camera || {}).rec) || {};
     const on = !!(rec.recording ?? rec.on ?? rec.active);
-    cRec.className = `sb rec${on ? '' : ' off'}`;
     cRec.hidden = !on;
-    cRec.replaceChildren(h('span', { class: 'dot' }), on ? 'REC' : 'rec off');
-    cRec.dataset.tip = on ? 'Recording: camera and sound kept for this session' : `Not recording${rec.reason ? `: ${rec.reason}` : ' (this server was started with recording off)'}`;
+    cRec.replaceChildren(h('span', { class: 'dot' }), 'REC');
+    cRec.dataset.tip = 'Recording: camera and sound kept for this session';
     // the dial's calibration matters only while a dial is read (B4: no lab notes on a fresh install)
     const cal = (s.bench || {}).cal;
     const dialOn = !!(tw.dial && tw.dial.locked) || !!(((s.bench || {}).dial || {}).locked);
     cCal.hidden = !(cal && dialOn);
     if (cal && dialOn) { cCal.textContent = `dial ${cal.um_per_div != null ? `${cal.um_per_div} µm/div` : 'not calibrated'}`; cCal.dataset.tip = /nominal/.test(cal.gain_source || '') ? 'Dial scale: the nominal value, not yet measured on this dial' : 'Dial scale: measured'; }
-    cUnits.replaceChildren(icon('ruler', 12), `Units: ${app.units()}`);
+    const empty = [cLink, cState, cRec, cCal].every(c => c.hidden);
+    if (document.getElementById('app').classList.contains('no-status') !== empty) document.getElementById('app').classList.toggle('no-status', empty);
   }
 
   return { openApproval: (a, anchor) => openPop(approvalCard(a), anchor || $('approvalHost'), { align: 'right' }), paintMachines, paintTabs, paintDocs: () => paintTabs(getState()), paintChip, showRefusal, paintApprovals, paintStatus };

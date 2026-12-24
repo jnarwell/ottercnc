@@ -1,6 +1,6 @@
 // Core components (UX-SPEC §3): icon button, segmented, stepper (units, scrub, expressions),
 // searchable picker, chips, checkbox, section, property-grid row, confidence badge, status
-// icon. No native <select>, no range input, no alert/confirm anywhere in Studio.
+// icon. No native dropdown, no range input, no alert/confirm anywhere in Studio.
 import { h, icon, clamp } from '../core/dom.js';
 import { parseExpr, fmtIn } from '../core/expr.js';
 import { openPop, closePop } from './overlay.js';
@@ -153,8 +153,9 @@ export function stepper({ value = null, step = 1, min = -Infinity, max = Infinit
 }
 
 /**
- * Searchable picker (the <select> replacement): value + caret; popover with search, groups,
- * recents on top, rich rows (icon, name, secondary, badge), optional "Manage…" footer.
+ * Picker (in place of a native dropdown): value + caret; popover with groups and rich rows (icon,
+ * name, secondary, badge), optional "Manage…" footer. Search and recents only for long lists
+ * (more than 8 items): a short list is read at a glance, as a Mac menu is.
  * items: [{value, label, sub?, icon?, group?, badge?, disabled?: reason}]
  */
 export function picker({ items, value, onChange, label = '', placeholder = 'Choose…', manage = null, width = null, disabled = '' }) {
@@ -171,16 +172,17 @@ export function picker({ items, value, onChange, label = '', placeholder = 'Choo
   b.addEventListener('click', () => { if (!b.disabled) open(); });
   b.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   function open() {
+    const long = list.length > 8;
     const search = h('input', { class: 'search', type: 'text', placeholder: 'Search', 'aria-label': `Search ${label}` });
-    const lst = h('div', { class: 'list', role: 'listbox' });
-    const pop = h('div', { class: 'pop pickpop' }, search, lst, manage ? h('div', { class: 'foot' }, h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { closePop(); manage.run(); } }, manage.label)) : null);
+    const lst = h('div', { class: 'list', role: 'listbox', tabindex: long ? null : '-1', 'aria-label': label });
+    const pop = h('div', { class: 'pop pickpop' }, long ? search : null, lst, manage ? h('div', { class: 'foot' }, h('button', { class: 'btn ghost wide', type: 'button', onclick: () => { closePop(); manage.run(); } }, manage.label)) : null);
     let active = 0, shown = [];
     function render() {
       const q = search.value.trim().toLowerCase();
       const rec = JSON.parse(localStorage.getItem(recentKey) || '[]');
       const match = list.filter(x => !q || `${x.label} ${x.sub || ''} ${x.group || ''}`.toLowerCase().includes(q));
       // Recent: the last picks other than the one already chosen (the chosen one is marked in the list)
-      const recent = q ? [] : rec.filter(r => r !== cur).map(r => match.find(x => x.value === r)).filter(Boolean).slice(0, 3);
+      const recent = q || !long ? [] : rec.filter(r => r !== cur).map(r => match.find(x => x.value === r)).filter(Boolean).slice(0, 3);
       const groups = new Map();
       if (recent.length) groups.set('Recent', recent);
       for (const x of match) { const g = x.group || ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); }
@@ -211,15 +213,16 @@ export function picker({ items, value, onChange, label = '', placeholder = 'Choo
       b.focus();
     }
     search.addEventListener('input', () => { active = 0; render(); });
-    search.addEventListener('keydown', e => {
+    (long ? search : lst).addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') { active = Math.min(shown.length - 1, active + 1); mark(); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); mark(); e.preventDefault(); }
       else if (e.key === 'Enter') { choose(shown[active]); e.preventDefault(); }
     });
     render();
+    if (!long) { active = Math.max(0, shown.findIndex(x => x.value === cur)); mark(); }
     b.setAttribute('aria-expanded', 'true');
     openPop(pop, b, { onClose: () => b.setAttribute('aria-expanded', 'false') });
-    search.focus();
+    (long ? search : lst).focus();
   }
   paint();
   b.disabled = !!disabled;

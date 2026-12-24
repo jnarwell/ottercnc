@@ -8,7 +8,7 @@ import { toast, menu, modal } from '../ui/overlay.js';
 import { parseSVG, parseDXF } from '../ws/importers.js';
 import { draftFromPolys, draftFromMesh, parseSTL, MATTERS } from './part_import.js';
 import { MATERIALS, outline } from '../ws/doc.js';
-import { addMenu, featureInspector, jobIntent, lenStepper } from './part_edit.js';
+import { addMenu, featureInspector, lenStepper } from './part_edit.js';
 import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
 
 export function partStep(app, job) {
@@ -40,7 +40,7 @@ export function partStep(app, job) {
     try {
       let draft = null, notes = [];
       if (ext === 'step' || ext === 'stp') {
-        if (!(app.getState().caps || {}).step_import) throw new Error('This copy of OtterCNC cannot open STEP files. Export the part as DXF or STL instead.');
+        if (!(app.getState().caps || {}).step_import) throw new Error(stepWhy(app));
         const b64 = await toB64(f);
         const r = await app.post('/api/studio/import/step', { name: f.name, data_b64: b64 });
         if (!r.ok) throw new Error(r.error);
@@ -61,7 +61,7 @@ export function partStep(app, job) {
         ({ draft, notes } = draftFromPolys(polys, t));
       } else if (ext === 'stl') {
         const mesh = parseSTL(await f.arrayBuffer());
-        ({ draft, notes } = draftFromMesh(mesh));
+        ({ draft, notes } = draftFromMesh(mesh, { step: !!(app.getState().caps || {}).step_import }));
         // an STL has no units: a part under an inch on every side was most likely drawn in inches (n7)
         const [bx, by] = draft.outline.polygon.reduce(([a, b], p) => [Math.max(a, p[0]), Math.max(b, p[1])], [0, 0]);
         if (Math.max(bx, by, draft.thickness) < 25.4) {
@@ -91,7 +91,7 @@ export function partStep(app, job) {
     const step = !!(app.getState().caps || {}).step_import;
     const drop = h('div', { class: 'dropzone', tabindex: '0' }, icon('import', 28), h('b', {}, step ? 'Drop a STEP, DXF, SVG or STL file here' : 'Drop a DXF, SVG or STL file here'),
       h('div', { class: 'row' }, button('Choose a file…', { icon: 'import', kind: 'primary', onClick: pick })),
-      step ? null : h('small', { class: 'muted' }, 'STEP files cannot be opened in this copy.'));
+      step ? null : h('small', { class: 'muted' }, stepWhy(app)));
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
@@ -175,14 +175,18 @@ export function partStep(app, job) {
         h('div', { class: 'partcanvas' }, canvas(doc), h('div', { class: 'legend2' }, MATTERS.map(([v, l]) => h('span', {}, h('span', { class: `swatch m-${v}` }), l)), h('span', { class: 'muted' }, 'Click a feature to edit it'))),
         h('div', { class: 'partside' },
           fxNote,
-          h('div', { class: 'row wrap partact' }, fxSet ? null : button('Replace the part…', { icon: 'import', onClick: pick }),
-            button('Plan it', { icon: 'solve', kind: 'primary', disabled: j.material ? '' : 'Pick the material first', onClick: () => job.go('plan') })),
+          h('div', { class: 'row wrap partact' }, fxSet ? null : button('Replace the part…', { icon: 'import', disabled: job.lock(), onClick: pick }),
+            button('Plan it', { icon: 'solve', kind: 'primary', disabled: job.lock() || (j.material ? '' : 'Pick the material first'), onClick: () => job.planNow() })),
           !j.material ? h('div', { class: 'card warn' }, 'Pick the material above: the plan depends on it.') : null,
-          cur ? featureInspector(app, job, cur, { onClose: () => select(null) }) : list(doc),
-          cur ? null : jobIntent(job)));
+          job.lock() ? h('div', { class: 'card warn' }, `${job.lock()}.`) : null,
+          cur ? featureInspector(app, job, cur, { onClose: () => select(null) }) : list(doc)));
     },
   };
 }
+
+/** one sentence for a copy that cannot open STEP: the server's own words (a source run without the
+ *  build123d extra), so the drop zone and an STL's note never contradict each other */
+export const stepWhy = app => ((app.getState().caps || {}).step_import_why) || 'This copy of OtterCNC runs from source without STEP support (the downloaded app has it): use a DXF, SVG or STL here.';
 
 function countWords(doc) {
   const fs = doc.setups[0].features;

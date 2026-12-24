@@ -179,7 +179,8 @@ class HaasMachine:
         self._rng = random.Random(self.seed)
         self.tools = {n: {"length_mm": round(95.0 + 7.5 * n, 4), "length_wear_mm": 0.0,
                           "diameter_mm": d, "diameter_wear_mm": 0.0}
-                      for n, d in ((1, 12.7), (2, 6.35), (3, 9.525), (4, 3.175), (5, 5.0), (6, 19.05))}
+                      for n, d in ((1, 12.7), (2, 6.35), (3, 9.525), (4, 3.175), (5, 5.0), (6, 19.05),
+                                   (7, 9.525), (8, 6.6))}   # T7 a 3/8 in spot drill, T8 a 6.6 mm drill (the bracket's holes)
         self.offsets = {g: (-381.0 + 10 * i, -203.0, -406.4 + 5 * i, 0.0, 0.0) for i, g in enumerate(WORK_OFFSETS)}
         self.parts = 0
         self.macros: dict[int, float] = {}

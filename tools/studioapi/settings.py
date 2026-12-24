@@ -43,6 +43,7 @@ DEFAULTS = {
     "open_jobs": [],         # tab order of open job documents (names)
     "units": "mm",           # lengths shown in the job: "mm" or "in" (stored values are always mm)
     "operator": "",          # the name Learn records with each confirmation (kept across restarts)
+    "material": None,        # the material cut most (a materials key such as "6061"): new jobs start on it
 }
 
 
@@ -111,9 +112,17 @@ def load(app) -> dict:
     root = getattr(app, "machines_root", None)
     # a Haas carries family "haas"; any other machine's entry is left exactly as saved
     out["machines"] = [{**{k: v for k, v in m.items() if k != "family"},
-                        **({"family": f} if (f := family(m.get("id"), root)) else {})}
+                        **({"family": f} if (f := family(m.get("id"), root)) else {}),
+                        **({"name": short_name(m["name"])} if isinstance(m.get("name"), str) else {})}
                        for m in out["machines"] if isinstance(m, dict)]
     return out
+
+
+def short_name(name: str) -> str:
+    """A preset added before short names ("Shapeoko 4 XL (Carbide 3D, stock spec)") is called by its
+    short name ("Shapeoko 4 XL"), as everywhere else; any name a person typed is left as it is."""
+    from .profiles import short_for_long
+    return short_for_long().get(name, name)
 
 
 def family(mid, root) -> str | None:
@@ -225,6 +234,10 @@ def validate_patch(patch) -> dict:
             if not isinstance(v, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in v):
                 raise SettingsError("recent_jobs: [{name, title}]")
             out[k] = [{"name": x["name"][:64], "title": str(x.get("title") or x["name"])[:120]} for x in v][:MAX_RECENT]
+        elif k == "material":
+            if v is not None and (not isinstance(v, str) or not 0 < len(v) <= 40):
+                raise SettingsError("material: a materials key such as \"6061\", or null")
+            out[k] = v
         elif k == "operator":
             if not isinstance(v, str) or len(v.strip()) > 60:
                 raise SettingsError("operator: a name, at most 60 characters")

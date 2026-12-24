@@ -37,6 +37,7 @@ export function readProgress(pr, motion, memo = {}) {
   const mode = String(pr.mode || '').toUpperCase();
   const word = pr.state === 'done' ? 'done' : pr.state === 'stopped' ? 'stopped' : pr.state === 'paused' ? 'paused' : pr.state === 'starting' ? 'starting' : 'running';
   const parts = [`${mode} ${word}`, `line ${line} of ${N}`];
+  if (pr.from_line) parts.push(`resumed from program line ${pr.from_line}`);   // the count is of the lines left
   if (done) { if (m.elapsed != null) parts.push(`took ${fmtDur(m.elapsed)}`); }
   else {
     parts.push(`${fmtDur(pr.elapsed_s || 0)} elapsed`);

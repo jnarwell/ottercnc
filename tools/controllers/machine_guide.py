@@ -256,7 +256,7 @@ def grbl_checks(text: str | None, why_unknown: str = "") -> list[dict]:
              ["Fit limit switches at the ends of travel and wire them to the limit pins.",
               "Check each axis moves the right way ($3) and the switches are not shown as triggered.",
               "Set $130, $131 and $132 to the travel, within about 20 %.",
-              "Then type $22=1 in the console. OtterCNC never changes a Grbl setting itself."],
+              "Then type $22=1 in the console."],
              ["grbl_cfg"]),
         item("soft_limits", "Soft limits ($20)", st(20), note if unk else saw(20),
              "Grbl holds any move that would leave the travel, before it starts.",

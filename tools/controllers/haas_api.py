@@ -20,6 +20,8 @@ ports, dnc_enabled, last folder, next program number).
 """
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 import json
 import threading
@@ -377,6 +379,13 @@ def other_machine(mid: str, machines: list[str]) -> str | None:
     return others[0] if others else None
 
 
+def _own_number(plan_tool: str) -> int | None:
+    """A plan made from this Haas's tool table names its tools T<n>: that is the number (the row
+    shows it even while something else, a speed, still has to be chosen)."""
+    m = re.fullmatch(r"T(\d+)", str(plan_tool or ""))
+    return int(m.group(1)) if m else None
+
+
 def preview(app, mid: str, b: dict) -> dict:
     """The program, not saved. When it cannot be written as it stands (a speed or a tool number to
     choose), the answer still carries the plan's tools and the units, with the reason, so the Cut
@@ -393,7 +402,8 @@ def preview(app, mid: str, b: dict) -> dict:
     except PostError as exc:
         return {**head, "ok": False, "error": str(exc), "text": None, "filename": None,
                 "need_rpm": getattr(exc, "tool_key", None),
-                "tools": [{**t, "number": (b.get("tool_map") or {}).get(t["plan_tool"])} for t in FJ.plan_tools(dirs)]}
+                "tools": [{**t, "number": (b.get("tool_map") or {}).get(t["plan_tool"]) or _own_number(t["plan_tool"])}
+                          for t in FJ.plan_tools(dirs)]}
     return {**head, "ok": True, "filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
             "tools": [{"number": t.number, "plan_tool": t.plan_tool, "name": t.name, "rpm": t.rpm,
                        "diameter_mm": t.diameter_mm} for t in prog.tools]}

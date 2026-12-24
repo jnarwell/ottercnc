@@ -69,6 +69,7 @@ POST /api/jog/hold   (X-Studio-Agent: claude-test)
 16. [Tool library](#16-tool-library-apitools)
 17. [Static pages](#17-static-pages)
 18. [Studio: settings, machines, assistant and the guide pane](#18-studio-settings-machines-assistant-and-the-guide-pane)
+19. [The setup assistant and an agent: `/api/setup/*`](#19-the-setup-assistant-and-an-agent-apisetup)
 
 ---
 
@@ -686,4 +687,27 @@ A draft (also the MCP tool `studio_draft_part`, schema `DraftPart` in `agentapi/
 
 MCP tools for the guide pane: `studio_guide_post(job, text, options?, question?)`,
 `studio_guide_read(job, since?, wait_s?)`, `studio_draft_part(job, draft, base_rev?)`.
+
+## 19. The setup assistant and an agent: `/api/setup/*`
+
+Every setup (first run, add a machine, job setup, each Learn test) runs on one runner in the
+page (`tools/studio/js/ui/setup.js`). The page reports its snapshot on every change and runs an
+agent's command by calling the runner verb its button calls; `agentapi/setup_relay.py` decides
+what an agent may do.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/setup/status` | agent | flow, step, title, line, options, selected, field, status, error, reading, `continue_needs`, labels, `agent_may` (per verb: `true` or the reason it is the person's) |
+| `POST /api/setup/act {verb, arg?}` | agent | one verb; waits up to 8 s for the page; 403 with the reason when refused, 409 when the page changed first or none is open |
+| `GET /api/setup/help?since=&wait=` | agent | Get help presses, each with the page as it was |
+| `POST /api/setup/state {snapshot, open, stamp}`, `GET /api/setup/commands?wait=`, `POST /api/setup/result`, `POST /api/setup/help` | the page only (403 to agents) | the relay itself |
+
+Refused to an agent: Continue on a confirm page in a flow that moves after it or ends in a cut
+(bed clear, path clear, start the test, clamped, tool in), or that records the person's check
+(Learn setup confirms); landing on a page that moves the machine or approves a run as the person,
+through any pages that go on by themselves (Continue, Back, the skip link, goTo); Try again on a
+page that moves; the page's move buttons; answers to a running test's questions; saving a test
+result; consent to share data. The flows mark those pages (`moves`, `approves`, `human`,
+`flow.cuts`); `test/setup_agent.test.mjs` fails when a Learn page that moves or approves is
+not marked.
 

@@ -182,13 +182,16 @@ TESTS: tuple[LearnTest, ...] = (
         kinds=("router", "mill", "lathe", "printer"), stale_days=365,
         estimates=tuple(k for k in KEYS if k.startswith(("steps_per_mm", "travel"))), controllers=("grbl", "fluidnc")),
     LearnTest(
-        "travel-check", "Measure the travel of each axis",
+        "travel-check", "Check the travel of each axis",
         ("travel_x_mm", "travel_y_mm", "travel_z_mm"),
-        "The controller's travel settings can be wrong; plans need the real travel.",
-        ("computer",), (*_POWER, *_HOME, _s("Jog slowly to each end of each axis and stop just short of the hard stop",
+        "Plans use the configured travel; this checks each axis gets to within 10 mm of its end without touching anything.",
+        ("computer",), (*_POWER, *_HOME, _s("Watch each axis drive slowly to 10 mm short of its configured end",
                                  "machine.travel_ends")),
-        6, "low", False, True, ("controller-settings",), "service.home + operator jog", "travel",
-        kinds=("router", "mill", "lathe", "printer"), stale_days=730),
+        6, "low", False, True, ("controller-settings",), "service.home + driven to the configured travel less 10 mm",
+        "travel", kinds=("router", "mill", "lathe", "printer"), stale_days=730,
+        # a control that knows its own travel (LinuxCNC soft limits, a Haas) is read, not driven: only
+        # the Grbl family, whose $130-$132 nothing enforces against the frame, gets this test
+        controllers=("grbl", "fluidnc")),
     LearnTest(
         "motion-timing", "Do the axes follow the planned acceleration?",
         ALL_AXES,
@@ -514,8 +517,8 @@ def moves(t: LearnTest) -> bool:
                 _MOVES[t.id] = any(isinstance(s, MOVING) for x in b.get("tests", []) for s in x.steps)
             except (KeyError, ValueError):
                 _MOVES[t.id] = True
-        else:
-            _MOVES[t.id] = k in ("gauge", "job")
+        else:  # the travel check is a form the wizard fills by driving each axis toward its end
+            _MOVES[t.id] = k in ("gauge", "job") or t.id == "travel-check"
     return _MOVES[t.id]
 
 
@@ -530,13 +533,45 @@ def _num_field(key: str, label: str, unit: str = "mm", **kw) -> dict:
     return {"key": key, "label": label, "unit": unit, "kind": "number", **kw}
 
 
+# The travel test verifies rather than measures (Jamie, 2026-12-23): the wizard drives each axis to
+# short_mm short of its configured end (machine coordinates: home is 0, the end is -travel) at a slow
+# feed, and the person says whether it got there clear. At feed_xy 1000 mm/min an axis covers 8.3 mm
+# in an assumed 0.5 s reaction, inside short_mm, so a person who sees it about to touch can stop it
+# first (the deceleration adds 0.3 mm at the Shapeoko's 500 mm/s^2; Z at 300 mm/min covers 2.5 mm).
+# margin_mm: a travel set after a touch is this far short of where it got. Stepping past short_mm
+# happens only after "It has more room than this", one press at a time.
+TRAVEL_VERIFY = {"short_mm": 10.0, "margin_mm": 5.0, "feed_xy": 1000.0, "feed_z": 300.0}
+TRAVEL_CHECKS = ("clear", "touched", "more")
+
+
+def _travel_result(v: dict) -> dict:
+    """{x_check, x_min, x_travel, ...} -> {"axes": {x: {check, reached_mpos, set_mm}}}; the old
+    {x_min, x_max} jogged ends -> {"ends": ...}."""
+    if not any(v.get(f"{a}_check") for a in "xyz"):
+        return _ends(v)
+    out = {}
+    for a in "xyz":
+        c = v.get(f"{a}_check")
+        if not c:
+            continue
+        if v.get(f"{a}_min") is None:
+            raise ValueError(f"{a.upper()}: where it got to is missing")
+        out[a] = {"check": c, "reached_mpos": v[f"{a}_min"], "set_mm": v.get(f"{a}_travel")}
+    return {"axes": out}
+
+
 FORMS: dict[str, dict] = {
     "travel-check": {
-        "intro": "Jog to each end of each axis, stop just short of the hard stop, and press Use the current "
-                 "position. Studio keeps the machine position at each end.",
-        "fields": [{"key": f"{a}_{e}", "label": f"{a.upper()} at the {'low' if e == 'min' else 'high'} end",
-                    "unit": "mm", "kind": "mpos", "axis": a.upper()} for a in "xyz" for e in ("min", "max")],
-        "result": _ends},
+        "intro": "OtterCNC drives each axis to 10 mm short of its configured end; say whether it got there "
+                 "without touching anything.",
+        "fields": [f for a in "xyz" for f in (
+            {"key": f"{a}_check", "label": f"{a.upper()}: did it get there clear?", "kind": "choice",
+             "options": list(TRAVEL_CHECKS)},
+            {"key": f"{a}_min", "label": f"{a.upper()} where it got to", "unit": "mm", "kind": "mpos", "axis": a.upper()},
+            {"key": f"{a}_max", "label": f"{a.upper()} at the home end", "unit": "mm", "kind": "mpos", "axis": a.upper()},
+            {"key": f"{a}_travel", "label": f"{a.upper()} travel you confirmed", "unit": "mm", "kind": "number"})],
+        "verify": TRAVEL_VERIFY,
+        "result": _travel_result},
     "xy-squareness": {
         "intro": "Measure between the three marks with the 600 mm rule.",
         "fields": [_num_field("x_leg_mm", "X leg (first to second mark)"), _num_field("y_leg_mm", "Y leg (first to third mark)"),
@@ -568,7 +603,7 @@ FORMS: dict[str, dict] = {
     "blind-matrix": {
         "intro": "After every run of the matrix is cut, measure each slot pair blind (pins or calipers) "
                  "and enter one row per cell: the run's X compensation and both widths.",
-        "fields": [{"key": "cells", "label": "Cells", "kind": "rows", "min": 4,
+        "fields": [{"key": "cells", "label": "Slot widths", "kind": "rows", "min": 4,
                     "columns": ["X compensation µm", "X slot width mm", "Y slot width mm"]}],
         "result": lambda v, job=None: {"cells": [{"comp_um": r[0], "x_mm": r[1], "y_mm": r[2]} for r in v["cells"]]}},
     "chatter-map": {
@@ -613,7 +648,7 @@ def _ladder_result(v: dict, job: dict | None, flutes: int) -> dict:
 
 def form(test_id: str) -> dict | None:
     f = FORMS.get(test_id)
-    return None if f is None else {"intro": f["intro"], "fields": f["fields"]}
+    return None if f is None else {"intro": f["intro"], "fields": f["fields"], **({"verify": f["verify"]} if "verify" in f else {})}
 
 
 def form_result(test_id: str, values: dict, job: dict | None = None) -> dict:
@@ -627,6 +662,8 @@ def form_result(test_id: str, values: dict, job: dict | None = None) -> dict:
         k, v = fld["key"], values.get(fld["key"], fld.get("default"))
         kind = fld["kind"]
         if kind == "choice":
+            if v in (None, "") and test_id == "travel-check":
+                continue  # an axis left out is not checked
             if v not in fld["options"]:
                 raise ValueError(f"{fld['label']}: one of {', '.join(fld['options'])}")
             out[k] = v
@@ -659,7 +696,14 @@ def form_result(test_id: str, values: dict, job: dict | None = None) -> dict:
                 raise ValueError(f"{fld['label']}: at least {fld.get('min', 1)} rows")
             out[k] = rows
     res = f["result"](out, job=job) if test_id in ("blind-matrix", "chatter-map", "steel-ladder") else f["result"](out)
-    if test_id == "travel-check":
+    if test_id == "travel-check" and "axes" in res:
+        if not res["axes"]:
+            raise ValueError("check at least one axis")
+        for ax, r in res["axes"].items():
+            if r["check"] == "touched" and r["set_mm"] is not None and not 0 < r["set_mm"] <= abs(r["reached_mpos"]):
+                raise ValueError(f"{ax.upper()}: the travel you set ({r['set_mm']:g} mm) must be above 0 and no more "
+                                 f"than where it got ({abs(r['reached_mpos']):g} mm)")
+    elif test_id == "travel-check":
         if not res["ends"]:
             raise ValueError("record both ends of at least one axis")
         for ax, (lo, hi) in res["ends"].items():
@@ -706,7 +750,8 @@ def build(test_id: str, ctx: dict | None = None) -> dict:
         return {"kind": "read", "via": "haas", "what": t.builder, "moves": 0,
                 "steps": [s.text for s in t.setup]}
     if test_id == "travel-check":
-        return {"kind": "operator", "steps": ["home", "jog each axis end to end", "read MPos at each end"]}
+        return {"kind": "operator", "steps": ["home", "drive each axis to its configured travel less 10 mm, slowly",
+                                              "the person says whether it got there clear"]}
     if test_id in ("motion-timing", "spindle-speed", "tap-test"):
         import suites
         snd = {x.key: x for x in suites.sound_tests()}

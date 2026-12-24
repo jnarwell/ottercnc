@@ -1,15 +1,15 @@
 // Control workspace (UX-SPEC §2.5): the live machine. Viewport = the twin following the machine;
-// browser = machine tree (work zero, positions, jobs, demos); inspector = Machine, Jog,
-// Positions, Run, Live; dock = Preview, Console, Sound, Camera, Recording. Every request goes to
-// the existing server endpoints; the safety kernel there decides.
+// one panel: the machine line (state + the one thing to do: Connect, Home, Re-arm), Jog, the move
+// being planned, Work zero, the G-code file, Keep-out; dock = Preview, Console, Camera. Saved
+// positions and the trace-a-shape demos are reached from the command palette (and positions from
+// their pins in the view). Every request goes to the existing server endpoints; the safety kernel
+// there decides.
 import { h, icon, $, fmt } from '../core/dom.js';
 import * as C from '../core/commands.js';
-import { section, button, stepper, chips, segmented } from '../ui/components.js';
+import { section, button, stepper, segmented, field } from '../ui/components.js';
 import { droView, droSource } from './dro.js';
 import { menu, toast, modal } from '../ui/overlay.js';
-import { createTree } from '../ui/tree.js';
 import { machineState } from '/twin/js/shell.js';
-import { bedRows } from '/twin/js/bed.js';
 import { createJog } from './control_jog.js';
 import { createRun } from './control_run.js';
 import { createPanes } from './control_panes.js';
@@ -25,25 +25,43 @@ export function controlWorkspace(app) {
   const tools = createTools(app, run, () => refresh());
   const zones = createZones(app);
   // Learn tests run only from Machines: Control has no Tests pane (STUDIO-FLOW)
-  const panes = createPanes(app, tools, null);
+  const panes = createPanes(app, tools);
   const lcnc = createLcnc(app);
   const haas = createHaas(app);
   const jog = createJog(app, { onGoto: g => run.requestPlan({ path: '/api/move/plan', body: { target: g.target, frame: g.frame }, title: g.title, source: 'goto' }) });
   let paper = Number(localStorage.getItem('studio.paper')) || 0.1;
-  let posName = '';
   let selectedPos = null;
   set({ jog: ['continuous', 'step', 'goto'].includes(localStorage.getItem('studio.jog.mode')) ? localStorage.getItem('studio.jog.mode') : 'continuous' });
 
   // ---------------------------------------------------------------- gates (why a command can't run)
   const tw = () => getState().twin || {};
   const linkWhy = () => (getState().link !== 'ok' ? 'Server not answering' : '');
-  const connWhy = () => linkWhy() || (!tw().connected ? 'Not connected' : '');
-  const idleWhy = () => connWhy() || (tw().tripped ? 'Stopped: Re-arm, then Home' : '') || (tw().state === 'Alarm' ? `Alarm${tw().alarm ? ` (${tw().alarm})` : ''}: Home, or Unlock first` : '') || (tw().busy || (tw().motion && tw().motion.kind !== 'jog') ? 'Machine is busy' : '');
+  // the active machine has no link yet (added from a preset or a file): Connect opens its connect page
+  const unlinked = () => { const st = getState().settings || {}; const m = (st.machines || []).find(x => x.id === st.active_machine); return m && m.connection && m.connection.kind === 'profile-only' ? m : null; };
+  const connWhy = () => linkWhy() || (unlinked() ? 'Not connected yet: press Connect' : !tw().connected ? 'Not connected' : '');
+  async function connect() {
+    const m = unlinked();
+    if (m) { app.openAddMachine({ machine: m.id }); return; }
+    if (tw().connected) { app.act('/api/disconnect', {}, { what: 'disconnect' }); return; }
+    const r = await app.act('/api/connect', {}, { what: 'connect', quiet: true });
+    // the board was connected already (the page had not caught up): that is the state asked for
+    if (!r.ok && /already connected/i.test(r.error || '')) { app.kick(); return; }
+    if (!r.ok) app.refuse('connect', r.error);
+  }
+  const idleWhy = () => connWhy() || (tw().tripped ? 'Stopped: Re-arm first' : '') || (tw().state === 'Alarm' ? `Alarm${tw().alarm && !/^alarm state$/i.test(tw().alarm) ? ` (${tw().alarm})` : ''}: home it, or unlock it first` : '') || (tw().busy || (tw().motion && tw().motion.kind !== 'jog') ? 'Machine is busy' : '');
   const homedWhy = () => idleWhy() || (!tw().homed ? 'Needs homing first' : '');
   const jobRunning = () => !!(getState().jobStatus && getState().jobStatus.running);
 
   async function home() {
     if (await run.confirmHome()) app.act('/api/home', {}, { what: 'home', okMsg: 'Homing' });
+  }
+  /** Z zero on a sheet of paper or a shim: asks its thickness (kept), then work Z = here minus it */
+  async function zeroBelowAsk() {
+    const st = stepper({ value: paper, step: app.units() === 'in' ? 0.0254 : 0.01, min: 0, max: 5, unit: app.units(), unitScale: app.unitScale(), digits: app.units() === 'in' ? 4 : 3, label: 'Paper or shim thickness', width: '140px', onChange: v => { paper = v; } });
+    const ok = await modal({ title: 'Zero Z on paper', icon: 'zeroz', ok: 'Zero Z', body: h('div', {}, h('p', {}, 'Work Z becomes the tool tip minus the thickness of the paper or shim under it.'), field('Thickness', st)) });
+    if (!ok) return;
+    localStorage.setItem('studio.paper', String(paper));
+    zeroBelow();
   }
   function zeroBelow() {
     const m = tw().mpos;
@@ -52,11 +70,16 @@ export function controlWorkspace(app) {
     const u = app.units(), pw = lenText(paper, u, 3);
     app.act('/api/workzero/set', { axes: 'z', mpos }, { what: `work zero Z ${pw} below`, okMsg: `Work Z = ${pw} below here` });
   }
-  async function savePosition(name) {
-    const n = (name || posName || '').trim();
-    if (!n) { toast('Name the position first (Positions ▸ name field)', 'warn'); document.querySelector('#posName')?.focus(); return; }
+  /** a named position at the tool, asked for in a dialog (palette: Save position here…) */
+  async function savePosition() {
+    const inp = h('input', { class: 'tin', type: 'text', maxlength: '40', placeholder: 'Name', 'aria-label': 'Position name' });
+    setTimeout(() => inp.focus(), 30);
+    const ok = await modal({ title: 'Save this position', icon: 'pin', ok: 'Save', body: h('div', {}, h('p', {}, 'Its pin appears in the view: click it to go back there.'), inp) });
+    const n = inp.value.trim();
+    if (!ok) return;
+    if (!n) { app.refuse('save position', 'give it a name'); return; }
     const r = await app.act('/api/positions/save', { name: n }, { what: 'save position', okMsg: `Saved "${n}"` });
-    if (r.ok) { posName = ''; app.refreshPositions(); }
+    if (r.ok) app.refreshPositions();
   }
   function gotoPos(p) {
     run.requestPlan({ path: '/api/move/plan', body: { target: { x: p.mpos[0], y: p.mpos[1], z: p.mpos[2] }, frame: 'machine' }, title: `Go to ${p.name}`, source: 'goto' });
@@ -65,23 +88,19 @@ export function controlWorkspace(app) {
 
   const W = 'control';
   C.register(
-    { id: 'studio.control.connect', ws: W, palette: true, words: 'connect disconnect port controller', label: 'Connect', icon: 'plug', tip: 'Connect to the machine, or disconnect from it', now: () => (tw().connected ? { label: 'Disconnect', icon: 'plug' } : { label: 'Connect', icon: 'plug' }), enabled: () => linkWhy() || (tw().connected && motionNow() ? 'The machine is moving: Hold or STOP first' : tw().connected && tw().busy ? 'Busy' : ''), run: () => app.act(tw().connected ? '/api/disconnect' : '/api/connect', {}, { what: tw().connected ? 'disconnect' : 'connect' }) },
+    { id: 'studio.control.connect', ws: W, palette: true, words: 'connect disconnect port controller', label: 'Connect', icon: 'plug', tip: 'Connect to the machine, or disconnect from it', now: () => (tw().connected && !unlinked() ? { label: 'Disconnect', icon: 'plug' } : { label: 'Connect', icon: 'plug' }), enabled: () => (unlinked() ? '' : linkWhy() || (tw().connected && motionNow() ? 'The machine is moving: Hold or STOP first' : tw().connected && tw().busy ? 'Busy' : '')), run: connect },
     { id: 'studio.control.home', ws: W, palette: true, words: 'home homing machine', label: 'Home', icon: 'home', tip: 'Z up, then X and Y to the back-right corner', enabled: () => connWhy() || (tw().tripped ? 'Stopped: Re-arm first' : '') || (tw().busy ? 'Busy' : ''), run: home },
     { id: 'studio.control.unlock', ws: W, palette: true, words: 'unlock alarm clear $X', label: 'Unlock', icon: 'unlock', tip: '$X: clear the alarm to jog near here (not homed)', enabled: () => connWhy() || (tw().state !== 'Alarm' ? 'No alarm' : '') || (tw().tripped ? 'Stopped: Re-arm first' : ''), run: () => app.act('/api/unlock', {}, { what: 'unlock' }) },
-    { id: 'studio.control.rearm', ws: W, palette: true, words: 'rearm re-arm after stop', label: 'Re-arm', icon: 'rearm', tip: 'After a STOP: re-arm, then home again', enabled: () => connWhy() || (!tw().tripped ? 'Nothing to re-arm' : ''), run: () => app.act('/api/rearm', {}, { what: 're-arm', okMsg: 'Re-armed: home before cutting' }) },
+    { id: 'studio.control.rearm', ws: W, palette: true, words: 'rearm re-arm after stop', label: 'Re-arm', icon: 'rearm', tip: 'After a STOP: checks the machine is still and watches it again. A clean stop keeps homing and work zero; otherwise home again', enabled: () => connWhy() || (!tw().tripped ? 'Nothing to re-arm' : ''), run: () => app.act('/api/rearm', {}, { what: 're-arm', okMsg: 'Re-armed' }) },
     { id: 'studio.control.zeroxy', ws: W, palette: true, words: 'zero work origin set xy', label: 'Zero XY here', short: 'Zero XY', icon: 'zero', enabled: () => idleWhy(), run: () => app.act('/api/workzero/set', { axes: 'xy' }, { what: 'work zero XY', okMsg: 'Work zero XY set here' }) },
     { id: 'studio.control.zeroz', ws: W, palette: true, words: 'zero work origin set z height', label: 'Zero Z here', short: 'Zero Z', icon: 'zeroz', enabled: () => idleWhy(), run: () => app.act('/api/workzero/set', { axes: 'z' }, { what: 'work zero Z', okMsg: 'Work zero Z set here' }) },
-    { id: 'studio.control.zerobelow', ws: W, palette: true, words: 'zero z paper shim below', label: 'Z zero below here by… (paper, shim)', short: 'Z below', icon: 'zeroz', tip: 'Work Z = current Z minus the paper or shim thickness set under Work zero', enabled: () => homedWhy(), run: zeroBelow },
+    { id: 'studio.control.zerobelow', ws: W, palette: true, words: 'zero z paper shim below', label: 'Zero Z on paper or a shim…', short: 'Z on paper', icon: 'zeroz', tip: 'Work Z = the tool tip minus the thickness of the paper or shim under it', enabled: () => homedWhy(), run: zeroBelowAsk },
     { id: 'studio.control.restorezero', ws: W, palette: true, words: 'restore work zero', label: 'Restore last work zero', short: 'Restore', icon: 'history', tip: 'After a STOP/Abort reset and a re-home. Z only holds if the same tool is still in.', enabled: () => homedWhy() || (jobRunning() ? 'Something is running' : ''), run: () => app.act('/api/workzero/restore', { axes: 'xyz' }, { what: 'restore work zero', okMsg: 'Last work zero restored' }) },
-    { id: 'studio.control.savepos', ws: W, label: 'Save position here', short: 'Save', icon: 'pin', enabled: () => homedWhy(), run: () => savePosition() },
+    { id: 'studio.control.savepos', ws: W, palette: true, words: 'save position name pin', label: 'Save position here…', short: 'Save', icon: 'pin', enabled: () => homedWhy(), run: () => savePosition() },
     { id: 'studio.control.goto', ws: W, palette: true, words: 'go to move position coordinates', label: 'Go to…', icon: 'goto', tip: 'Jog ▸ Go to: coordinates, preview, run', enabled: () => connWhy(), run: () => { if (getState().ws !== W) app.setTab(W); set({ jog: 'goto' }); refresh(); } },
-    { id: 'studio.control.positions', ws: W, label: 'Manage positions', short: 'Manage', icon: 'layers', run: () => { const el = document.querySelector('[data-sec="c-pos"]'); if (el) el.scrollIntoView({ block: 'nearest' }); } },
     { id: 'studio.control.gcode', ws: W, palette: true, words: 'open run gcode nc file program', label: 'Run a G-code file…', short: 'G-code file', icon: 'nc', enabled: () => (jobRunning() ? 'A job is running' : ''), run: () => openGcode() },
     { id: 'studio.control.resume', ws: W, label: 'Resume the G-code file at line…', short: 'Resume at', icon: 'play', tip: 'Run the loaded G-code file from a chosen line or operation: retract, XY, router prompt, plunge', enabled: () => linkWhy() || (!oneOff() ? 'Run a G-code file first (a job resumes from its own Cut step)' : (getState().jobStatus || {}).running ? 'A job is running' : ''), run: () => tools.openResume() },
-    { id: 'studio.control.camera', ws: W, label: 'Camera picture-in-picture', short: 'Camera', icon: 'camera', pressed: () => panes.pipOpen('camera'), run: () => { panes.togglePip('camera'); C.refresh(); } },
-    { id: 'studio.control.sound', ws: W, label: 'Sound picture-in-picture', short: 'Sound', icon: 'mic', pressed: () => panes.pipOpen('sound'), run: () => { panes.togglePip('sound'); C.refresh(); } },
     { id: 'studio.control.follow', ws: W, label: 'Follow machine', short: 'Follow', icon: 'follow', pressed: () => app.scene.pose === 'follow', run: () => app.scene.applyPose(app.scene.pose === 'follow' ? 'iso' : 'follow') },
-    { id: 'studio.control.toolview', ws: W, label: 'Simulated tool view', short: 'Tool view', icon: 'toolview', pressed: () => !!toolPip, run: () => toggleToolView() },
     // machine verbs in the command palette from any tab (A15): one step per run, in Control
     ...[['X', '+'], ['X', '−'], ['Y', '+'], ['Y', '−'], ['Z', '+'], ['Z', '−']].map(([a, d]) => ({
       id: `studio.control.jog.${a.toLowerCase()}${d === '+' ? 'p' : 'm'}`, ws: W, palette: true, words: 'jog step move nudge', icon: 'goto',
@@ -95,53 +114,6 @@ export function controlWorkspace(app) {
   const oneOff = () => { const j = getState().jobStatus || {}; return !!(j.loaded && j.id && String(j.id).split('/').length === 2); };
   const jobOfLoaded = () => { const j = getState().jobStatus || {}; return j.loaded && j.id && !oneOff() ? String(j.id).split('/')[1] : null; };
 
-  // ---------------------------------------------------------------- the view's own small bar (over the twin)
-  let vbar = null;
-  const VIEW_CMDS = ['studio.control.follow', 'studio.control.toolview', 'studio.control.camera', 'studio.control.sound'];
-  function viewBar() {
-    if (vbar) vbar.remove();
-    vbar = h('div', { class: 'viewbar', role: 'toolbar', 'aria-label': 'View' }, VIEW_CMDS.map(id => {
-      const c = C.command(id);
-      const b = h('button', { class: 'ib', type: 'button', 'data-cmd': id, 'aria-label': c.label, onclick: () => { C.run(id); paintViewBar(); } }, icon(c.icon, 16));
-      return b;
-    }));
-    $('viewport').append(vbar);
-    paintViewBar();
-  }
-  function paintViewBar() {
-    if (!vbar) return;
-    for (const b of vbar.children) { const c = C.command(b.dataset.cmd); const on = !!(c.pressed && c.pressed()); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-  }
-  let toolPip = null;
-  function toggleToolView() {
-    if (toolPip) { toolPip.remove(); toolPip = null; app.scene.setPip(null); C.refresh(); return; }
-    const cv = h('canvas', { width: 600, height: 360 });
-    toolPip = h('div', { class: 'pip' }, h('div', { class: 'ph' }, icon('toolview', 14), 'Tool view', h('small', { class: 'dim' }, 'SIM'), h('span', { class: 'grow' }),
-      h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Close tool view', onclick: () => toggleToolView() }, icon('close', 12))), h('div', { class: 'pb' }, cv));
-    $('pips').append(toolPip);
-    app.scene.setPip(cv);
-    C.refresh();
-  }
-
-  // ---------------------------------------------------------------- browser: machine tree
-  const tree = createTree({
-    key: 'control', label: 'Machine',
-    onSelect: n => {
-      if (n && n.data && n.data.pos) { selectedPos = n.data.pos.name; refreshPins(); }
-    },
-    onActivate: n => {
-      if (!n || !n.data) return;
-      if (n.data.pos) gotoPos(n.data.pos);
-      if (n.data.job) run.loadJob(n.data.job.id);
-      if (n.data.demo) demo(n.data.demo);
-    },
-    onContext: (n, x, y) => {
-      if (n.data && n.data.pos) menu([{ label: 'Go to (preview)', icon: 'goto', run: () => gotoPos(n.data.pos) }, { sep: true }, { label: 'Delete position', icon: 'trash', run: () => delPos(n.data.pos) }], null, { at: [x, y] });
-      else if (n.data && n.data.job) menu([{ label: 'Load job', icon: 'job', disabled: jobRunning() ? 'A job is running' : '', run: () => run.loadJob(n.data.job.id) }], null, { at: [x, y] });
-      else if (n.data && n.data.demo) menu([{ label: 'Preview demo', icon: 'simulate', run: () => demo(n.data.demo) }], null, { at: [x, y] });
-    },
-    onDelete: n => { if (n.data && n.data.pos) delPos(n.data.pos); },
-  });
   // Delete with Undo (C7): the toast puts the same name and machine position back (save with mpos)
   async function delPos(p) {
     const r = await app.act('/api/positions/delete', { name: p.name }, { what: 'delete position' });
@@ -156,17 +128,6 @@ export function controlWorkspace(app) {
     } }, icon('undo', 14), 'Undo');
     t = toast(`Deleted "${p.name}" (${p.mpos.map(v => v.toFixed(1)).join(' ')})`, 'info', { title: 'Position deleted', actions: [undo], sticky: false });
   }
-  function treeNodes() {
-    const s = getState(), t = s.twin || {}, j = s.jobStatus || {};
-    const wz = t.work_zero;
-    const ms = machineState(s);
-    return [{ id: 'machine', label: (s.model && s.model.name) || 'Machine', sub: ms.text, icon: 'machine', open: true, status: t.tripped ? 'error' : t.connected && t.homed ? 'valid' : t.connected ? 'warning' : 'none', children: [
-      { id: 'wcs', label: 'Work zero', sub: wz && wz.every(v => v != null) ? wz.map(v => fmt(v, 2)).join(' ') : 'not set', icon: 'wcs', ro: true, status: wz && wz.every(v => v != null) ? 'valid' : 'none' },
-      { id: 'positions', label: 'Positions', sub: String(s.positions.length), icon: 'pin', open: true, children: s.positions.map(p => ({ id: `pos:${p.name}`, label: p.name, icon: 'pin', metric: p.mpos.map(v => v.toFixed(0)).join(' '), data: { pos: p }, tip: `${p.name}: ${p.mpos.map(v => v.toFixed(2)).join(' ')} (Enter = go to)` })) },
-      { id: 'demos', label: 'Demos', sub: String(s.demos.length), icon: 'simulate', children: s.demos.map(d => ({ id: `demo:${d.id}`, label: d.title, icon: 'simulate', data: { demo: d }, tip: d.desc })) },
-    ] }];
-  }
-  function refreshBrowser() { if (getState().ws === W) tree.set(treeNodes()); }
 
   // ---------------------------------------------------------------- inspector
   /** the one line at the top: the state in words and the one thing to do next (Connect, Home, Re-arm) */
@@ -175,108 +136,52 @@ export function controlWorkspace(app) {
     const ms = machineState(s);
     let text, cls = '', act = null;
     if (s.link !== 'ok') { text = 'Studio is not answering'; cls = 'bad'; }
+    else if (unlinked()) { text = 'Not connected yet'; act = 'studio.control.connect'; }
     else if (!t.connected) { text = 'Not connected'; act = 'studio.control.connect'; }
-    else if (t.tripped) { text = 'Stopped. Re-arm, then home.'; cls = 'bad'; act = 'studio.control.rearm'; }
+    else if (t.tripped) { text = 'Stopped. Re-arm when the machine is still.'; cls = 'bad'; act = 'studio.control.rearm'; }
     else if (t.state === 'Alarm') { text = 'Alarm: home the machine to clear it'; cls = 'warn'; act = 'studio.control.home'; }
-    else if (!t.homed) { text = 'Connected, not homed'; cls = 'warn'; act = 'studio.control.home'; }
+    else if (!t.homed) { text = 'Not homed yet'; cls = 'warn'; act = 'studio.control.home'; }
     else if (motionNow()) text = 'Moving';
-    else text = 'Ready: homed and idle';
+    else text = 'Ready';
     const c = act && C.command(act);
-    return h('div', { class: `mline ${cls}` }, h('span', { class: `sdot ${ms.cls}` }), h('b', { class: 'mtext' }, text),
+    // the other machine verbs sit beside the state they belong to: Disconnect once connected, Unlock in an alarm
+    const side = [];
+    if (t.connected && !unlinked() && s.link === 'ok' && !t.tripped) side.push('studio.control.connect');
+    if (t.state === 'Alarm' && !t.tripped) side.push('studio.control.unlock');
+    return h('div', { class: `mline ${cls}` }, h('span', { class: `sdot ${unlinked() ? '' : ms.cls}` }), h('b', { class: 'mtext' }, text),
+      ...side.map(id => { const k = C.command(id); return button(id === 'studio.control.connect' ? 'Disconnect' : k.label, { icon: k.icon, kind: 'ghost', disabled: C.why(id), tip: k.tip, onClick: () => C.run(id) }); }),
       c ? button(act === 'studio.control.connect' ? 'Connect' : c.label, { icon: c.icon, kind: 'primary', disabled: C.why(act), onClick: () => C.run(act) }) : null);
   }
-  /** everything a person rarely needs: the travel box, the bed, live readings, the other machine verbs */
-  function detailsSec() {
-    const s = getState(), t = s.twin || {};
-    const rows = [];
-    if (t.box) ['X', 'Y', 'Z'].forEach((a, i) => rows.push(h('div', { class: 'l' }, `${a} travel`), h('div', { class: 'v mono' }, `${fmtLen(t.box.lo[i], app.units(), 1)} to ${lenText(t.box.hi[i], app.units(), 1)}`)));
-    const verbs = ['studio.control.connect', 'studio.control.unlock'].filter(id => {
-      if (id === 'studio.control.connect') return t.connected; // Disconnect lives here; Connect is the top line's
-      if (id === 'studio.control.unlock') return t.state === 'Alarm' && !t.tripped;
-      return true;
-    }).map(id => { const c = C.command(id); return button(id === 'studio.control.connect' ? 'Disconnect' : c.label, { icon: c.icon, kind: 'ghost', disabled: C.why(id), tip: c.tip, onClick: () => C.run(id) }); });
-    return h('div', {},
-      rows.length ? h('div', { class: 'pg' }, rows) : h('div', { class: 'note' }, 'The travel box is known once the machine is homed.'),
-      verbs.length ? h('div', { class: 'row wrap dverbs' }, verbs) : null,
-      h('h4', { class: 'dsub' }, 'Keep-out'), zones.render(),
-      h('h4', { class: 'dsub' }, 'Bed: stock, area, clamps'), bedSec(),
-      h('h4', { class: 'dsub' }, 'Live'), liveSec());
-  }
+  /** Zero XY / Zero Z at the tool; Restore once a STOP has cleared a zero (the one work-zero entry in Control) */
   function zeroSec() {
     const t = tw();
     const wz = t.work_zero || [null, null, null];
-    const cb = (id, label) => button(label || C.command(id).short || C.command(id).label, { icon: C.command(id).icon, disabled: C.why(id), onClick: () => C.run(id), tip: C.command(id).tip });
-    const paperSt = stepper({ value: paper, step: app.units() === 'in' ? 0.0254 : 0.01, min: 0, max: 5, unit: app.units(), unitScale: app.unitScale(), digits: app.units() === 'in' ? 4 : 3, label: 'Paper / shim thickness', width: '96px', onChange: v => { paper = v; localStorage.setItem('studio.paper', String(v)); } });
+    const cb = (id, label, kind = '') => button(label || C.command(id).short || C.command(id).label, { icon: C.command(id).icon, kind, disabled: C.why(id), onClick: () => C.run(id), tip: C.command(id).tip });
+    const anySet = wz.some(v => v != null);
     return h('div', {},
       h('div', { class: 'wzrow mono' }, ['X', 'Y', 'Z'].map((a, i) => h('span', { class: 'wz' }, h('b', { class: `ax-${a.toLowerCase()}` }, a), ` ${wz[i] == null ? 'not set' : fmtLen(wz[i], app.units(), 3)}`))),
-      h('div', { class: 'row wrap', style: { margin: '6px 0' } }, cb('studio.control.zeroxy', 'Zero XY here'), cb('studio.control.zeroz', 'Zero Z here'), cb('studio.control.restorezero', 'Restore work zero')),
-      h('div', { class: 'row', 'data-tip': 'Work Z = the current Z minus the paper or shim under the tool. Needs homing.' }, h('span', { class: 'note' }, 'Paper'), paperSt, cb('studio.control.zerobelow', 'Zero Z on it')));
-  }
-  function bedSec() {
-    const bed = bedRows(getState().fixtures);
-    return h('div', {},
-      h('div', { class: 'bedrows' }, bed.map(r => h('div', { class: 'bedrow' }, h('b', {}, r.label), h('span', { class: r.empty ? 'muted' : '', 'data-tip': r.why || r.tip || null }, r.text), r.warn ? h('span', { class: 'badge warn' }, r.warn) : null))),
-      h('div', { class: 'row wrap', style: { marginTop: '4px' } }, [1, 2].map(n => button(`Area corner ${n} here`, { icon: 'pin', kind: 'ghost', tip: `Save the current position as 'area corner ${n}' (usable area)`, disabled: homedWhy(), onClick: () => savePosition(`area corner ${n}`) }))));
-  }
-  function positionsSec() {
-    const ps = getState().positions;
-    const name = h('input', { id: 'posName', class: 'tin', type: 'text', maxlength: '40', placeholder: 'Name this position', value: posName, 'aria-label': 'Position name' });
-    name.addEventListener('input', () => { posName = name.value; });
-    name.addEventListener('keydown', e => { if (e.key === 'Enter') savePosition(); });
-    return h('div', {},
-      h('div', { class: 'row' }, name, button('Save here', { icon: 'pin', disabled: homedWhy(), onClick: () => savePosition() })),
-      h('div', { class: 'plist' }, ps.length ? ps.map(p => h('div', { class: `prow${selectedPos === p.name ? ' on' : ''}` }, h('span', { class: 'pn', 'data-tip': p.name }, p.name), h('span', { class: 'mono muted' }, p.mpos.map(v => v.toFixed(1)).join(' ')),
-        h('button', { class: 'btn ghost', type: 'button', 'data-tip': 'Plan a move there: preview, then run', onclick: () => gotoPos(p) }, 'Go to'),
-        h('button', { class: 'ib sm', type: 'button', 'aria-label': `More for ${p.name}`, onclick: e => menu([{ label: 'Delete', icon: 'trash', run: () => delPos(p) }], e.currentTarget, { align: 'right' }) }, icon('more', 14))))
-        : null));
-  }
-  const liveRefs = {};
-  function liveSec() {
-    const cell = k => (liveRefs[k] = h('div', { class: 'v mono' }));
-    const el = h('div', { class: 'pg' },
-      h('div', { class: 'l' }, 'Spindle (heard)'), cell('rpm'),
-      h('div', { class: 'l' }, 'Chatter'), cell('chatter'),
-      h('div', { class: 'l' }, 'Feed'), cell('feed'));
-    patchLiveSec();
-    return el;
-  }
-  function patchLiveSec() {
-    if (!liveRefs.rpm) return;
-    const a = (getState().bench || {}).audio || {};
-    const f = a.features || {};
-    const m = tw().motion;
-    liveRefs.rpm.textContent = f.rpm ? `${Math.round(f.rpm).toLocaleString('en-US')} rpm` : a.available ? 'not heard' : 'no audio';
-    liveRefs.chatter.textContent = f.chatter_db == null ? '-' : `${fmt(f.chatter_db, 1)} dB${f.chatter_db > 6 ? ' (high)' : ''}`;
-    liveRefs.chatter.className = `v mono ${f.chatter_db > 6 ? 'bad' : ''}`;
-    const sp = m && app.speed != null ? app.speed : 0;
-    liveRefs.feed.textContent = `${app.units() === 'in' ? (sp / 25.4).toFixed(sp / 25.4 < 10 ? 1 : 0) : Math.round(sp)} ${app.units() === 'in' ? 'in/min' : 'mm/min'} · ovr ${tw().feed_override ?? 100}%`;
+      h('div', { class: 'row wrap', style: { margin: '6px 0' } }, cb('studio.control.zeroxy', 'Zero XY here'), cb('studio.control.zeroz', 'Zero Z here'),
+        !anySet && t.zero_kept && t.homed && !C.why('studio.control.restorezero') ? cb('studio.control.restorezero', 'Restore last zero', 'ghost') : null));
   }
 
   // ---------------------------------------------------------------- inspector: one section rebuilt at a
   // time, only when what it shows changed; moving numbers are patched in place (B1)
   const secs = {};
   const SEC = {
-    mline: { bare: true, body: () => machineLine(), sig: s => [s.link, s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.state, !!s.twin.busy, !!(s.twin.motion && s.twin.motion.kind !== 'jog')], (s.jobStatus || {}).running] },
-    zero: { title: 'Work zero', body: () => zeroSec(), sig: s => [s.link, s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.state, s.twin.work_zero, !!(s.twin.busy && !String(s.twin.busy).startsWith('hold-jog')), !!(s.twin.motion && s.twin.motion.kind !== 'jog')], (s.jobStatus || {}).running] },
-    jog: { title: 'Jog', body: () => h('div', {}, jog.render(), getState().jog === 'goto' ? demosRow() : null), sig: s => [s.link, s.jog, jog.uiSig(), s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.state === 'Alarm', s.twin.limits && [s.twin.limits.jog_feed_xy, s.twin.limits.jog_feed_z, s.twin.limits.step_feed_max], s.twin.work_zero], (s.jobStatus || {}).running], guard: true },
+    mline: { bare: true, body: () => machineLine(), sig: s => [s.link, !!unlinked(), s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.state, !!s.twin.busy, !!(s.twin.motion && s.twin.motion.kind !== 'jog')], (s.jobStatus || {}).running] },
+    zero: { title: 'Work zero', body: () => zeroSec(), sig: s => [s.link, !!unlinked(), s.twin && [s.twin.connected, s.twin.homed, s.twin.zero_kept, s.twin.tripped, s.twin.state, s.twin.work_zero, !!(s.twin.busy && !String(s.twin.busy).startsWith('hold-jog')), !!(s.twin.motion && s.twin.motion.kind !== 'jog')], (s.jobStatus || {}).running] },
+    jog: { title: 'Jog', body: () => jog.render(), sig: s => [s.link, s.jog, s.frame, jog.uiSig(), s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.state === 'Alarm', s.twin.limits && [s.twin.limits.jog_feed_xy, s.twin.limits.jog_feed_z, s.twin.limits.step_feed_max], s.twin.work_zero], (s.jobStatus || {}).running], guard: true },
     // a move Studio planned here (go to, a demo, MDI): preview and hold, right under the pad
     move: { title: 'Move', body: () => h('div', {}, tools.demoCard(), run.planBody()), empty: s => !s.plan && !tools.demoOpen(), sig: s => { const pl = s.plan; return [tools.uiSig(), (s.twin || {}).box, pl && [pl.id, pl.running, pl.ok, app.player.watched(pl.id)], s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, !!s.twin.busy, !!(s.twin.motion && s.twin.motion.kind !== 'jog')]]; } },
-    file: { title: 'G-code file', body: () => fileSec(), open: false, sig: s => { const j = s.jobStatus || {}; return [oneOff(), tools.uiSig(), j.loaded && [j.id, j.dfm_ok, j.air_mm, j.check, j.running, j.air_done, j.previewed, j.comp, j.epoch, (j.progress || {}).mode, (j.governor || {}).available], s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, !!s.twin.busy], ((s.bench || {}).audio || {}).available, run.uiSig()]; } },
-    pos: { title: 'Positions', body: () => positionsSec(), sig: s => [s.positions.map(p => [p.name, p.mpos]), selectedPos, s.twin && s.twin.homed], aside: s => String(s.positions.length) },
-    details: { title: 'Details', body: () => detailsSec(), open: false, sig: s => [s.link, s.twin && [s.twin.connected, s.twin.state, s.twin.tripped, s.twin.box, s.twin.homed], zones.sig(), s.fixtures && bedRows(s.fixtures).map(r => [r.text, r.warn]), ((s.bench || {}).audio || {}).available] },
+    file: { title: 'G-code file', body: () => fileSec(), sig: s => { const j = s.jobStatus || {}; return [oneOff(), tools.uiSig(), j.loaded && [j.id, j.dfm_ok, j.air_mm, j.check, j.running, j.air_done, j.previewed, j.comp, j.epoch, (j.progress || {}).mode, (j.governor || {}).available], s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, !!s.twin.busy], ((s.bench || {}).audio || {}).available, run.uiSig()]; } },
+    // keep-out boxes and the pre-home checklist of this machine (the server enforces them)
+    zones: { title: 'Keep-out', body: () => zones.render(), open: false, sig: s => [s.link, zones.sig(), s.twin && [s.twin.connected, !!s.twin.mpos]] },
   };
   // Jog first, always; nothing is ever inserted above it (STUDIO-FLOW, D3)
-  const order = () => ['mline', 'jog', 'move', 'zero', 'pos', 'file', 'details'];
-  /** machine-only demos (trace the usable area, shapes in the air) live under Jog ▸ Go to */
-  function demosRow() {
-    const ds = getState().demos || [];
-    if (!ds.length) return null;
-    return h('div', { class: 'row demos' }, h('span', { class: 'note' }, 'Or trace a shape:'),
-      button('Choose…', { icon: 'simulate', kind: 'ghost', onClick: e => menu(ds.map(d => ({ label: d.title, icon: 'simulate', run: () => demo(d) })), e.currentTarget, { align: 'right' }) }));
-  }
+  const order = () => ['mline', 'jog', 'move', 'zero', 'file', 'zones'];
   function fileSec() {
     const j = getState().jobStatus || {};
-    const pick = button('Run a G-code file…', { icon: 'nc', kind: oneOff() ? '' : 'primary', disabled: jobRunning() ? 'A job is running' : '', onClick: () => openGcode() });
+    const pick = button('Run a G-code file…', { icon: 'nc', disabled: jobRunning() ? 'A job is running' : '', onClick: () => openGcode() });
     if (oneOff()) return h('div', {}, run.jobBody(), tools.resumeCard(), h('div', { class: 'row' }, pick));
     const name = jobOfLoaded();
     pick.dataset.tip = 'A program Studio did not write: the same preview, air cut and approval gates as a job';
@@ -341,12 +246,15 @@ export function controlWorkspace(app) {
     if (live) kids.splice(Math.max(0, kids.indexOf(secs.jog) + 1), 0, runbar);
     if (host.children.length !== kids.length || kids.some((el, i) => host.children[i] !== el)) host.replaceChildren(...kids);
   }
-  function refresh() { if (getState().ws !== W) return; renderInspector(); refreshBrowser(); paintViewBar(); C.refresh(); }
+  function refresh() { if (getState().ws !== W) return; renderInspector(); C.refresh(); }
 
   // ---------------------------------------------------------------- viewport: pins, stock, readout
+  let pointerAt = [200, 200];   // a pin's menu opens where it was clicked
+  $('viewport').addEventListener('pointerdown', e => { pointerAt = [e.clientX, e.clientY]; }, true);
   function refreshPins() {
     const ps = getState().positions;
-    app.scene.setPins(ps.map(p => ({ name: p.name, p: p.mpos, token: p.name, onSelect: () => { selectedPos = p.name; tree.select(`pos:${p.name}`); refreshPins(); menu([{ label: `Go to ${p.name} (preview)`, icon: 'goto', run: () => gotoPos(p) }], null, { at: [app.markingAt ? app.markingAt.x : 200, 200] }); } })), selectedPos);
+    app.scene.setPins(ps.map(p => ({ name: p.name, p: p.mpos, token: p.name, onSelect: () => { selectedPos = p.name; refreshPins();
+      menu([{ label: `Go to ${p.name} (preview)`, icon: 'goto', run: () => gotoPos(p) }, { sep: true }, { label: 'Delete position', icon: 'trash', run: () => delPos(p) }], null, { at: pointerAt }); } })), selectedPos);
   }
   function applyFixtures() {
     const s = getState(), fx = s.fixtures, j = s.jobStatus || {};
@@ -364,7 +272,7 @@ export function controlWorkspace(app) {
   const dro = {};
   function buildReadout() {
     const pick = v => { localStorage.setItem('studio.dro', v); set({ frame: v }); };
-    dro.seg = segmented([{ value: 'work', label: 'Work G54', tip: 'Work coordinates: the work zero Studio keeps (G54). Display only: nothing is sent to the machine.' },
+    dro.seg = segmented([{ value: 'work', label: 'Work', tip: 'Measured from the work zero you set. Display only: nothing is sent to the machine.' },
       { value: 'machine', label: 'Machine', tip: 'Machine coordinates from homing (G53). Display only.' }], null, pick, { label: 'Coordinates shown' });
     dro.v = [0, 1, 2].map(() => h('span', { class: 'v' }));
     dro.u = h('span', { class: 'u' });
@@ -451,11 +359,8 @@ export function controlWorkspace(app) {
     if (ch.some(k => ['fixtures', 'jobStatus', 'plan', 'ws'].includes(k)) || (ch.includes('twin') && JSON.stringify(s.twin && s.twin.work_zero) !== sigs.wz)) { sigs.wz = JSON.stringify(s.twin && s.twin.work_zero); applyFixtures(); }
     if (ch.includes('positions')) refreshPins();
     if (ch.includes('jobStatus') || ch.includes('twin')) run.refreshJobPath();
-    const struct = JSON.stringify([s.positions.map(p => p.name), s.demos.length, s.jobStatus && [s.jobStatus.loaded, s.jobStatus.id], s.twin && [s.twin.connected, s.twin.homed, s.twin.tripped, s.twin.work_zero]]);
-    if (struct !== sigs.tree) { sigs.tree = struct; refreshBrowser(); }
     renderInspector();
     run.patchLive();
-    patchLiveSec();
     jog.patch();
     if (ch.includes('bench')) panes.update();
   }
@@ -467,27 +372,8 @@ export function controlWorkspace(app) {
     run.patchCoverage();
   });
 
-  // ---------------------------------------------------------------- keys + marking menu
+  // ---------------------------------------------------------------- keys
   function key(e, k) { return jog.key(e, k); }
-  function marking() {
-    return {
-      slots: {
-        NE: { cmd: 'studio.control.savepos', label: 'Save position' },
-        E: { label: 'Go to here', icon: 'goto', run: () => gotoHere(), disabled: homedWhy() },
-        SE: { cmd: 'studio.control.zeroxy' },
-        S: { cmd: 'studio.control.zeroz' },
-        SW: { cmd: 'studio.control.follow' },
-      },
-      list: [{ label: 'Zero XY here (machine position)', cmd: 'studio.control.zeroxy' }, { label: 'Home', cmd: 'studio.control.home' }],
-    };
-  }
-  function gotoHere() {
-    const at = app.markingAt;
-    const t = tw();
-    const xy = at && app.scene.bedPoint(at.x, at.y, t.mpos ? t.mpos[2] : app.scene.dims.deck);
-    if (!xy) { app.refuse('go to here', 'that point is outside the machine travel'); return; }
-    run.requestPlan({ path: '/api/move/plan', body: { target: { x: xy[0], y: xy[1], z: t.mpos[2] }, frame: 'machine' }, title: `Go to ${xy[0].toFixed(1)}, ${xy[1].toFixed(1)}`, source: 'goto' });
-  }
 
   // a G-code file from elsewhere: the server parses it (refusing what the runner would refuse) and
   // files it as a job that may only air-cut until a person says they checked it
@@ -538,24 +424,20 @@ export function controlWorkspace(app) {
     // one surface: no ribbon (the right panel holds every machine verb; view toggles float over the twin)
     tabs: null,
     enter() {
-      $('browserBody').replaceChildren(tree.el);
-      viewBar();
       sigs = {};
       runbar = null;
       run.loadJobs();
-      refreshBrowser();
       renderInspector(true);
       paintReadout();
       applyFixtures();
       refreshPins();
       run.reloadJobTrack();
       if (getState().plan) run.requestPlan; // keep the plan card
-      panes.restorePips();
       app.scene.setFocus(null);
     },
-    leave() { if (vbar) { vbar.remove(); vbar = null; } lcnc.stop(); haas.stop(); jog.stop(); panes.closePips(); app.scene.setPins([], null); app.scene.setGhost(null); if (toolPip) toggleToolView(); },
+    leave() { lcnc.stop(); haas.stop(); jog.stop(); app.scene.setPins([], null); app.scene.setGhost(null); },
     dockTabs: panes.dockTabs,
-    refresh, refreshBrowser, drawing, frame, update, key, marking,
+    refresh, drawing, frame, update, key,
     jogStop: () => jog.stop(),
     loadJob: id => run.loadJob(id),
     demo: id => demo(getState().demos.find(d => d.id === id)),

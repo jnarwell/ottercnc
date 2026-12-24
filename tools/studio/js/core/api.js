@@ -17,7 +17,7 @@ async function call(method, path, body) {
     if (r.status === 404) markMissing(path);
     return { ok: r.ok, status: r.status, data, error };
   } catch {
-    return { ok: false, status: 0, data: null, error: 'server unreachable' };
+    return { ok: false, status: 0, data: null, error: 'OtterCNC is not answering' };
   }
 }
 
@@ -45,7 +45,7 @@ export function available(family) {
 }
 export function markAvailable(family) { known.set(family, true); }
 export function onMissing(fn) { listeners.add(fn); }
-export const NOT_HERE = family => `Not available on this server: the ${family} backend (/api/${family}/…) did not answer.`;
+export const NOT_HERE = family => `Not available in this version of OtterCNC (${family}).`;
 
 /** Ask the server which families it mounts (GET /api/agent: agentapi's capabilities, whose
  *  namespaces say whether learn.api / intent.api are installed), so the page never has to

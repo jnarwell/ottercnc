@@ -345,6 +345,11 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
         elif route == "emit":
             if not _simjobs.NAME.match(str(b.get("name", ""))):
                 return 400, {"error": "name must be lowercase letters, digits and dashes"}
+            # the plan's tools must be the planner's tools again: after a restart, a Haas plan kept on
+            # disk names the control's T1..Tn, which nothing has synced in yet (haas-path)
+            pl = b.get("plan") if isinstance(b.get("plan"), dict) else {}
+            js = pl.get("job_spec") if isinstance(pl.get("job_spec"), dict) else {}
+            _library(app, js.get("machine") or _default_machine(app))
             work = lambda rep: _post(app, b, root, rep)  # noqa: E731
         else:
             return None

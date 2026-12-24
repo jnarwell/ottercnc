@@ -47,3 +47,20 @@ def test_preset_values_are_sourced_or_template(f):
 def test_controller_source_is_recorded(f):
     d = json.loads(f.read_text())
     assert any(s["field"] == "controller" and s["url"].startswith("https://") for s in d["sources"])
+
+
+@pytest.mark.parametrize("f", FILES, ids=lambda f: f.stem)
+def test_every_preset_has_a_short_name(f):
+    """The grid, the machine switcher and the Machines list call a preset by its short name; the
+    file keeps its long one for the profile."""
+    row = next(x for x in PR.library(None) if x["key"] == f.stem)
+    assert row["short"] and "(" not in row["short"] and len(row["short"]) <= 20, row["short"]
+    assert row["sub"]
+    assert PR.short_for_long()[row["name"]] == row["short"]
+
+
+def test_a_preset_added_before_short_names_is_shown_by_its_short_name():
+    from studioapi import settings as S
+    assert S.short_name("Shapeoko 4 XL (Carbide 3D, stock spec)") == "Shapeoko 4 XL"
+    assert S.short_name("Sienci LongMill MK2 30x30 (Grbl controller)") == "LongMill MK2"
+    assert S.short_name("My garage router") == "My garage router", "a name a person typed stays"

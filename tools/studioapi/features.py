@@ -15,6 +15,8 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
     {"op": "job",    "quantity"?, "deadline"? (YYYY-MM-DD), "priority"?}
     {"op": "hold",   "setup", "pick": aluminium|steel (soft jaws) | screws|clamps|tape (a plate)}: how a
                      setup after the first is held (intent/fixture.py designs the fixture again)
+    {"op": "outline", "hold": softjaws|vise|mine|blank}: on a mill, how a part whose outline goes through
+                     it is held (intent/fixture.py hold_question; the setups are made from the answer)
 
 Any edit may name "setup" (a setup id): it then applies to that setup (default: setup 1). A
 fixture setup (intent/fixture.py) takes only "job": it is designed from the part, marks included. All on the setup's top face, in mm from the part's front-left corner, Z down from the top.
@@ -96,10 +98,10 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         x, y = _pt([b.get("x"), b.get("y")], "hole (x, y)")
         g = {"cx": x, "cy": y, "dia": _num(b.get("dia"), "hole dia", 0, 500, True)}
         return feature("hole", name or _next_name(doc, "Hole"), g, _depth(doc, b.get("depth", _stock_depth(doc))),
-                       plannable("fit", floor_mm), by)
+                       plannable("fit", floor_mm), by, floor_mm)
     if kind == "pocket":
         return feature("pocket", name or _next_name(doc, "Pocket"), _region(b, "pocket"), _depth(doc, b.get("depth")),
-                       plannable("tolerance", floor_mm), by)
+                       plannable("tolerance", floor_mm), by, floor_mm)
     if kind == "slot":
         g = {"a": _pt(b.get("a"), "slot.a"), "b": _pt(b.get("b"), "slot.b")}
         if g["a"] == g["b"]:
@@ -107,7 +109,7 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         if b.get("width") is not None:
             g["width"] = _num(b["width"], "slot width", 0, 500, True)
         return feature("slot", name or _next_name(doc, "Slot"), g, _depth(doc, b.get("depth")),
-                       plannable("tolerance", floor_mm), by)
+                       plannable("tolerance", floor_mm), by, floor_mm)
     if kind == "profile":
         side = b.get("side", "outside")
         if side not in ("outside", "inside"):
@@ -115,7 +117,7 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         dep = _depth(doc, b.get("depth", _stock_depth(doc)))
         g = {**_region(b, "profile"), "side": side,
              "tabs": {"count": 4 if side == "outside" else 0, "width": 6, "height": min(1.5, dep / 2)}}
-        return feature("profile", name or _next_name(doc, "Profile"), g, dep, plannable("tolerance", floor_mm), by)
+        return feature("profile", name or _next_name(doc, "Profile"), g, dep, plannable("tolerance", floor_mm), by, floor_mm)
     s = b.get("text")
     if not isinstance(s, str) or not 0 < len(s) <= 200:
         raise DraftError("text: 1 to 200 characters")
@@ -188,15 +190,9 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
 
 
 def class_tolerance(m: str, floor_mm: float | None) -> float:
-    """The tolerance a "what matters" class starts at on this machine. "Tolerance" (a size that
-    matters) opens to twice the machine floor when ±0.05 mm is inside it, so marking a size plans on
-    a machine that holds ±0.05 mm only with no margin (round 2: X-Carve Pro floor ±0.052 mm). "Fit"
-    keeps its ±0.02 mm: a mating size the machine cannot hold is refused and the plan says what it holds."""
-    from .draft import FLOOR_SHARE
-    tol = MATTERS[m][0]
-    if m == "tolerance" and floor_mm and tol * FLOOR_SHARE < floor_mm:
-        tol = math.ceil(floor_mm / FLOOR_SHARE * 100.0 - 1e-9) / 100.0
-    return tol
+    """The tolerance a "what matters" class starts at on this machine (studioapi.draft.class_tolerance)."""
+    from .draft import class_tolerance as ct
+    return ct(m, floor_mm)
 
 
 def _marked(f: dict, b: dict, floor_mm: float | None = None) -> dict:
@@ -281,6 +277,18 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                 raise DraftError("pick: aluminium | steel (soft jaws) or screws | clamps | tape (a router's plate)")
             s0["fixture_pick"] = pick
             f = {"setup": s0["id"], "pick": pick}
+        elif op == "outline":
+            # how a part whose outline goes through it is held on a mill (intent.fixture.hold_question):
+            # the answer is kept on the setup and the setups are made from it (intent.fixture.faceoff)
+            from intent.fixture import OUTLINE_HOLD
+            hold = b.get("hold")
+            if hold not in OUTLINE_HOLD:
+                raise DraftError(f"hold: one of {' | '.join(OUTLINE_HOLD)}")
+            if s0.get("faceoff") or s0.get("role") == "fixture":
+                raise DraftError(f"{s0.get('name')} is a setup OtterCNC made: answer on the part's first setup")
+            s0["outline_hold"] = hold
+            s0.pop("faceoff", None)
+            f = {"setup": s0["id"], "hold": hold}
         elif op == "add":
             f = _new({**out, "_setup": s0}, b, by, floor_mm)
             why = off_part(fs, f)
@@ -305,7 +313,7 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                         raise DraftError(why)
                 s0["features"] = [f if x is cur else x for x in fs]
         else:
-            raise DraftError("op: add | update | mark | remove | job | hold")
+            raise DraftError("op: add | update | mark | remove | job | hold | outline")
     except DraftError as exc:
         raise FeatureError(str(exc)) from None
     job = out.get("job") or {}

@@ -440,3 +440,31 @@ def test_notice_matches_what_is_sent():
         assert not any("control" in s.lower() for s in sent + app_sent)
     for kept in ("G-code", "Camera frames", "Audio", "Job names", "Part files and geometry"):
         assert kept in never
+
+
+def test_every_tracked_name_is_accepted_by_the_app_and_the_site():
+    """app.track('<name>') anywhere in the UI must be a usage name the server queues and the site
+    accepts: an unknown name was a 400 on every first run (first_run_done, add_machine_step)."""
+    import re
+    from pathlib import Path
+    from studioapi import telemetry
+    here = Path(__file__).resolve().parent
+    js = "".join(p.read_text() for p in (here / "studio" / "js").rglob("*.js"))
+    sent = set(re.findall(r"app\.track\('([a-z_]+)'", js)) | set(re.findall(r"tracked\(app, [^,]+, '([a-z_]+)'\)", js))
+    site = (here.parent / "website" / "functions" / "api" / "telemetry.js").read_text()
+    site_names = set(re.findall(r'"([a-z_]+)"', re.search(r"const USAGE = new Set\(\[(.*?)\]\)", site).group(1)))
+    assert sent, "found no app.track calls"
+    assert sent <= set(telemetry.USAGE_NAMES), sent - set(telemetry.USAGE_NAMES)
+    assert set(telemetry.USAGE_NAMES) == site_names
+
+
+def test_plan_reading_the_settings_is_read_only():
+    """The plan's candidates carry the catalogue's run kind, so reading the controller's settings is
+    badged Read only, not At the machine (it was: candidates had no "run")."""
+    from learn import catalog as CAT
+    t = CAT.get("controller-settings")
+    row = {"id": t.id, "title": t.title, "minutes": 1, "risk": t.risk, "moves": CAT.moves(t), "run": CAT.run_kind(t)}
+    step = TP._learn_step(row)
+    assert step["read_only"] is True and step["note"] == "read only" and step["runs_machine"] is False
+    import inspect
+    assert '"run": CAT.run_kind(t)' in inspect.getsource(TP.candidates)

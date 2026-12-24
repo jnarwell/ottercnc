@@ -126,6 +126,7 @@ def spec_json(spec: JobSpec) -> dict:
 
 
 # ---- motion approvals -----------------------------------------------------------------------------
+SetupVerb = Literal["choose", "toggle", "field", "next", "back", "later", "retry", "cancel", "close", "help", "goTo"]
 MotionAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.continue", "motion.resume"]
 
 

@@ -120,3 +120,13 @@ def test_sound_suite_runs_without_a_dial_and_waits_on_prompts(server):
         time.sleep(0.1)
     code, body = req(port, "POST", "/api/suite/run", {"suite": "calibrate", "setup": "Y-"})
     assert code == 409 and b"dial not found" in body
+
+
+
+def test_a_controller_refusal_is_409_not_500():
+    """A GrblError (the controller's alarm or error:, e.g. STOP pressed during $H) is answered as
+    409 with its words, not a 500 with a Python trace (the setup's Cancel during homing showed one)."""
+    import inspect
+    import gserve
+    h = inspect.getsource(gserve)
+    assert "except GrblError as exc:" in h and h.index("except GrblError as exc:") < h.index("self._json(500")

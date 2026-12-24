@@ -102,3 +102,25 @@ export function drawZones(g, proj, zones, box) {
     g.fillText(z.name, Math.min(...top.map(p => p[0])) + 4, Math.min(...top.map(p => p[1])) - 4); g.restore();
   }
 }
+
+/** where a STOP left the machine: a red ring with a cross and a label, in machine mm */
+export function drawStopMark(g, proj, { at, label = 'STOP' }) {
+  const c = proj(at);
+  if (c[2] > 1) return;
+  g.save();
+  g.setLineDash([]);
+  g.lineWidth = 3;
+  g.strokeStyle = '#fff';
+  g.beginPath(); g.arc(c[0], c[1], 9, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 2;
+  g.strokeStyle = '#cf222e';
+  g.beginPath(); g.arc(c[0], c[1], 9, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(c[0] - 5, c[1] - 5); g.lineTo(c[0] + 5, c[1] + 5); g.moveTo(c[0] + 5, c[1] - 5); g.lineTo(c[0] - 5, c[1] + 5); g.stroke();
+  g.font = '600 11px system-ui, sans-serif';
+  const w = g.measureText(label).width;
+  g.fillStyle = 'rgba(207,34,46,.92)';
+  g.fillRect(c[0] + 13, c[1] - 9, w + 10, 18);
+  g.fillStyle = '#fff';
+  g.fillText(label, c[0] + 18, c[1] + 4);
+  g.restore();
+}

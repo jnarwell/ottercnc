@@ -3,16 +3,18 @@
 // finish in the person's units. Every edit goes through POST /api/jobs/<job>/features (the route
 // agents use: studioapi/features.py), so the intent document is the one record.
 import { h, icon } from '../core/dom.js';
-import { stepper, segmented, picker, chips, field, iconButton } from '../ui/components.js';
+import { stepper, segmented, chips, field, iconButton } from '../ui/components.js';
 import { menu, modal, toast } from '../ui/overlay.js';
 import { stockFrame, FINISHES } from '../ws/doc.js';
-import { TOL_UNITS, RA_UNITS, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
+import { TOL_UNITS, RA_UNITS, tolUnit, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
 import { MATTERS, mattersIntent } from './part_import.js';
 import { positionDefault } from '../ws/setups.js';
 
 const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
 const FINISH_RA = { any: 6.3, machined: 3.2, smooth: 1.6, fine: 0.8 };
 const unitScale = u => (TOL_UNITS.find(x => x[0] === u) || [0, 1])[1];
+// one arrow press, in the unit shown (an inch is not a tolerance step)
+const TOL_STEP = { mm: 0.005, 'µm': 1, in: 0.0005, thou: 0.5 };
 const raScale = u => (RA_UNITS.find(x => x[0] === u) || [0, 1])[1];
 const digitsOf = (list, u) => (list.find(x => x[0] === u) || [0, 0, 3])[2];
 
@@ -45,10 +47,10 @@ export function addMenu(job, anchor, onAdded) {
   const add = async (edit, label, opts) => { const r = await job.feature({ op: 'add', ...edit }, label, opts); if (r) onAdded(r.feature.id); return r; };
   const at = (ww, hgt) => freeSpot(job.doc(), ww, hgt);
   menu([{ head: 'Add on the top face' },
-    { label: 'Hole', icon: 'hole', run: () => { const [cx, cy] = at(6, 6); add({ kind: 'hole', x: cx, y: cy, dia: 6, depth: thick, matters: 'dontcare' }, 'added a hole'); } },
-    { label: 'Pocket', icon: 'pocket', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'pocket', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a pocket'); } },
-    { label: 'Slot', icon: 'slot', run: () => { const [cx, cy] = at(w, 6); add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick), matters: 'dontcare' }, 'added a slot'); } },
-    { label: 'Profile (cut-out)', icon: 'profile', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick, matters: 'dontcare' }, 'added a profile'); } },
+    { label: 'Hole', icon: 'hole', run: () => { const [cx, cy] = at(6, 6); add({ kind: 'hole', x: cx, y: cy, dia: 6, depth: thick }, 'added a hole'); } },
+    { label: 'Pocket', icon: 'pocket', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'pocket', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick) }, 'added a pocket'); } },
+    { label: 'Slot', icon: 'slot', run: () => { const [cx, cy] = at(w, 6); add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick) }, 'added a slot'); } },
+    { label: 'Profile (cut-out)', icon: 'profile', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick }, 'added a profile'); } },
     { label: 'Text…', icon: 'text', run: () => askText(job, add) },
   ], anchor);
 }
@@ -66,10 +68,13 @@ async function askText(job, add, hint = '', prev = null) {
   if (!text) { askText(job, add, 'Type the text to cut.', { height: hs.get(), style: style.get() }); return; }
   const ht = hs.get(), sty = style.get();
   // a free line on the part, below the texts already there, so a second text never lands on the first (n6)
-  const w = Math.min(fr.x - 4, text.length * ht * 0.72);
+  // the cut letters are about one letter height wide each (0.72 put "OTTER" at 9 mm off an 80 mm plate),
+  // and the line is kept inside the part on both sides
+  const w = Math.min(fr.x - 4, text.length * ht * 1.05);
   const [cx, cy] = freeSpot(job.doc(), w, ht);
+  const x = Math.max(fr.x0 + 2, Math.min(cx - w / 2, fr.x0 + fr.x - 2 - w));
   let err = null;
-  const r = await add({ kind: 'text', text, x: +Math.max(fr.x0 + 2, cx - w / 2).toFixed(1), y: +(cy - ht / 2).toFixed(1), height: ht, style: sty },
+  const r = await add({ kind: 'text', text, x: +x.toFixed(1), y: +(cy - ht / 2).toFixed(1), height: ht, style: sty },
     `added text "${text.slice(0, 20)}"`, { onError: e => { err = e; } });
   if (!r && err) askText(job, add, err, { text, height: ht, style: sty });
 }
@@ -187,7 +192,7 @@ function fixtureFeature(app, f, onClose) {
 function matters(app, job, f) {
   const it = f.intent || {};
   const cur = f.matters || 'dontcare';
-  let tolU = localStorage.getItem('studio.tolUnit') || 'mm';
+  let tolU = tolUnit();   // the person's choice, else their length units
   let raU = localStorage.getItem('studio.raUnit') || 'µm';
   const mark = (patch, label) => job.feature(d => {
     const lf = featureOf(d, f.id);
@@ -197,11 +202,12 @@ function matters(app, job, f) {
   }, label);
   const seg = segmented(MATTERS.map(([v, l, sub]) => ({ value: v, label: l, tip: sub })), cur,
     v => job.feature({ op: 'mark', id: f.id, matters: v }, `${f.name}: ${v}`), { label: 'What matters' });
-  const tolStep = () => stepper({ value: it.tolerance_mm, step: tolU === 'mm' ? 0.005 : 1, min: 0.0005, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Tolerance', width: '96px',
+  const tolStep = () => stepper({ value: it.tolerance_mm, step: TOL_STEP[tolU] || 1, min: 0.0005, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Tolerance', width: '96px',
     onChange: v => mark({ tolerance_mm: +v.toFixed(5) }, `${f.name}: ±${+v.toFixed(4)} mm`) });
   const tolWrap = h('span', {}, tolStep());
-  const tolPick = picker({ items: TOL_UNITS.map(([u]) => ({ value: u, label: u })), value: tolU, label: 'Tolerance unit', width: '72px',
-    onChange: u => { tolU = u; localStorage.setItem('studio.tolUnit', u); tolWrap.replaceChildren(tolStep()); if (posWrap) posWrap.replaceChildren(posStep()); } });
+  // the units beside each number: a small segmented control, every choice in sight (no dropdown, G14)
+  const tolPick = segmented(TOL_UNITS.map(([u]) => ({ value: u, label: u })), tolU,
+    u => { tolU = u; localStorage.setItem('studio.tolUnit', u); tolWrap.replaceChildren(tolStep()); if (posWrap) posWrap.replaceChildren(posStep()); }, { label: 'Tolerance unit' });
   let posWrap = null;
   const finChips = chips(FINISHES.map(x => ({ value: x.value, label: x.label, tip: x.sub })), it.ra_um ? null : (it.finish || 'machined'),
     v => mark({ finish: v, ra_um: undefined }, `${f.name}: ${v} finish`), { label: 'Finish' });
@@ -213,18 +219,19 @@ function matters(app, job, f) {
   // is held by, apart from its size (intent/fixture.py); ISO 2768-m until the person says otherwise
   const held = ((job.doc() || {}).setups || [])[0] && job.doc().setups[0].held;
   const posNow = held ? (it.position_mm || positionDefault(held.x, held.y)) : null;
-  const posStep = () => stepper({ value: posNow, step: tolU === 'mm' ? 0.01 : 1, min: 0.001, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Position', width: '96px',
+  const posStep = () => stepper({ value: posNow, step: (TOL_STEP[tolU] || 1) * 2, min: 0.001, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Position', width: '96px',
     onChange: v => job.feature({ op: 'mark', id: f.id, position_mm: +v.toFixed(5) }, `${f.name}: position ±${+v.toFixed(4)} mm`) });
-  const raPick = picker({ items: RA_UNITS.map(([u]) => ({ value: u, label: u })), value: raU, label: 'Ra unit', width: '72px',
-    onChange: u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); } });
+  const raPick = segmented(RA_UNITS.map(([u]) => ({ value: u, label: u })), raU,
+    u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); }, { label: 'Ra unit' });
   return h('div', { class: 'col', style: { gap: '8px' } },
     h('div', { class: 'fl' }, 'What matters'), seg,
     h('div', { class: 'row wrap', style: { alignItems: 'flex-end' } },
       field(held ? 'Size ±' : 'Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
-      held ? field('Position ±', (posWrap = h('span', { class: 'row', style: { gap: '4px' }, 'data-field': 'position' }, posStep()))) : null,
-      field('Ra', h('span', { class: 'row', style: { gap: '4px' } }, raWrap, raPick))),
+      held ? field('Position ±', (posWrap = h('span', { class: 'row', style: { gap: '4px' }, 'data-field': 'position' }, posStep()))) : null),
     held ? h('small', { class: 'muted' }, `Position: how far it may sit from where it should, measured from the faces this setup is held by. Default ±${fmtTol(positionDefault(held.x, held.y), tolU)} (ISO 2768-m).`) : null,
-    h('div', { class: 'fl' }, 'Finish'), finChips,
+    // one control for the surface: a named finish, or its exact roughness (Ra) beside it, not two separate fields
+    h('div', { class: 'fl' }, 'Finish'), h('div', { class: 'row wrap', style: { gap: '8px', alignItems: 'center' } }, finChips,
+      h('span', { class: 'row', style: { gap: '4px', alignItems: 'center' } }, h('small', { class: 'muted' }, 'or Ra'), raWrap, raPick)),
     h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)}${cur === 'tolerance' ? ' (wider on a machine that cannot hold it)' : ''} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
 }
 

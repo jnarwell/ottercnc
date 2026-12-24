@@ -22,8 +22,9 @@ def _doc():
 
 
 @pytest.mark.parametrize("want, floor, got", [
-    ("fit", None, "fit"), ("fit", 0.005, "fit"), ("fit", 0.015, "tolerance"), ("fit", ROUTER_FLOOR, "cosmetic"),
-    ("tolerance", 0.025, "tolerance"), ("tolerance", ROUTER_FLOOR, "cosmetic"), ("dontcare", 1.0, "dontcare"),
+    ("fit", None, "fit"), ("fit", 0.005, "fit"), ("fit", 0.015, "tolerance"), ("fit", ROUTER_FLOOR, "tolerance"),
+    ("tolerance", 0.025, "tolerance"), ("tolerance", ROUTER_FLOOR, "tolerance"), ("dontcare", 1.0, "dontcare"),
+    ("cosmetic", ROUTER_FLOOR, "cosmetic"),
 ])
 def test_default_matters_is_one_the_machine_can_plan(want, floor, got):
     assert D.plannable(want, floor) == got
@@ -42,7 +43,21 @@ def test_new_features_on_a_router_default_to_a_plannable_tolerance():
     # a draft's holes too, unless the draft says
     _, fs, _ = D.build({"thickness": 6, "holes": [{"x": 1, "y": 1, "dia": 3}, {"x": 5, "y": 5, "dia": 3, "matters": "fit"}]},
                        ROUTER_FLOOR)
-    assert [f["matters"] for f in fs] == ["cosmetic", "fit"]
+    assert [f["matters"] for f in fs] == ["tolerance", "fit"]
+    assert fs[0]["intent"]["tolerance_mm"] == pytest.approx(0.11)   # opened to twice the floor, as a mark does
+
+
+def test_imported_sizes_stay_measured_on_a_router():
+    """UX inventory G42: every default fell to cosmetic on a router, so Check had nothing to measure.
+    Holes, pockets, slots and the outline now default to a measured class the machine can plan."""
+    _, fs, _ = D.build({"thickness": 6, "outline": {"polygon": [[0, 0], [80, 0], [80, 50], [0, 50]]},
+                        "holes": [{"x": 10, "y": 10, "dia": 6}], "pockets": [{"rect": [30, 10, 50, 30], "depth": 2}],
+                        "slots": [{"a": [10, 40], "b": [40, 40], "depth": 2}]}, ROUTER_FLOOR)
+    assert {f["kind"]: f["matters"] for f in fs} == {"profile": "tolerance", "hole": "tolerance", "pocket": "tolerance", "slot": "tolerance"}
+    assert all(f["intent"]["tolerance_mm"] * D.FLOOR_SHARE >= ROUTER_FLOOR for f in fs)
+    # a machine that holds the class keeps it: holes are fits, the rest sizes at ±0.05 mm
+    _, fs, _ = D.build({"thickness": 6, "outline": {"rect": [80, 50]}, "holes": [{"x": 10, "y": 10, "dia": 6}]}, 0.005)
+    assert [(f["matters"], f["intent"]["tolerance_mm"]) for f in fs] == [("tolerance", 0.05), ("fit", 0.02)]
 
 
 def _hole(tol):

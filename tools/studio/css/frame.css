@@ -19,6 +19,8 @@ button, input, textarea { font: inherit; color: inherit; }
 }
 #app.dock-collapsed { --dock-h: var(--dock-strip-h); }
 #app.no-toolbar { --toolbar-h: 0px; }
+#app.no-status { --status-h: 0px; }
+#app.no-status #statusbar { visibility: hidden; overflow: hidden; border: 0; }
 #app.no-dock { --dock-h: 0px; }
 #app.no-dock #dock, #app.no-dock [data-split="dock"] { visibility: hidden; overflow: hidden; border: 0; }
 
@@ -116,7 +118,6 @@ button, input, textarea { font: inherit; color: inherit; }
   color: var(--text-2); white-space: nowrap; overflow: hidden; }
 .sb { display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-right: 1px solid var(--line-2); background: none;
   color: inherit; cursor: default; }
-button.sb:hover { background: var(--bg-2); color: var(--text); }
 .sb .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .sb .dot.ok { background: var(--ok); } .sb .dot.bad { background: var(--err); } .sb .dot.warn { background: var(--warn); } .sb .dot.run { background: var(--info); }
 .sb .ax { font-weight: 700; } .ax-x { color: var(--x); } .ax-y { color: var(--y); } .ax-z { color: var(--z); }
@@ -124,7 +125,6 @@ button.sb:hover { background: var(--bg-2); color: var(--text); }
 .sb.rec .dot { background: var(--err); animation: pulse 1.6s infinite; }
 .sb.rec.off .dot { animation: none; background: var(--text-3); }
 .sb svg.ic { width: 12px; height: 12px; }
-.sb.hint { flex: 1; justify-content: flex-end; border-right: 0; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
 .meter { width: 36px; height: 6px; background: var(--bg-3); border-radius: 1px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--ok); width: 0; }
 @keyframes pulse { 50% { opacity: .35; } }
@@ -141,8 +141,7 @@ button.sb:hover { background: var(--bg-2); color: var(--text); }
 .tab.pinned, .tabadd { flex: none; }
 #app { grid-template-columns: minmax(0, 1fr); }
 #app > * { min-width: 0; }
-/* title bar: machine chip, state chip, STOP; the bell shows only when something is new */
-#bell:has(.dot[hidden]) { display: none; }
+/* title bar: machine chip, state chip, STOP */
 #machineSwitch .picker { height: 26px; border-color: transparent; background: var(--bg-2); border-radius: 13px; padding: 0 10px; font-weight: 600; }
 #machineSwitch .picker:hover:not(:disabled) { border-color: var(--line); }
 .picker .caret { display: inline-flex; color: var(--text-2); }

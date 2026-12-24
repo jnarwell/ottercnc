@@ -24,14 +24,14 @@ export function installDocStore(app) {
     const r = await call('PUT', `/api/cam/docs/${name}`, { doc });
     st.saving = false;
     if (r.status === 404 || r.status === 405) { markMissing(); return false; }
-    if (!r.ok) { if (!quiet) toast(`Saved in this browser only: the server said ${r.error}`, 'warn', { title: 'Save' }); return false; }
+    if (!r.ok) { if (!quiet) toast(`Saved in this browser only: ${r.error}`, 'warn', { title: 'Save' }); return false; }
     st.available = true;
     st.lastSaved = { name, at: Date.now(), doc };
     return true;
   }
   function markMissing() {
     st.available = false;
-    if (!st.warned) { st.warned = true; toast('Documents are kept in this browser: this server has no document store (/api/cam/docs) yet.', 'info', { title: 'Save' }); }
+    if (!st.warned) { st.warned = true; toast('Documents are kept in this browser for now.', 'info', { title: 'Save' }); }
   }
   async function call(method, path, body) {
     try {
@@ -39,7 +39,7 @@ export function installDocStore(app) {
       let data = null;
       try { data = await r.json(); } catch { data = null; }
       return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data && (data.error || data.detail)) || `${r.status}` };
-    } catch { return { ok: false, status: 0, data: null, error: 'server unreachable' }; }
+    } catch { return { ok: false, status: 0, data: null, error: 'OtterCNC is not answering' }; }
   }
 
   // Ctrl+S: app.js saves locally through doc.saveDoc and says "Saved"; the server copy follows.

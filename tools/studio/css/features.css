@@ -55,6 +55,14 @@
 .tlib table.kvt th:nth-child(3), .tlib table.kvt th:nth-child(4), .tlib table.kvt th:nth-child(5), .tlib table.kvt th:nth-child(7) { width: 8%; }
 .tlib table.kvt th:nth-child(6) { width: 9%; }
 .tlib table.kvt th.n { text-align: right; }
+/* the control's tool table (a Haas): seven columns, so the shelf table's widths above made the numbers overlap */
+.tlib table.kvt.ctl th:nth-child(1) { width: 7%; }
+.tlib table.kvt.ctl th:nth-child(2) { width: 16%; }
+.tlib table.kvt.ctl th:nth-child(3) { width: 24%; }
+.tlib table.kvt.ctl th:nth-child(4) { width: 8%; }
+.tlib table.kvt.ctl th:nth-child(5) { width: 17%; }
+.tlib table.kvt.ctl th:nth-child(6) { width: 13%; }
+.tlib table.kvt.ctl th:nth-child(7) { width: 15%; }
 
 /* ---- Part: actions first, so they stay in reach on short windows */
 .partside > .partact { justify-content: flex-end; }

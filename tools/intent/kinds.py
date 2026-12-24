@@ -249,5 +249,7 @@ def tools_for(f: Feature, spec: JobSpec) -> list[str]:
     """The job's tools that can cut this kind at all."""
     flat = f.kind not in ("vcarve", "chamfer")
     vee = f.kind in VEE_KINDS
-    return [t for t in spec.tools if (TOOLS[t].kind == "vee" and vee) or (TOOLS[t].kind == "flat" and flat)]
+    drill = f.kind == "bore"  # a twist drill is one more way to make a hole (intent.drilling)
+    return [t for t in spec.tools if (TOOLS[t].kind == "vee" and vee) or (TOOLS[t].kind == "flat" and flat)
+            or (TOOLS[t].kind == "drill" and drill)]
 

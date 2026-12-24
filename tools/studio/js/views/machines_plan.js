@@ -1,12 +1,14 @@
 // The plan made for this tester (GET /api/tester/plan/<id>): the first screen of Machines for a new
 // machine. An ordered list of what to run first, each with rough minutes and whether it moves the
-// machine, the one next step as the primary button, and what is sent back when sharing is on.
+// machine, and the one next step as the primary button. (What sharing sends is in Settings > Data
+// sharing and on the first-run data page, not repeated here.)
 import { h, icon } from '../core/dom.js';
 import { button } from '../ui/components.js';
 
 const ACTION = { learn: 'Start', connect: 'Connect', job: 'Start a job' };
 
-export function planView(app, plan, name, on) {
+/** the plan's steps as one list: the same rows on the Machines overview and the machine page (one source, GET /api/tester/plan) */
+export function planList(plan, on) {
   const rows = plan.steps.map((s, i) => {
     const isNext = s.id === plan.next;
     const act = s.done ? null : button(ACTION[s.kind] || 'Start', {
@@ -20,14 +22,14 @@ export function planView(app, plan, name, on) {
           h('span', { class: `badge ${s.runs_machine ? 'warn' : 'ok'}`, 'data-tip': s.runs_machine ? 'Moves only when you press Start' : 'Nothing moves' }, motionWord(s)))),
       act);
   });
+  return h('ol', { class: 'planlist' }, rows);
+}
+
+export function planView(app, plan, name, on) {
   return h('div', { class: 'mpage planpage' },
     h('div', { class: 'row between' }, h('h2', {}, `Your plan for ${name}`), h('span', { class: 'badge' }, `about ${plan.minutes} min`)),
     plan.read_only_first ? h('div', { class: 'note' }, 'Read only first. Nothing runs on the machine without you.') : null,
-    h('ol', { class: 'planlist' }, rows),
-    h('h3', { class: 'subh' }, 'Sent to OtterCNC when sharing is on'),
-    h('ul', { class: 'datalist' }, plan.want_back.map(w => h('li', {}, w))),
-    h('div', { class: 'row' }, button('Machine page', { icon: 'machine', onClick: on.page }),
-      button('Sharing settings', { icon: 'send', onClick: () => app.openSettings() })));
+    planList(plan, on));
 }
 
 /** the step's badge: what it does to the machine, in two words (the server's note is a sentence) */

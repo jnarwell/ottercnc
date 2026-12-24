@@ -4,7 +4,6 @@
 // Nav bar: orbit / pan / zoom modes, fit, look at, display style, visibility, standard views.
 import * as THREE from '/twin/vendor/three.module.js';
 import { h, icon } from '../core/dom.js';
-import { menu } from '../ui/overlay.js';
 
 const S = 26; // half size, px
 // face: [label, normal n, local x (u)]; local y-down v = u × n (see the derivation in the commit)
@@ -75,27 +74,4 @@ export function createViewCube(host, scene) {
     e[1] = -e[1]; e[5] = -e[5]; e[9] = -e[9]; e[13] = -e[13]; // CSS y points down
     cube.style.transform = `matrix3d(${e.map(x => x.toFixed(5)).join(',')})`;
   });
-}
-
-const VIEW_ITEMS = [['top', 'Top', '1'], ['front', 'Front', '2'], ['right', 'Right', '3'], ['back', 'Back', '4'], ['left', 'Left', '5'], ['bottom', 'Bottom', '6'], ['iso', 'Iso (home)', '0']];
-
-export function createNavBar(host, scene, { onLookAt, layerItems }) {
-  let mode = 'orbit', display = 'shaded';
-  const modeBtn = (m, ic, label, key) => {
-    const b = h('button', { class: 'ib', type: 'button', 'aria-label': label, 'data-tip': label, 'data-key': key || null, 'aria-pressed': String(mode === m) }, icon(ic, 16));
-    b.addEventListener('click', () => { mode = m; scene.setNav(m); host.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === m))); });
-    b.dataset.mode = m;
-    return b;
-  };
-  const btn = (ic, label, fn, key) => h('button', { class: 'ib', type: 'button', 'aria-label': label, 'data-tip': label, 'data-key': key || null, onclick: fn }, icon(ic, 16));
-  const sep = () => h('span', { class: 'nb-sep' });
-  const displayB = btn('display', 'Display style', e => menu(['shaded', 'wire', 'xray'].map(s => ({ label: { shaded: 'Shaded', wire: 'Wireframe', xray: 'X-ray' }[s] + (s === display ? '  ✓' : ''), icon: 'display', run: () => { display = s; scene.setDisplay(s); } })), e.currentTarget));
-  const visB = btn('eye', 'Visibility', e => menu(layerItems().map(it => ({ label: `${it.on ? '✓ ' : '   '}${it.label}`, icon: 'eye', run: it.toggle })), e.currentTarget));
-  const viewsB = btn('cube', 'Standard views', e => menu(VIEW_ITEMS.map(([k, l, key]) => ({ label: l, key, icon: 'cube', run: () => scene.applyPose(k) })), e.currentTarget));
-  host.replaceChildren(
-    modeBtn('orbit', 'orbit', 'Orbit (drag)'), modeBtn('pan', 'pan', 'Pan (middle-drag)'), modeBtn('zoom', 'zoom', 'Zoom (wheel)'), sep(),
-    btn('fit', 'Fit', () => scene.applyPose(scene.pose === 'free' || scene.pose === 'follow' ? 'iso' : scene.pose), 'F'),
-    btn('lookat', 'Look at selection', onLookAt, 'Ctrl+L'),
-    btn('follow', 'Follow machine', () => scene.applyPose('follow')), sep(),
-    viewsB, displayB, visB);
 }

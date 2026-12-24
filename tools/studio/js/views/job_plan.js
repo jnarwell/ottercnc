@@ -4,17 +4,18 @@
 // test that would tighten the plan most becomes a Learn card; the numbers and the toolpath stay
 // under "Plan details", closed until asked for.
 import { h, icon, fmt } from '../core/dom.js';
-import { button } from '../ui/components.js';
+import { button, stepper } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
-import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults } from './flow_logic.js';
+import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults, holdQuestion } from './flow_logic.js';
 import { toast } from '../ui/overlay.js';
 import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
 import { trackFromPlan, colourFn } from '../ws/mfg_sim.js';
 import { bindWord } from '../ws/bindings.js';
-import { fmtTol } from '../ws/units.js';
+import { fmtTol, sizeText, lenUnit } from '../ws/units.js';
 import { forMaterial, missingTools } from '../ws/toollib.js';
 import { searchView, showRemoval } from './plan_extra.js';
+import { runSetup } from '../ui/setup.js';
 
 
 
@@ -27,13 +28,29 @@ export function planStep(app, job) {
   const mine = () => { const n = planRunKey(job.name(), job.setupId()); if (!runs.has(n)) runs.set(n, { tasks: {}, results: {}, err: null }); return runs.get(n); };
   const ownResults = () => ownPlanResults(mine().results, job.doc().job.plan);
 
+  let lastWhy = '';
   async function plan() {
+    if (job.lock()) return;
+    lastWhy = '';
     // a setup after the first is held by a fixture designed from the part as it is now (its
     // tolerances, the machine): design it again first, so the plan is made against the fixture
-    const s0 = job.doc().setups[0];
-    if (s0.held || s0.role === 'fixture') {
+    // the setups are made again on the server from the part as it is now: a fixture designed from
+    // its tolerances, and on a mill a part cut out through asks how it is held (intent/fixture.py)
+    if (!app.mock) {
       const fx = await job.fixtures();
       if (!fx) return;
+      const ask = fx.ask;
+      job.clearCards('plan:hold');
+      if (ask && !ask.answer && ask.setup === job.doc().setups[0].id) {
+        const got = await askHold(ask);
+        if (!got) {
+          lastWhy = 'the plan waits for how the part is held';
+          job.card({ key: 'plan:hold', kind: 'warn', title: 'The plan waits for one answer', text: 'The outline goes through the part: say how it is held and the plan is made for that.',
+            actions: [{ label: 'Answer', kind: 'primary', run: () => plan() }] });
+          job.paint();
+          return;
+        }
+      }
     }
     const doc = job.doc();
     const setup = doc.setups[0];
@@ -41,6 +58,7 @@ export function planStep(app, job) {
     job.clearCards('plan:fixture');
     if (why) {
       job.card({ key: 'plan:fixture', kind: 'bad', title: 'This setup cannot be held', text: why, actions: [{ label: 'Back to the part', run: () => job.go('part') }] });
+      lastWhy = why;
       return;
     }
     // the shop's tool library decides what the planner may use (Machines > Tool library)
@@ -50,10 +68,11 @@ export function planStep(app, job) {
     if (usable && !usable.length) {
       job.card({ key: 'plan:notools', kind: 'bad', title: 'No tool in your library suits this', text: `Nothing on your tool shelf can plan ${doc.job.material}: add a flat end mill or V-bit to the tool library, or check the counts.`,
         actions: [{ label: 'Open the tool library', kind: 'primary', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }] });
+      lastWhy = `nothing in your tool library can cut ${doc.job.material}`;
       return;
     }
     const { spec, skipped } = toJobSpec(setup, null, { tools: usable });
-    if (!spec.features.length) { job.card({ key: 'plan:none', title: 'Nothing to plan', text: 'The part has no features the planner knows yet.', actions: [{ label: 'Back to the part', run: () => job.go('part') }] }); return; }
+    if (!spec.features.length) { lastWhy = 'the part has no features the planner knows yet'; job.card({ key: 'plan:none', title: 'Nothing to plan', text: 'The part has no features the planner knows yet.', actions: [{ label: 'Back to the part', run: () => job.go('part') }] }); return; }
     const r = mine();
     r.results = {}; r.err = null;
     job.clearCards('plan:');
@@ -69,8 +88,36 @@ export function planStep(app, job) {
     }));
     const pickAlt = doc.job.priority || 'balanced';
     if (r.results[pickAlt]) choose(pickAlt, { quiet: true });
+    const got = r.results[pickAlt];
+    if (r.err) lastWhy = plainError(r.err);
+    else if (got && !got.ok) { const g = refusalGroups(got, job.doc())[0]; lastWhy = g ? refusalText(g) : 'the plan cannot hold everything'; }
     questions();
     job.paint();
+  }
+  /** one page in the setup frame: how a mill part whose outline goes through it is held. The answer is
+   *  kept with the job (features op "outline"), the setups are made from it, and the plan goes on. */
+  async function askHold(ask) {
+    const q = holdQuestion(ask, lenUnit());
+    const st = await runSetup(app, { id: 'job-outline-hold', title: 'Holding the part', state: { hold: null },
+      steps: [{ id: 'hold', title: q.title, line: q.line, body: { type: 'choice', key: 'hold', options: q.options },
+        canContinue: s => (s.hold ? true : 'Choose one.'), next: 'Plan it' }] });
+    if (!st || !st.hold) return false;
+    const r = await job.feature({ op: 'outline', hold: st.hold }, 'how the part is held');
+    return !!r;
+  }
+  // the Plan step plans by itself when it opens with nothing planned ("Make the plan" was a second
+  // press after "Plan it": UX inventory G19); once per part, so a refusal is not repeated in a loop
+  let autoFor = null;
+  function autoPlan() {
+    const doc = job.doc();
+    const r = mine();
+    if (job.lock() || !doc.job.material || !doc.setups[0].features.length || doc.setups[0].fixture && doc.setups[0].fixture.refused) return;
+    if (Object.keys(r.tasks).length || Object.keys(r.results).length || r.reloading) return;
+    if (doc.job.plan && doc.job.plan.plan_id && r.tried !== doc.job.plan.plan_id) return;   // reload() brings the kept plan back first
+    const key = `${planRunKey(job.name(), job.setupId())}|${JSON.stringify(doc.setups[0].features.map(f => [f.id, f.matters, f.depth]))}|${doc.job.material}`;
+    if (autoFor === key) return;
+    autoFor = key;
+    setTimeout(() => plan(), 0);
   }
   /** open each feature the plan cannot hold to the tolerance the planner says holds here, then plan again */
   async function loosen() {
@@ -119,7 +166,7 @@ export function planStep(app, job) {
       if (stack) acts.push({ label: 'Change the setup', kind: 'primary', run: () => job.go('setup') });
       else if (g.add || /Tool library|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open the tool library', kind: 'primary', run: openTools });
       if (canLoosen && /tighter than this machine|bends more/.test(g.text)) acts.push({ label: 'Loosen what matters', run: () => loosen() });
-      if (safer) acts.push({ label: 'Try Safest', run: () => choose('accurate') });
+      if (safer) acts.push({ label: 'Try safest', run: () => choose('accurate') });
       if (g.fids.length) acts.push({ label: 'Back to the part', run: () => job.go('part') });
       job.card({ key: `plan:err:${g.text}|${g.add || ''}`, kind: 'bad', title: g.fids.length > 1 ? `${g.fids.length} features cannot be planned` : 'This cannot be planned', text: refusalText(g), actions: acts });
     }
@@ -133,7 +180,7 @@ export function planStep(app, job) {
     const nt = res.next_test;
     if (nt && nt.test && nt.share_of_variance > 0.2) {
       const testId = String(nt.test).split(':')[1];
-      job.card({ key: 'plan:learn', title: 'One test would tighten this plan', text: `Your machine's ${paramWord(nt.param)} is ${({ default: 'a default value', estimated: 'an estimate', assumed: 'assumed' })[nt.confidence] || nt.confidence} and makes up ${Math.round(nt.share_of_variance * 100)} % of this plan's uncertainty. A Learn test on your machine would tighten the plan (and every plan after it).`,
+      job.card({ key: 'plan:learn', title: 'One test would tighten this plan', text: `Your machine's ${paramWord(nt.param)} is ${({ default: 'a typical value, not measured', estimated: 'an estimate', assumed: 'assumed' })[nt.confidence] || nt.confidence}. Measuring it would tighten this plan and every plan after it.`,
         actions: [{ label: 'Run the test', kind: 'primary', icon: 'wizard', run: () => { app.setTab('machines'); app.views.machines.select(job.doc().machine); setTimeout(() => app.views.machines.startTest(testId), 400); } }, { label: 'Not now', run: () => job.clearCards('plan:learn') }] });
     }
   }
@@ -145,6 +192,7 @@ export function planStep(app, job) {
     if (!doc.setups[0].features.length) return h('div', { class: 'empty' }, 'Bring the part in first.', button('Go to Part', { onClick: () => job.go('part') }));
     if (!doc.job.material) return h('div', { class: 'card warn' }, 'Pick the material at the top first: the plan depends on it.');
     const r = mine();
+    const lock = job.lock();
     const busy = Object.entries(r.tasks);
     const chosen = doc.job.plan;
     const stale = (doc.job.stale || []).includes('plan');
@@ -157,8 +205,9 @@ export function planStep(app, job) {
       const ts = busy.map(([, v]) => v.t).filter(Boolean);
       const t = { progress: ts.length ? ts.reduce((a, x) => a + (+x.progress || 0), 0) / ALTS.length : 0, stage: ts[0] ? ts[0].stage : 'starting', elapsed_s: ts[0] ? ts[0].elapsed_s : 0, eta_s: ts.length ? Math.max(...ts.map(x => +x.eta_s || 0)) : null };
       parts.push(taskBar(t, { label: 'Planning three ways', onCancel: () => busy.forEach(([, v]) => v.ctl && v.ctl.cancel()) }));
-    } else parts.push(h('div', { class: 'row' }, button(chosen ? 'Plan again' : 'Make the plan', { icon: 'solve', tip: 'Plans it three ways (fastest, balanced, safest); about a minute, nothing moves', kind: chosen && !stale && Object.keys(r.results).length ? '' : 'primary', onClick: plan }),
-      stale && chosen ? h('span', { class: 'badge warn' }, 'the part changed since this plan') : null));
+    } else parts.push(h('div', { class: 'row' }, button('Plan again', { icon: 'solve', tip: 'Plans it three ways (fastest, balanced, safest); about a minute, nothing moves', disabled: lock, kind: chosen && !stale && Object.keys(r.results).length ? '' : 'primary', onClick: plan }),
+      stale && chosen ? h('span', { class: 'badge warn' }, 'the part changed since this plan') : null,
+      lock ? h('span', { class: 'badge warn' }, lock) : null));
     if (r.err) parts.push(h('div', { class: 'card bad' }, `The planner refused: ${plainError(r.err)}`));
     // before the first plan: what goes into it, so the page says what pressing the button does (B9)
     if (!busy.length && !Object.keys(r.results).length) parts.push(inputsEl(doc));
@@ -170,7 +219,8 @@ export function planStep(app, job) {
         const none = !plannedChoices(res).length;
         const b = h('button', { class: `alt${chosen && chosen.alt === a ? ' on' : ''}${res.ok ? '' : ' bad'}`, type: 'button', 'data-alt': a },
           h('b', {}, label), h('span', { class: 'big mono' }, none ? 'no plan' : fmtSecs(res.predicted_time_s)), worst == null ? null : h('small', {}, `worst predicted error ${fmtTol(worst)}`), res.ok ? null : h('small', { class: 'bad' }, none ? 'nothing can be planned' : 'cannot hold everything'));
-        b.addEventListener('click', () => { choose(a); job.clearCards('plan:'); questions(); job.paint(); });
+        if (lock) b.disabled = true;
+        b.addEventListener('click', () => { if (job.lock()) return; choose(a); job.clearCards('plan:'); questions(); job.paint(); });
         return b;
       })));
       // say it when two of them came out as one plan, so the cards do not look broken
@@ -201,10 +251,11 @@ export function planStep(app, job) {
       const matName = (MATERIALS.find(m => m.value === doc.job.material) || { label: doc.job.material }).label;
       const typ = (res.warnings || []).find(x => /^this plan rests on default values/.test(x));
       parts.push(h('div', { class: 'planwords' }, h('h3', {}, `The plan (${(ALTS.find(x => x[0] === chosen.alt) || [])[1]})`, typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null),
-        h('p', {}, `Cut from ${matName}, a blank of at least ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm, ${doc.job.quantity > 1 ? `${doc.job.quantity} parts, ` : ''}about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
+        h('p', {}, `Cut from ${matName}, a blank of at least ${sizeText([st.x, st.y, st.z], app.units(), 1)}, about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
+        quantityEl(doc, res),
         h('ol', {}, planWords(res, doc).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
           refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, refusalText(g)))),
-        h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: res.ok ? '' : 'The plan cannot hold everything yet', onClick: () => job.go('setup') }))));
+        h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: job.lock() || (res.ok ? '' : 'The plan cannot hold everything yet'), onClick: () => job.openSetup() }))));
       // a part cut free with nothing under it and no tabs comes loose: offer the tabs (tools/intent/stack.py)
       const loose = ((res.stack || {}).loose || []).filter(fid => doc.setups[0].features.some(f => f.id === fid));
       if (loose.length) {
@@ -221,6 +272,13 @@ export function planStep(app, job) {
       parts.push(hoodEl(res, doc));
     } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${planSummary(chosen)}. The plan's moves are kept only while the job is open: plan again to see them and write the job.`));
     return h('div', { class: 'planview' }, parts);
+  }
+  // how many parts (UX inventory G4: it sat in the job bar, far from the only thing it changes)
+  function quantityEl(doc, res) {
+    const q = doc.job.quantity || 1;
+    const st = stepper({ value: q, step: 1, min: 1, max: 999, unit: 'parts', digits: 0, label: 'How many', width: '110px',
+      onChange: v => { job.setJob('quantity', j => ({ ...j, quantity: Math.max(1, Math.round(v)) })); job.paint(); } });
+    return h('div', { class: 'row qtyrow' }, h('span', { class: 'muted' }, 'How many'), st, q > 1 ? h('span', { class: 'muted' }, `about ${fmtSecs(res.predicted_time_s * q)} for all ${q}`) : null);
   }
   function inputsEl(doc) {
     const s0 = doc.setups[0];
@@ -242,6 +300,7 @@ export function planStep(app, job) {
     if (hood) d.open = true;
     d.addEventListener('toggle', () => { if (hood !== d.open) { hood = d.open; job.paint(); } });
     if (!d.open) return d;
+    d.append(h('ol', { class: 'plandetail' }, planWords(res, doc).filter(w => w.detail).map(w => h('li', {}, w.detail))));
     d.append(h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Tool', 'Dial', 'Depth/pass', 'Stepover', 'Feed', 'Time', 'Error', 'Chatter risk', 'Bound by'].map(x => h('th', {}, x))),
       plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, /^\d+$/.test(String(c.tool)) ? `T${c.tool}` : c.tool), h('td', { class: 'n' }, c.dial),
         h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.time_s)),
@@ -278,7 +337,11 @@ export function planStep(app, job) {
 
   return {
     get view() { return split ? 'split' : 'center'; },
-    render() { reload(); return render(); },
+    render() { reload(); autoPlan(); return render(); },
+    /** plan it now (Part's "Plan it", Setup's "plan again"): resolves when the three plans are in */
+    run: () => plan(),
+    /** why the last plan did not come out (one sentence), '' when it did */
+    why: () => lastWhy,
     leave() { split = false; previewPts = null; previewTrack = null; if (app.player.track && app.player.pause) app.player.pause(); if (removal) { removal = null; showRemoval(app, null, null, null, false); } for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
     drawing() {
       if (!previewPts) return {};

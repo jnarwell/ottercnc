@@ -39,12 +39,26 @@ def _url(host: str, port: int, path: str, tls: bool) -> str:
     return f"{'https' if tls else 'http'}://{h}:{int(port)}{path}"
 
 
+def bridge_words(host: str, port: int, exc) -> str:
+    """Why nothing answered, as one sentence a person can act on (never the socket error itself)."""
+    e = str(getattr(exc, "reason", exc))
+    if "nodename" in e or "Name or service" in e or "getaddrinfo" in e:
+        return f"{host} is not a computer name this computer can find. Type its IP address instead."
+    if "refused" in e.lower():
+        return (f"The computer at {host} answered, but studio-bridge is not running on port {port}. "
+                "Start it on the LinuxCNC computer, then try again.")
+    if "timed out" in e or "unreachable" in e.lower() or "No route" in e:
+        return f"Nothing answered at {host}. Check the address and that both computers are on the same network."
+    return f"No studio-bridge answered at {host}:{port}. Start it on the LinuxCNC computer, then try again."
+
+
 def probe(host: str, port: int = DEFAULT_PORT, tls: bool = False, timeout: float = 2.0) -> dict:
     try:
         with urllib.request.urlopen(_url(host, port, "/health", tls), timeout=timeout, context=_ctx(tls)) as r:  # noqa: S310
             h = json.loads(r.read(65536))
     except (OSError, ValueError) as exc:
-        return {"ok": False, "host": host, "port": int(port), "error": f"no studio-bridge at {host}:{port} ({exc})"}
+        # one plain sentence a person can act on; the socket's own words stay in "detail" for the log
+        return {"ok": False, "host": host, "port": int(port), "detail": str(exc), "error": bridge_words(host, port, exc)}
     if h.get("service") != "studio-bridge":
         return {"ok": False, "host": host, "port": int(port), "error": f"{host}:{port} answers, but it is not a studio-bridge"}
     return {"ok": True, "host": host, "port": int(port), **h}

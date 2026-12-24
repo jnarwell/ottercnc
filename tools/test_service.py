@@ -36,10 +36,13 @@ def test_connect_once_then_jog(svc):
     assert len(svc.fakes) == 1  # one port open for the whole session
 
 
-def test_second_connect_refused(svc):
+def test_second_connect_opens_nothing(svc):
+    """Connect while connected is a no-op: no second port is opened (it used to raise "already
+    connected", which every caller treated as success but logged as a 409)."""
     svc.connect()
-    with pytest.raises(SafetyAbort):
-        svc.connect()
+    epoch = svc.status()["epoch"]
+    svc.connect()
+    assert len(svc.fakes) == 1 and svc.status()["connected"] and svc.status()["epoch"] == epoch
 
 
 def test_jog_limits(svc):
@@ -157,14 +160,16 @@ def test_reconnect_forgets_homing(svc):
     assert not svc.status()["homed"]
 
 
-# ---- STOP and position: today's behaviour behind the single switch point (senders P13 is open)
-def test_stop_switch_point_defaults_to_forgetting_position():
+# ---- STOP and position: the switch is on (Jamie 2026-12-23, "capture place and carry it forward"),
+# and a stop keeps homing and work zero only when its record says clean (test_stoprec.py)
+def test_stop_switch_point_keeps_position_only_for_a_clean_record():
     import service
-    assert service.KEEP_POSITION_AFTER_STOP is False
-    assert service.stop_keeps_position(None) is False
+    assert service.KEEP_POSITION_AFTER_STOP is True
+    assert service.stop_keeps_position(None) is False  # no record: not known clean
 
 
 def test_stop_then_rearm_unhomes_and_forgets_work_zero(svc):
+    # FakeGrbl resets into Alarm (as a reset while moving would): not clean, so position is forgotten
     svc.connect()
     svc.unlock()
     svc.home()

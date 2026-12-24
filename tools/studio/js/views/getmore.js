@@ -73,8 +73,9 @@ export function openGetMore(app, { machine } = {}) {
   function intro() {
     const fam = FAMILY[g.family] || g.family;
     const offs = checks().filter(c => c.status === 'off' || c.status === 'unknown').length;
+    if (g.family === 'none') return [`Get more from ${g.name}`, 'OtterCNC has no link to this machine yet: connect it, then come back here to see what its controller offers.', null];
     return [`Get more from ${g.name}`,
-      `OtterCNC read this ${fam} just now. ${offs ? `${offs} thing${offs > 1 ? 's are' : ' is'} off or not known yet. The next pages show how to turn each one on at the machine.` : 'Everything it checks is on.'} OtterCNC only reads the machine: you make each change yourself.`,
+      `${offs ? `${offs} thing${offs > 1 ? 's' : ''} on this ${fam} ${offs > 1 ? 'are' : 'is'} off or not known yet. Each page shows how to turn one on at the machine.` : `Everything OtterCNC checks on this ${fam} is on.`} You make each change yourself.`,
       [h('div', { class: 'setup-list' }, checks().map((c, i) => h('button', { class: 'setup-found gm-row', type: 'button', onclick: () => go(i + 1) },
         h('div', { class: 'grow' }, h('b', {}, c.title), h('div', { class: 'setup-note' }, c.found)), badge(c.status))))]];
   }

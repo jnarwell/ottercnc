@@ -213,7 +213,7 @@ class Found:
             return (f"Nothing at {host}. Check the IP on the Haas (Settings > Network) "
                     "and that this computer is on the same network.")
         return (f"The Haas at {host} did not answer. On the Haas, {ENABLE_HELP['mdc']}, "
-                f"and turn MTConnect on ({ENABLE_HELP['mtconnect']}).")
+                f"and {ENABLE_HELP['mtconnect']}.")
 
     def public(self, host: str) -> dict:
         return {"ok": self.ok, "mtconnect": self.mtconnect, "mdc": self.mdc, "message": self.message(host),

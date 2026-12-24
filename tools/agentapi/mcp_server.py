@@ -39,7 +39,9 @@ INSTRUCTIONS = (
     "Never claim a cut or move happened until its approval status is 'executed'. Real cuts additionally "
     "need the person to confirm the spindle is on and the stock clamped. Coordinates are the machine's "
     "own (MPos, from homing; on a Grbl router homing is at back-right-top, so every axis is negative) "
-    "unless frame='work' (relative to work zero).")
+    "unless frame='work' (relative to work zero). When the person is in a setup on screen (first run, job "
+    "setup, a Learn test), studio_setup_status says where and studio_setup_act helps them through it; the person "
+    "confirms every page before the machine moves or cuts.")
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 PLAN = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
@@ -452,6 +454,34 @@ def build(client: Client) -> MCPServer:
         if action == "run_sim":
             return call(client.post, f"{base}/run", {"mode": "sim"})
         return call(client.post, f"{base}/abort", {"reason": reason or "agent"})
+
+    # ------------------------------------------------------------ the setup assistant (setup_relay.py)
+    @mcp.tool(annotations=READ)
+    def studio_setup_status() -> dict:
+        """Where the person is in a setup on screen (first run, add a machine, job setup, a Learn test):
+        flow, step, the page's title and line, its options (value, title) and what is selected, the field,
+        status (idle/running/waiting/done/met/error/stopped), error, live reading, what Continue needs
+        (continue_needs) and its label, and agent_may: for each verb, true or the reason it is the
+        person's. {open: false} when no setup is open. Read-only."""
+        return call(client.get, "/api/setup/status")
+
+    @mcp.tool(annotations=PLAN)
+    def studio_setup_act(verb: S.SetupVerb, arg: str | float | None = None) -> dict:
+        """Do one thing on the person's open setup page, exactly as its button does: 'choose' {arg: option
+        value}, 'toggle' {arg: tile value}, 'field' {arg: the text to type}, 'next' (Continue), 'back',
+        'later' (the page's skip link, e.g. Skip this test), 'retry' (Try again), 'cancel', 'close', 'help',
+        'goTo' {arg: step id}. Returns the new status. SAFETY: the person, not an assistant, confirms every
+        page before the machine moves or cuts (bed clear, path clear, clamped, start the test), starts
+        motion, approves a run, saves a result and answers a running test's questions: those are refused
+        (403) with the reason; tell the person what to press. Read studio_setup_status first."""
+        return call(client.post, "/api/setup/act", {"verb": verb, "arg": arg}, timeout=15)
+
+    @mcp.tool(annotations=READ)
+    def studio_setup_help_requests(since: int = 0, wait_s: Annotated[float, Field(ge=0, le=30)] = 0.0) -> dict:
+        """The times the person pressed Get help on a setup page, newest last, each with the page as it was
+        (the same fields as studio_setup_status). since: the last id you saw; wait_s: wait up to this long
+        for a new one. Read-only."""
+        return call(client.get, "/api/setup/help", timeout=wait_s + 10, since=since, wait=wait_s)
 
     # ------------------------------------------------------------ resources
     @mcp.resource("studio://machine/profile", name="machine-profile", mime_type="application/json",

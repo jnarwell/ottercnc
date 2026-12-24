@@ -159,8 +159,8 @@ export function controlWorkspace(app) {
     const cb = (id, label, kind = '') => button(label || C.command(id).short || C.command(id).label, { icon: C.command(id).icon, kind, disabled: C.why(id), onClick: () => C.run(id), tip: C.command(id).tip });
     const anySet = wz.some(v => v != null);
     return h('div', {},
-      h('div', { class: 'wzrow mono' }, ['X', 'Y', 'Z'].map((a, i) => h('span', { class: 'wz' }, h('b', { class: `ax-${a.toLowerCase()}` }, a), ` ${wz[i] == null ? 'not set' : fmtLen(wz[i], app.units(), 3)}`))),
-      h('div', { class: 'row wrap', style: { margin: '6px 0' } }, cb('studio.control.zeroxy', 'Zero XY here'), cb('studio.control.zeroz', 'Zero Z here'),
+      h('div', { class: 'wzrow' }, ['X', 'Y', 'Z'].map((a, i) => h('span', { class: 'wz' }, h('b', { class: `ax-${a.toLowerCase()}` }, a), ' ', wz[i] == null ? h('span', { class: 'muted' }, 'not set') : h('span', { class: 'num' }, fmtLen(wz[i], app.units(), 3))))),
+      h('div', { class: 'row wrap wzacts' }, cb('studio.control.zeroxy', 'Zero XY here'), cb('studio.control.zeroz', 'Zero Z here'),
         !anySet && t.zero_kept && t.homed && !C.why('studio.control.restorezero') ? cb('studio.control.restorezero', 'Restore last zero', 'ghost') : null));
   }
 

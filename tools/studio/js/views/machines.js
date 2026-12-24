@@ -51,8 +51,9 @@ export function machinesView(app) {
     const p = await app.get(`/api/learn/${st.machine}/profile`);
     const kind = p.ok && p.data ? p.data.kind : 'router';
     const ctl = encodeURIComponent((p.ok && p.data && p.data.controller) || '');   // LinuxCNC machines get their own tests
-    const [g, c, pg, pl] = await Promise.all([app.get(`/api/learn/${st.machine}/state`), app.get(`/api/learn/catalog?kind=${kind}&controller=${ctl}`), app.get(`/api/studio/machines/${st.machine}/page`),
-      app.get(`/api/tester/plan/${st.machine}`)]);
+    const [g, c, pg, pl, cf] = await Promise.all([app.get(`/api/learn/${st.machine}/state`), app.get(`/api/learn/catalog?kind=${kind}&controller=${ctl}`), app.get(`/api/studio/machines/${st.machine}/page`),
+      app.get(`/api/tester/plan/${st.machine}`), app.get(`/api/studio/machines/${st.machine}/configuration`)]);
+    st.conf = cf.ok ? cf.data : null;
     st.plan = pl.ok ? pl.data : null;
     st.profile = p.ok ? p.data : null;
     st.programme = g.ok ? g.data : null;
@@ -133,6 +134,10 @@ export function machinesView(app) {
     app.track('learn_start', id);
     try { await openLearnTest(app, st.machine, id, { onEnd: () => { st.view = st.view === 'plan' ? 'plan' : 'programme'; load(); } }); }
     catch (e) { toast(String(e.message || e), 'bad', { title: 'Tests' }); }
+  }
+  async function changeConfiguration() {
+    try { await app.openConfigure(st.machine, { onDone: () => { paintList(); load(); } }); }
+    catch (e) { toast(String(e.message || e), 'bad', { title: 'Change configuration' }); }
   }
   function showTools() { st.view = 'tools'; tools.load(); paint(); }
   C.register({ id: 'studio.learn.abort', ws: W, label: 'Abort this Learn session', short: 'Abort', icon: 'close', enabled: () => (open() ? '' : 'No open session'), run: abortSession });
@@ -280,8 +285,10 @@ export function machinesView(app) {
       h('div', { class: 'msum card' },
         h('div', { class: 'row between' }, h('h2', {}, caps ? caps.name : st.machine),
           h('div', { class: 'row' }, isActive ? null : button('Use in Control', { icon: 'control', onClick: async () => { await app.saveSettings({ active_machine: st.machine }); paintList(); paint(); } }),
+            mine && st.conf && (st.conf.configurable || []).length ? button('Change configuration', { icon: 'setup', kind: 'ghost', tip: 'Its size, spindle and add-ons: travel and spindle limits follow', onClick: () => changeConfiguration() }) : null,
             mine ? button('Get more from this machine', { icon: 'wizard', kind: 'ghost', tip: 'What this controller offers, what is turned off, and how to turn it on', onClick: () => app.openGetMore({ machine: st.machine }) }) : null, more)),
         h('div', { class: 'note' }, [caps && caps.kind, caps && (caps.controller || 'controller not set'), conn].filter(Boolean).join(' · ')),
+        st.conf && (st.conf.summary || []).length ? h('div', { class: 'note', 'data-config': '' }, st.conf.summary.map(r => r.value).join(' · ')) : null,
         h('p', { class: 'cando' }, canDo),
         h('div', { class: 'covm', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(ps.length), 'aria-valuenow': String(meas), 'aria-label': 'Values measured' },
           h('div', { class: 'mbar' }, h('i', { style: { width: `${Math.round(pct * 100)}%` } })), h('span', {}, `${meas} of ${ps.length} values measured`))),
@@ -334,7 +341,8 @@ export function machinesView(app) {
   }
   function plan() {
     const mine = (app.settings().machines || []).find(m => m.id === st.machine);
-    return planView(app, st.plan, mine ? mine.name : st.machine, planActions());
+    const conf = mine && st.conf && (st.conf.configurable || []).length ? { summary: st.conf.summary, onChange: () => changeConfiguration() } : null;
+    return planView(app, st.plan, mine ? mine.name : st.machine, planActions(), conf);
   }
   function testTitle(id) { const t = testOf(id); return t ? t.title : keyWords(id); }
   function equipName(id) { const e = st.catalog && (st.catalog.equipment || []).find(x => x.id === id); return e ? e.label : keyWords(id).toLowerCase(); }

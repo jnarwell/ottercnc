@@ -373,12 +373,249 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Values are the Grbl settings Sienci ships in gSender (its own sender) for the MK2 30x30. Sienci's spec page (resources.sienci.com/view/lmk2-mk2-specs/) refused automated reads, so it was not used. A LongMill on the SLB/grblHAL controller has 800 steps/mm: do not use this preset for one.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Values are the Grbl settings Sienci ships in gSender (its own sender) for the MK2 30x30. Sienci's spec page (resources.sienci.com/view/lmk2-mk2-specs/) refused automated reads, so it was not used. A LongMill on the SLB/grblHAL controller has 800 steps/mm: do not use this preset for one. Sizes 12x30, 30x30 and 48x30 (Sienci makes no MK2 12x12), routers and spindle, probing: the configure block (studioapi/configure.py), read 2026-12-24; Sienci ships no router, so none is preselected.",
  "sources": [
   {
    "field": "controller",
    "url": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js",
    "says": "the MK2 30x30 settings in gSender's grbl/ folder; the grblHAL (SLB) defaults differ ($100-$102=800, $112=4000, $122=750) and are not used here"
   }
- ]
+ ],
+ "configure": {
+  "model": "LongMill MK2",
+  "sub": "Sienci",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "12x30",
+      "title": "12x30",
+      "sub": "810 x 355 mm",
+      "footprint_mm": [
+       810,
+       355
+      ],
+      "id": "longmill-mk2-12x30",
+      "name": "Sienci LongMill MK2 12x30 (Grbl controller)",
+      "short": "LongMill 12x30",
+      "params": {
+       "travel_x_mm": {
+        "value": 810.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_12x30 \"$130: '810.000', $131: '355.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 355.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_12x30 \"$130: '810.000', $131: '355.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 120.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_12x30 \"$130: '810.000', $131: '355.000', $132: '120.000'\" (controller max travel $130-$132)"
+       }
+      }
+     },
+     {
+      "value": "30x30",
+      "title": "30x30",
+      "sub": "810 x 855 mm",
+      "footprint_mm": [
+       810,
+       855
+      ],
+      "id": "longmill-mk2-30x30",
+      "name": "Sienci LongMill MK2 30x30 (Grbl controller)",
+      "short": "LongMill 30x30",
+      "params": {
+       "travel_x_mm": {
+        "value": 810.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 \"$130: '810.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 855.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 \"$130: '810.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 120.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 \"$130: '810.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       }
+      }
+     },
+     {
+      "value": "48x30",
+      "title": "48x30",
+      "sub": "1270 x 855 mm",
+      "footprint_mm": [
+       1270,
+       855
+      ],
+      "id": "longmill-mk2-48x30",
+      "name": "Sienci LongMill MK2 48x30 (Grbl controller)",
+      "short": "LongMill 48x30",
+      "params": {
+       "travel_x_mm": {
+        "value": 1270.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_48x30 \"$130: '1270.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 855.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_48x30 \"$130: '1270.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 120.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_48x30 \"$130: '1270.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "makita",
+      "title": "Makita RT0701C",
+      "sub": "Dial 1-6, 10,000-30,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 10000.0,
+         "2": 12000.0,
+         "3": 17000.0,
+         "4": 22000.0,
+         "5": 27000.0,
+         "6": 30000.0
+        },
+        "source": "https://cdn.makitatools.com/apps/cms/doc/prod/RT0/647d7eb3-3b81-48d3-b5c1-3ae0fe4e121d_RT0701C_IM.pdf dial table 'Number 1 10,000 / 2 12,000 / 3 17,000 / 4 22,000 / 5 27,000 / 6 30,000 min-1'"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "1/4 in",
+        "source": "https://cdn.makitatools.com/apps/cms/doc/prod/RT0/647d7eb3-3b81-48d3-b5c1-3ae0fe4e121d_RT0701C_IM.pdf 'Collet chuck capacity 1/4\", 3/8\"'"
+       }
+      ]
+     },
+     {
+      "value": "autospin",
+      "title": "AutoSpin T1",
+      "sub": "Sienci router, 10,000-30,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 30000.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-routers-and-spindles.md 'It uses a 1-1/4HP motor and can run between 10,000 RPM to 30,000 RPM'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 10000,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-routers-and-spindles.md 'between 10,000 RPM to 30,000 RPM'"
+       }
+      ]
+     },
+     {
+      "value": "dewalt",
+      "title": "DeWALT DWP611",
+      "sub": "Dial 1-6, 16,000-27,000 rpm (71 mm mount)",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 16000.0,
+         "2": 18200.0,
+         "3": 20400.0,
+         "4": 22600.0,
+         "5": 24800.0,
+         "6": 27000.0
+        },
+        "source": "https://assets.dewalt.com/GLOBALBOM/QU/DWP611/1/Instruction_Manual/EN/N336740_DWP611.pdf Speed Selection Chart '1 16,000 / 2 18,200 / 3 20,400 / 4 22,600 / 5 24,800 / 6 27,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 16000,
+        "source": "https://assets.dewalt.com/GLOBALBOM/QU/DWP611/1/Instruction_Manual/EN/N336740_DWP611.pdf 'variable speed dial (C) with an infinite number of speeds between 16,000 and 27,000 RPM'"
+       }
+      ]
+     },
+     {
+      "value": "spindle15",
+      "title": "80 mm spindle, 1.5 kW",
+      "sub": "Sienci spindle kit, 7,500-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'Power: 1.5KW (2HP)'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 7500,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'Collet nut: ER20-A, M25x1.50mm'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "autozero",
+      "title": "AutoZero",
+      "sub": "Touch plate",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "touch plate",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-autozero.md 'All Sienci Labs machines are compatible with the AutoZero Touch Plate.'"
+       }
+      ]
+     },
+     {
+      "value": "tls",
+      "title": "Tool length sensor",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "tool-length sensor",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-tls.md '### LongMill and other CNCs' ('screw it into the wasteboard')"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

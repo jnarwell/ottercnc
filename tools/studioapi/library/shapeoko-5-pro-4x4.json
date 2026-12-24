@@ -373,7 +373,7 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the 5 Pro (the spec page gives step length .012 mm X/Y and .006 mm Z, a rounded figure, so steps/mm is left at the template).",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the 5 Pro (the spec page gives step length .012 mm X/Y and .006 mm Z, a rounded figure, so steps/mm is left at the template). Sizes, spindles and add-ons: the configure block (studioapi/configure.py), read 2026-12-24.",
  "sources": [
   {
    "field": "controller",
@@ -385,5 +385,252 @@
    "url": "https://my.carbide3d.com/gettingstarted/shapeoko51pro/",
    "says": "'Carbide Motion is the machine controller that operates your Shapeoko 5 Pro.'"
   }
- ]
+ ],
+ "configure": {
+  "model": "Shapeoko 5 Pro",
+  "sub": "Carbide 3D",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "2x2",
+      "title": "2x2",
+      "sub": "623 x 623 mm",
+      "footprint_mm": [
+       623,
+       623
+      ],
+      "id": "shapeoko-5-pro-2x2",
+      "name": "Shapeoko 5 Pro 2x2 (Carbide 3D)",
+      "short": "Shapeoko 5 Pro 2x2",
+      "params": {
+       "travel_x_mm": {
+        "value": 623.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 2x2 Machine Travel formatMM(635-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_y_mm": {
+        "value": 623.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 2x2 Machine Travel formatMM(635-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_z_mm": {
+        "value": 155.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 2x2 Machine Travel formatMM(635-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       }
+      }
+     },
+     {
+      "value": "4x2",
+      "title": "4x2",
+      "sub": "1237 x 623 mm",
+      "footprint_mm": [
+       1237,
+       623
+      ],
+      "id": "shapeoko-5-pro-4x2",
+      "name": "Shapeoko 5 Pro 4x2 (Carbide 3D)",
+      "short": "Shapeoko 5 Pro 4x2",
+      "params": {
+       "travel_x_mm": {
+        "value": 1237.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x2 Machine Travel formatMM(1249-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_y_mm": {
+        "value": 623.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x2 Machine Travel formatMM(1249-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_z_mm": {
+        "value": 155.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x2 Machine Travel formatMM(1249-12) x formatMM(635-12); Total Z Travel formatMM(165 - 10)"
+       }
+      }
+     },
+     {
+      "value": "4x4",
+      "title": "4x4",
+      "sub": "1237 x 1237 mm",
+      "footprint_mm": [
+       1237,
+       1237
+      ],
+      "id": "shapeoko-5-pro-4x4",
+      "name": "Shapeoko 5 Pro 4x4 (Carbide 3D)",
+      "short": "Shapeoko 5 Pro 4x4",
+      "params": {
+       "travel_x_mm": {
+        "value": 1237.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x4 Machine Travel formatMM(1249-12) x formatMM(1249-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_y_mm": {
+        "value": 1237.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x4 Machine Travel formatMM(1249-12) x formatMM(1249-12); Total Z Travel formatMM(165 - 10)"
+       },
+       "travel_z_mm": {
+        "value": 155.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source: Size 4x4 Machine Travel formatMM(1249-12) x formatMM(1249-12); Total Z Travel formatMM(165 - 10)"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "ccr",
+      "title": "Carbide Compact Router",
+      "sub": "Dial 1-6, about 11,000-31,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 11000.0,
+         "2": 13500.0,
+         "3": 18250.0,
+         "4": 24500.0,
+         "5": 29250.0,
+         "6": 31000.0
+        },
+        "source": "https://carbide3d.com/hub/docs/carbide-compact-router/ and https://shop.carbide3d.com/products/carbide-compact-router 'RPM Settings Dial Value Approximate RPM 1 11,000 2 13,500 3 18,250 4 24,500 5 29,250 6 31,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "rpm range",
+        "value": "12,000-30,000 rpm",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router 'RPM Range 12,000 - 30,000' (Carbide publishes no wattage)"
+       },
+       {
+        "what": "collet",
+        "value": "1/4 in and 1/8 in (or the ER-11 model, 1/4 in max)",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router '.25 inch factory collet', 'Precision Collet Set, which includes a 1/4\" and 1/8\" collet'; https://shop.carbide3d.com/products/er11-compact-router ER-11, 'Other than the collets, there is no difference.'"
+       }
+      ]
+     },
+     {
+      "value": "vfd65",
+      "title": "65 mm VFD spindle",
+      "sub": "1.2 kW, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       },
+       "spindle_power_w": {
+        "value": 1200.0,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       },
+       {
+        "what": "collet",
+        "value": "ER16 (ER-11 on kits before May 2025)",
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Collet Type: ER16' (since May 2025); https://guides.carbide3d.com/files/pdf/VFD_Spindle_Kit_v1.pdf earlier kit 'Uses ER-11 collets'"
+       }
+      ]
+     },
+     {
+      "value": "vfd80",
+      "title": "80 mm VFD spindle",
+      "sub": "2.2 kW, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://guides.carbide3d.com/files/manuals/80mm-vfd-v1.pdf '80mm Water-cooled 2.2kW spindle ... 8k - 24k RPM'; 'This spindle is for Shapeoko 5 Pro and Shapeoko 5.1 Pro Only!' (shop.carbide3d.com/products/vfd-spindle-80mm)"
+       },
+       "spindle_power_w": {
+        "value": 2200.0,
+        "source": "https://guides.carbide3d.com/files/manuals/80mm-vfd-v1.pdf '80mm Water-cooled 2.2kW spindle ... 8k - 24k RPM'; 'This spindle is for Shapeoko 5 Pro and Shapeoko 5.1 Pro Only!' (shop.carbide3d.com/products/vfd-spindle-80mm)"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://guides.carbide3d.com/files/manuals/80mm-vfd-v1.pdf '80mm Water-cooled 2.2kW spindle ... 8k - 24k RPM'; 'This spindle is for Shapeoko 5 Pro and Shapeoko 5.1 Pro Only!' (shop.carbide3d.com/products/vfd-spindle-80mm)"
+       },
+       {
+        "what": "collet",
+        "value": "ER-20, up to 1/2 in",
+        "source": "https://guides.carbide3d.com/files/manuals/80mm-vfd-v1.pdf 'Uses ER-20 collets Maximum cutter diameter: 1/2\" / 12mm'"
+       }
+      ]
+     },
+     {
+      "value": "other",
+      "title": "Another 65 mm router",
+      "sub": "Makita RT0701C and similar: typical dial speeds",
+      "icon": "fc-router"
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "bitsetter"
+    ],
+    "options": [
+     {
+      "value": "bitsetter",
+      "title": "BitSetter",
+      "sub": "Included with the 5.1 Pro",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "standard on the 5.1 Pro",
+        "source": "https://shop.carbide3d.com/products/shapeoko5 'Shapeoko 5.1 Pro includes BitSetter'"
+       }
+      ]
+     },
+     {
+      "value": "bitzero",
+      "title": "BitZero",
+      "sub": "Touch probe",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "optional",
+        "value": "BitZero V2",
+        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero is an optional accessory ... compatible with all Shapeoko machines'"
+       }
+      ]
+     },
+     {
+      "value": "sweepy",
+      "title": "Sweepy Pro",
+      "sub": "Dust boot: Z travel 140 mm",
+      "icon": "fl-box",
+      "params": {
+       "travel_z_mm": {
+        "value": 140.0,
+        "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/ page source 'Total Z Travel (With Sweepy Pro)' formatMM(150 - 10) = 140 mm"
+       }
+      }
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

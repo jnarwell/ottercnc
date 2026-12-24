@@ -3,7 +3,7 @@
 // yet opens only its connect page. All of them run in the setup assistant (js/ui/setup.js).
 import { runSetup } from '../ui/setup.js';
 import { firstRunFlow } from '../flows/firstrun.js';
-import { machinePages, linkedLine } from '../flows/machine.js';
+import { machinePages, linkedLine, configureFlow } from '../flows/machine.js';
 
 async function context(app) {
   const [lib, desk, tester, tools] = await Promise.all([app.get('/api/studio/library'), app.get('/api/desktop'), app.get('/api/tester'), app.get('/api/tools')]);
@@ -48,4 +48,15 @@ export async function openAddMachine(app, opts = {}) {
     onDone(s) { app.reenter(); if (s.added && app.views && app.views.machines && app.views.machines.select) app.views.machines.select(s.added); },
   };
   return runSetup(app, tracked(app, flow, 'add_machine_step'));
+}
+
+/** Change configuration (Machines, on a machine's page): its model, then the size, spindle and
+ *  add-on pages, then the values they set are written to the machine (a measured value is kept) */
+export async function openConfigure(app, machineId, opts = {}) {
+  const [lib, cur] = await Promise.all([app.get('/api/studio/library'), app.get(`/api/studio/machines/${encodeURIComponent(machineId)}/configuration`)]);
+  if (!cur.ok) throw new Error(cur.error);
+  const m = (app.settings().machines || []).find(x => x.id === machineId) || { id: machineId, name: machineId };
+  const flow = configureFlow(app, { library: lib.ok ? lib.data.profiles || [] : [], current: cur.data, machine: m });
+  const withDone = { ...flow, onDone(s) { if (opts.onDone) opts.onDone(s); } };
+  return runSetup(app, tracked(app, withDone, 'configure_step'));
 }

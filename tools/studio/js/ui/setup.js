@@ -12,7 +12,8 @@
 //                    (ctx = { app, state, refresh() }: refresh asks canContinue again when the machine changed)
 //                    | { reading: { unit, label?, digits?, key? } }  (optional; most pages have none; key: shows state[key]
 //                      on a page with no wait action)
-//           body?:   { type: 'choice', key, options: [{ value, title, sub?, icon?, note? }], grid? }
+//           body?:   { type: 'choice', key, options: [{ value, title, sub?, icon?, note?, footprint?: [x, y] }], grid? }
+//                    (footprint: a size tile drawn as its bed, X x Y, to one scale across the grid)
 //                  | { type: 'tiles',  key, options: [{ value, title, icon?, only? }], min? }   (only: 'None of these')
 //                    options may be a function (state) -> [...]: the page redraws when the list changes
 //                    (found machines). note: a line in the list that cannot be chosen ("Looking…").
@@ -761,9 +762,10 @@ export function runSetup(app, flow) {
     const opts = optionsOf(b, runner.state);
     const cols = tileCols(opts.length);
     const grid = h('div', { class: `sa-tiles sa-grid n${cols}`, role: 'radiogroup', tabindex: '-1', 'aria-labelledby': 'sa-title' });
+    const big = Math.max(1, ...opts.filter(o => o.footprint).map(o => Math.max(...o.footprint)));
     const tiles = opts.map(o => {
       const t = h('button', { class: 'sa-tile', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-value': String(o.value) },
-        o.icon ? icon(o.icon, 32) : null, h('b', {}, o.title), o.sub ? h('small', {}, o.sub) : null);
+        o.footprint ? footprintEl(o.footprint, big) : o.icon ? icon(o.icon, 32) : null, h('b', {}, o.title), o.sub ? h('small', {}, o.sub) : null);
       t.addEventListener('click', () => runner.choose(o.value));
       t.addEventListener('dblclick', () => { runner.choose(o.value); runner.next(); });
       return t;
@@ -779,6 +781,13 @@ export function runSetup(app, flow) {
     grid.append(...tiles);
     paintBody = () => tiles.forEach((t, i) => t.setAttribute('aria-checked', String(opts[i].value === runner.state[b.key])));
     return grid;
+  }
+
+  /** a size tile's picture: the bed's X x Y drawn to one scale across the page's sizes */
+  function footprintEl([x, y], big) {
+    const box = 40;   // the largest size fills this square (px); the rest to the same scale
+    return h('span', { class: 'sa-bed', 'aria-hidden': 'true' },
+      h('i', { style: { width: `${Math.max(6, Math.round(box * x / big))}px`, height: `${Math.max(6, Math.round(box * y / big))}px` } }));
   }
 
   /** after Get help: one sentence. Assistant on: it sees this page; off: how to connect one, and the switch */

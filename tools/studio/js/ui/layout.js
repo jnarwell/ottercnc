@@ -25,7 +25,7 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
     $('body').classList.toggle('no-browser', !flags.browser);
     $('body').classList.toggle('no-inspector', !flags.inspector);
     $('app').classList.toggle('dock-collapsed', !flags.dock);
-    root.style.setProperty('--dock-now', `${!flags.dock ? 28 : sizes.dock}px`); // the toast lane sits above the dock
+    root.style.setProperty('--dock-now', `${!flags.dock ? 32 : sizes.dock}px`); // the toast lane sits above the dock
     window.dispatchEvent(new Event('resize'));
   }
 

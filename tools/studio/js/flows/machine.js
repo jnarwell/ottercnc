@@ -5,7 +5,8 @@
 //
 //   machinePages(app, ctx) -> [step...]     ctx = { library, desk, caps, existing? }
 //
-// State keys: machine (preset key | template-<kind> | 'import'), connect ('usb:<port>' | 'lcnc:<host>:<port>'
+// State keys: machine (preset key | template-<kind> | 'import'), cfg_size / cfg_spindle / cfg_addons
+// (the model's configuration, configPages), connect ('usb:<port>' | 'lcnc:<host>:<port>'
 // | 'haas' | 'lcnc' | 'sim' | 'later'), host, code, found (GET /api/discover), and what the link page
 // did: added (machine id), addedName, linked ('usb' | 'sim' | 'haas' | 'lcnc' | 'later' | 'restart').
 import { plainError } from '../core/humane.js';
@@ -17,16 +18,104 @@ const KIND_ICON = { router: 'fc-router', mill: 'fc-mill', lathe: 'fc-lathe' };
 const KIND_WORD = { router: 'router', mill: 'mill', lathe: 'lathe' };
 const FW = { grblhal: 'grblHAL', fluidnc: 'FluidNC', grbl: 'Grbl' };
 
-/** the machine grid: the presets, then "another router / mill / lathe", then a profile file */
+/** the machine grid: the presets, then "another router / mill / lathe", then a profile file. A
+ *  preset with configurations is shown by its model ("Shapeoko 4"); its size comes on the next page */
 export function machineOptions(library) {
   const lib = (library || []).filter(p => KIND_ICON[p.kind]);
   const presets = lib.filter(p => p.source !== 'template').map(p => {
-    const title = shortOf(p), sub = p.sub || '';
+    const title = p.model || shortOf(p), sub = p.sub || '';
     return { value: p.key, title, sub, icon: KIND_ICON[p.kind] };
   });
   const generic = ['router', 'mill', 'lathe'].map(k => lib.find(p => p.key === `template-${k}`)).filter(Boolean)
     .map(p => ({ value: p.key, title: `Another ${KIND_WORD[p.kind]}`, sub: 'Typical values', icon: KIND_ICON[p.kind] }));
   return [...presets, ...generic, { value: 'import', title: 'From a profile file', sub: 'Exported from OtterCNC', icon: 'fl-arrow-import' }];
+}
+
+// ------------------------------------------------------------------ configuration (size, spindle, add-ons)
+// A preset's configure block (GET /api/studio/library: configure.axes, studioapi/configure.py): one
+// page per axis that varies for the chosen model, answers kept as state cfg_<axis>.
+export const AXES = ['size', 'spindle', 'addons'];
+// each page's title and its one sentence (a library file may word its own)
+const AXIS_WORDS = {
+  size: ['Which size is it?', 'Its travel comes from the size; each bed is drawn to the same scale.'],
+  spindle: ['Which spindle does it have?', 'Its speed range and power set the speeds plans may use.'],
+  addons: ['What else is fitted?', 'A tool setter or probe is recorded on the machine and added to your shop.'],
+};
+export const cfgKey = k => `cfg_${k}`;
+const axisOf = (pre, k) => ((pre && pre.configure && pre.configure.axes) || []).find(a => a.key === k) || null;
+const onlyOf = a => new Set(a.options.filter(o => o.only).map(o => o.value));
+/** the answers so far as the server's config ({size: 'xl', spindle: 'ccr', addons: ['bitsetter']}) */
+export function configOf(pre, s) {
+  if (!pre || !pre.configure) return null;
+  const out = {};
+  for (const a of pre.configure.axes) {
+    const v = s[cfgKey(a.key)];
+    if (v == null || !axisShown(pre, a.key, s)) continue;   // an axis with one option: the server fills it
+    if (a.multi) { if (Array.isArray(v)) { const ok = new Set(axisOptions(pre, a.key, s).map(o => o.value)); out[a.key] = v.filter(x => ok.has(x) && !onlyOf(a).has(x)); } }
+    else if (axisOptions(pre, a.key, s).some(o => o.value === v)) out[a.key] = v;
+  }
+  return out;
+}
+const answersBefore = (pre, k, s) => {
+  const before = {};
+  for (const b of pre.configure.axes) { if (b.key === k) break; before[b.key] = s[cfgKey(b.key)]; }
+  return before;
+};
+const matches = (when, before) => Object.entries(when || {}).every(([ak, allowed]) => allowed.includes(before[ak]));
+/** an axis's options for the answers so far (a spindle sold only with some sizes) */
+export function axisOptions(pre, k, s) {
+  const a = axisOf(pre, k);
+  if (!a) return [];
+  const before = answersBefore(pre, k, s);
+  return a.options.filter(o => matches(o.when, before));
+}
+/** the manufacturer's standard for the answers so far (defaults_when, then default), or null */
+export function axisDefault(pre, k, s) {
+  const a = axisOf(pre, k);
+  if (!a) return null;
+  const before = answersBefore(pre, k, s);
+  const d = (a.defaults_when || []).find(x => matches(x.when, before));
+  return d ? d.value : a.default ?? null;
+}
+/** the page for this axis is shown: the model has it and more than one option to choose from */
+export const axisShown = (pre, k, s) => axisOptions(pre, k, s).length > 1;
+/** the machine's name for the answers: the size's short name ("Shapeoko 4 XXL"), else the preset's */
+export function configuredShort(pre, s) {
+  const a = axisOf(pre, 'size');
+  const o = a && a.options.find(x => x.value === s[cfgKey('size')]);
+  return (o && o.short) || shortOf(pre);
+}
+/** the configuration pages, for whichever model state.machine names (library rows by key) */
+/** a size tile's second line: its bed in the person's units, then any note the maker's spec carries
+ *  past the dimensions ("Serial ML, from Dec 2025", "R8"), so every size reads the same way */
+export function sizeSub(o, units = 'mm') {
+  const f = o.footprint_mm;
+  const note = String(o.sub || '').replace(/^[\d.]+\s*"?\s*x\s*[\d.]+\s*"?(\s*x\s*[\d.]+\s*"?)?\s*(mm|in)?\s*,?\s*/, '');
+  if (!Array.isArray(f)) return o.sub || '';
+  const n = v => (units === 'in' ? String(Math.round(v / 25.4 * 10) / 10) : String(Math.round(v)));
+  const dims = `${n(f[0])} x ${n(f[1])} ${units === 'in' ? 'in' : 'mm'}`;
+  return note ? `${dims}, ${note}` : dims;
+}
+
+export function configPages(presetOf, units = () => 'mm') {
+  return AXES.map(k => ({
+    id: `cfg-${k}`,
+    title: s => (axisOf(presetOf(s), k) || {}).title || AXIS_WORDS[k][0],
+    line: s => (axisOf(presetOf(s), k) || {}).line || AXIS_WORDS[k][1],
+    when: s => axisShown(presetOf(s), k, s),
+    enter(c) {   // the manufacturer's single standard comes chosen; nothing is chosen where they offer a choice
+      const pre = presetOf(c.state), a = axisOf(pre, k), cur = c.state[cfgKey(k)];
+      if (!a) return;
+      const vals = axisOptions(pre, k, c.state).map(o => o.value);
+      const d = axisDefault(pre, k, c.state);
+      if (a.multi) { if (!Array.isArray(cur) || cur.some(v => !vals.includes(v))) c.set({ [cfgKey(k)]: Array.isArray(d) ? d.filter(v => vals.includes(v)) : [] }); return; }
+      if (!vals.includes(cur)) c.set({ [cfgKey(k)]: d != null && vals.includes(d) ? d : null });
+    },
+    body: k === 'addons'
+      ? { type: 'tiles', key: cfgKey(k), options: s => axisOptions(presetOf(s), k, s).map(o => ({ value: o.value, title: o.title, sub: o.sub, icon: o.icon, only: o.only })) }
+      : { type: 'choice', key: cfgKey(k), grid: k === 'size',
+        options: s => axisOptions(presetOf(s), k, s).map(o => ({ value: o.value, title: o.title, sub: k === 'size' ? sizeSub(o, units()) : o.sub, icon: o.icon, footprint: o.footprint_mm })) },
+  }));
 }
 
 /** the chosen preset's library row (null for a profile file) */
@@ -87,7 +176,7 @@ export function machinePages(app, ctx) {
   const { library, caps = {}, desk = {}, existing = null } = ctx;
   const preset = s => presetOf(library, s.machine);
   const kindOf = s => (existing && existing.kind) || (preset(s) || {}).kind || s.importedKind || 'router';
-  const nameOf = s => s.addedName || (existing && existing.name) || shortOf(preset(s)) || 'your machine';
+  const nameOf = s => s.addedName || (existing && existing.name) || configuredShort(preset(s), s) || 'your machine';
   const settings = () => app.settings() || {};
   const replaceEntry = async (id, conn) => {   // a machine already in the list gets its link (no second copy)
     const ms = (settings().machines || []).map(m => (m.id === id ? { ...m, connection: conn } : m));
@@ -116,8 +205,8 @@ export function machinePages(app, ctx) {
       const conn = { kind: 'serial', port, firmware: p.family || 'grbl' };
       if (target(s)) { await replaceEntry(target(s), conn); c.set({ added: target(s), linked: 'usb' }); return; }
       const pre = preset(s);
-      const r = await app.post('/api/studio/machines', { from: 'serial', name: pre ? shortOf(pre) : `${FW[p.family] || 'Grbl'} machine`,
-        kind: kindOf(s), port, firmware: p.family || 'grbl', ...(pre && pre.source !== 'template' ? { key: pre.key } : {}) });
+      const r = await app.post('/api/studio/machines', { from: 'serial', name: pre ? configuredShort(pre, s) : `${FW[p.family] || 'Grbl'} machine`,
+        kind: kindOf(s), port, firmware: p.family || 'grbl', ...(pre && pre.source !== 'template' ? { key: pre.key, config: configOf(pre, s) } : {}) });
       if (!r.ok) fail(r.error);
       app.set({ settings: r.data });
       await app.saveSettings({ active_machine: r.data.added });
@@ -137,9 +226,9 @@ export function machinePages(app, ctx) {
       app.set({ settings: r.data });
       // the machine chosen on the grid is kept too, not connected yet, so the answer is not lost
       const pre = preset(s);
-      if (pre && !existing && !s.importedId && !(r.data.machines || []).some(m => m.name === pre.name || m.name === shortOf(pre))) {
-        const r2 = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: shortOf(pre) });
-        if (r2.ok) { app.set({ settings: r2.data }); c.set({ kept: shortOf(pre) }); }
+      if (pre && !existing && !s.importedId && !(r.data.machines || []).some(m => m.name === pre.name || m.name === configuredShort(pre, s))) {
+        const r2 = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: configuredShort(pre, s), config: configOf(pre, s) });
+        if (r2.ok) { app.set({ settings: r2.data }); c.set({ kept: configuredShort(pre, s) }); }
       }
       await app.saveSettings({ active_machine: r.data.added });
       c.say('Connecting to the simulator…');
@@ -190,9 +279,9 @@ export function machinePages(app, ctx) {
     if (s.importedId) { await makeActive(s.importedId); c.set({ added: s.importedId, linked: 'later' }); return; }
     const pre = preset(s);
     if (!pre) { c.set({ linked: 'none' }); return; }
-    const have = (settings().machines || []).find(m => m.name === pre.name || m.name === shortOf(pre));
+    const have = (settings().machines || []).find(m => m.name === pre.name || m.name === configuredShort(pre, s));
     if (have) { await makeActive(have.id); c.set({ added: have.id, addedName: have.name, linked: 'later' }); return; }
-    const r = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: shortOf(pre) });
+    const r = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: configuredShort(pre, s), config: configOf(pre, s) });
     if (!r.ok) fail(r.error);
     app.set({ settings: r.data });
     await makeActive(r.data.added);
@@ -204,6 +293,7 @@ export function machinePages(app, ctx) {
     { id: 'machine', title: 'What machine do you have?', line: 'OtterCNC starts from its published specs and measures the rest with you.',
       when: () => !existing,
       body: { type: 'choice', grid: true, key: 'machine', options: machineOptions(library) } },
+    ...configPages(s => (existing ? null : preset(s)), () => (app.units ? app.units() : 'mm')),
     { id: 'import', title: 'Bring over a machine profile', line: 'Choose the profile or bundle file you exported from OtterCNC on another computer.',
       when: s => !existing && s.machine === 'import',
       visual: { icon: 'fl-arrow-import' },
@@ -267,4 +357,43 @@ export function linkedLine(s, name) {
     case 'restart': return 'OtterCNC restarts on the machine you chose.';
     default: return 'Add your machine any time from Machines.';
   }
+}
+
+/** the answer to Change configuration, in a sentence: what was set, and what was kept */
+export function configuredLine(r) {
+  if (!r) return '';
+  const n = (r.changed || []).length;
+  const set = n ? `${n} value${n === 1 ? '' : 's'} set from the published specs` : 'Nothing to change: it already matched';
+  const kept = (r.kept || []).length ? `; measured ${r.kept.map(k => KEY_WORDS[k] || k.replace(/_/g, ' ')).join(', ')} kept` : '';
+  return `${set}${kept}.`;
+}
+const KEY_WORDS = { travel_x_mm: 'travel X', travel_y_mm: 'travel Y', travel_z_mm: 'travel Z', spindle_max_rpm: 'top speed',
+  spindle_power_w: 'spindle power', spindle_dial_rpm: 'dial speeds', max_rate_x_mm_min: 'rapid X', max_rate_y_mm_min: 'rapid Y', max_rate_z_mm_min: 'rapid Z' };
+
+/** Change configuration on a machine already added: its model (the presets of its kind that have
+ *  configurations), the size, spindle and add-on pages, then the values are written */
+export function configureFlow(app, { library, current, machine }) {
+  const lib = (library || []).filter(p => p.configure && (current.configurable || []).includes(p.key));
+  const pre = s => presetOf(lib, s.machine);
+  const state = { machine: lib.some(p => p.key === current.key) ? current.key : lib.length === 1 ? lib[0].key : null };
+  for (const [k, v] of Object.entries(current.choice || {})) state[cfgKey(k)] = v;
+  return {
+    id: 'configure', title: `Configure ${machine.name}`, state,
+    steps: [
+      { id: 'machine', title: 'Which model is it?', line: 'Its size, spindle and add-ons come next.',
+        body: { type: 'choice', grid: true, key: 'machine', options: machineOptions(lib).filter(o => lib.some(p => p.key === o.value)) } },
+      ...configPages(pre, () => (app.units ? app.units() : 'mm')),
+      { id: 'apply', title: `Updating ${machine.name}`, line: 'Travel and spindle limits come from the published specs; nothing on the machine moves.',
+        visual: { icon: 'fl-settings' },
+        action: { kind: 'run', working: 'Updating…', done: 'Updated.',
+          async run(c) {
+            const r = await app.post(`/api/studio/machines/${encodeURIComponent(machine.id)}/configuration`, { key: c.state.machine, config: configOf(pre(c.state), c.state) });
+            if (!r.ok) fail(r.error);
+            app.set({ settings: r.data.settings });
+            c.set({ result: { changed: r.data.changed, kept: r.data.kept, name: r.data.name } });
+          } } },
+      { id: 'done', title: s => `${(s.result && s.result.name) || machine.name} is updated`, line: s => configuredLine(s.result), next: 'Done', noBack: true,
+        visual: { icon: 'fl-checkmark-circle-filled' } },
+    ],
+  };
 }

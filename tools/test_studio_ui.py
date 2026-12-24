@@ -224,7 +224,21 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         _setup_page(p, "What machine do you have?")
         assert p.pg.locator(".sa .sa-tile").count() >= 8, "a picture grid, not a list"
         assert p.pg.locator(".sa .sa-tile:has-text('Another router')").count() == 1
-        p.pg.click(".sa .sa-tile:has-text('Shapeoko 4 XL')")
+        p.pg.click(".sa .sa-tile:has-text('Shapeoko 4')")
+        _setup_continue(p)
+
+        # machine -> configuration: size (beds drawn to scale), spindle, add-ons
+        _setup_page(p, "Which size is it?")
+        assert p.pg.locator(".sa .sa-tile .sa-bed i").count() == 3, "each size draws its bed"
+        assert p.pg.locator('.sa .sa-tile[aria-checked="true"]').count() == 0, "no size is the standard one"
+        p.pg.click(".sa .sa-tile:has-text('XL'):not(:has-text('XXL'))")
+        _setup_continue(p)
+        _setup_page(p, "Which spindle does it have?")
+        p.pg.click(".sa .sa-row:has-text('Carbide Compact Router')")
+        _setup_continue(p)
+        _setup_page(p, "What else is fitted?")
+        assert p.pg.locator('.sa .sa-tile[aria-pressed="true"]:has-text("BitSetter")').count() == 1, "current machines ship with one"
+        p.pg.click(".sa .sa-tile:has-text('None of these')")
         _setup_continue(p)
 
         _setup_page(p, "Connect your machine")

@@ -26,7 +26,7 @@ import { controlWorkspace } from './ws/control.js';
 import { machinesView } from './views/machines.js';
 import { jobView } from './views/job.js';
 import { lockedView } from './views/locked.js';
-import { openFirstRun, openAddMachine } from './views/firstrun.js';
+import { openFirstRun, openAddMachine, openConfigure } from './views/firstrun.js';
 import { openGetMore } from './views/getmore.js';
 import { openAssistant } from './views/assistant.js';
 import { openSettings } from './views/settings.js';
@@ -116,6 +116,7 @@ export async function start({ mock }) {
     },
     openFirstRun: opts => openFirstRun(app, opts),
     openAddMachine: opts => openAddMachine(app, opts),
+    openConfigure: (id, opts) => openConfigure(app, id, opts),
     openGetMore: opts => openGetMore(app, opts),
     openAssistant: () => openAssistant(app),
     openSettings: opts => openSettings(app, opts),

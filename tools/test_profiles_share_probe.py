@@ -128,7 +128,7 @@ def test_probe_entry_is_configurable_and_probing_stays_off(server):  # noqa: F81
     # the machine service still refuses probing whatever the profile says
     import service
     assert service.probe_why()
-    assert "Machines" in service.probe_why()
+    assert "G38.2" in service.probe_why()  # the reason names the move it never sends
 
 
 def test_the_same_profile_file_twice_finds_the_machine_and_says_its_name(server):  # noqa: F811

@@ -373,12 +373,264 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Elite figures from Onefinity's compare page (one column for all Elite sizes; Journeyman row for X/Y). XY is the published cutting area; Z is the published Z travel.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Elite figures from Onefinity's compare page (one column for all Elite sizes; Journeyman row for X/Y). XY is the published cutting area; Z is the published Z travel. Sizes Woodworker, Journeyman and Foreman, spindles (Makita, Redline) and probing: the configure block (studioapi/configure.py), read 2026-12-24; Onefinity ships no spindle, so none is preselected.",
  "sources": [
   {
    "field": "controller",
    "url": "https://www.onefinitycnc.com/compare-product",
    "says": "Controller Type: 'Redline CNC Controller powered by Realtime CNC motion software'"
   }
- ]
+ ],
+ "configure": {
+  "model": "Onefinity Elite",
+  "sub": "Onefinity (Gen 2)",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "woodworker",
+      "title": "Woodworker",
+      "sub": "838 x 838 mm",
+      "footprint_mm": [
+       838,
+       838
+      ],
+      "id": "onefinity-elite-woodworker",
+      "name": "Onefinity Elite Woodworker (Gen 2)",
+      "short": "Onefinity Woodworker",
+      "params": {
+       "travel_x_mm": {
+        "value": 838.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 33 x 33\" / 838 x 838mm (Woodworker)"
+       },
+       "travel_y_mm": {
+        "value": 838.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 33 x 33\" / 838 x 838mm (Woodworker)"
+       },
+       "travel_z_mm": {
+        "value": 163.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Z Travel 6.4\" / 163mm"
+       }
+      }
+     },
+     {
+      "value": "journeyman",
+      "title": "Journeyman",
+      "sub": "1245 x 838 mm",
+      "footprint_mm": [
+       1245,
+       838
+      ],
+      "id": "onefinity-elite-journeyman",
+      "name": "Onefinity Elite Journeyman (Gen 2)",
+      "short": "Onefinity Journeyman",
+      "params": {
+       "travel_x_mm": {
+        "value": 1245.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 49 x 33\" / 1245 x 838mm (Journeyman)"
+       },
+       "travel_y_mm": {
+        "value": 838.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 49 x 33\" / 1245 x 838mm (Journeyman)"
+       },
+       "travel_z_mm": {
+        "value": 163.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Z Travel 6.4\" / 163mm"
+       }
+      }
+     },
+     {
+      "value": "foreman",
+      "title": "Foreman",
+      "sub": "1245 x 1248 mm",
+      "footprint_mm": [
+       1245,
+       1248
+      ],
+      "id": "onefinity-elite-foreman",
+      "name": "Onefinity Elite Foreman (Gen 2)",
+      "short": "Onefinity Foreman",
+      "params": {
+       "travel_x_mm": {
+        "value": 1245.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 49 x 49.175\" / 1245 x 1248mm (Foreman); the product page https://www.onefinitycnc.com/product-page/gen2eliteseries says 49\" x 49.125\""
+       },
+       "travel_y_mm": {
+        "value": 1248.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Cutting Area XY: 49 x 49.175\" / 1245 x 1248mm (Foreman); the product page https://www.onefinitycnc.com/product-page/gen2eliteseries says 49\" x 49.125\""
+       },
+       "travel_z_mm": {
+        "value": 163.0,
+        "source": "https://www.onefinitycnc.com/compare-product Gen 2 Elite Series, Z Travel 6.4\" / 163mm"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "makita",
+      "title": "Makita RT0701C",
+      "sub": "Dial 1-6, 10,000-30,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 10000.0,
+         "2": 12000.0,
+         "3": 17000.0,
+         "4": 22000.0,
+         "5": 27000.0,
+         "6": 30000.0
+        },
+        "source": "https://www.makitatools.com/products/details/RT0701C 'variable speed control dial (10,000-30,000 RPM)'; dial positions from Makita's RT0700C manual (https://makita.in/wp-content/uploads/2020/02/RT0700C-Manual.pdf, the 220 V model): '1 10,000 2 12,000 3 17,000 4 22,000 5 27,000 6 30,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "1/4 in",
+        "source": "https://www.makitatools.com/products/details/RT0701C 'Collet : 1/4\"'"
+       },
+       {
+        "what": "power",
+        "value": "1-1/4 HP maximum (no watt figure; not used for planning)",
+        "source": "https://www.makitatools.com/products/details/RT0701C 'Maximum Horsepower : 1-1/4 HP'"
+       }
+      ]
+     },
+     {
+      "value": "r65",
+      "title": "65 mm spindle, 1.5 kW",
+      "sub": "Redline, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-plug-and-plug-spindle-kit 'Power: 1.5 KW'; 'Collet: ER11'; 'Speed: 8000-24000 R/min'"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-plug-and-plug-spindle-kit 'Power: 1.5 KW'; 'Collet: ER11'; 'Speed: 8000-24000 R/min'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-plug-and-plug-spindle-kit 'Power: 1.5 KW'; 'Collet: ER11'; 'Speed: 8000-24000 R/min'"
+       },
+       {
+        "what": "collet",
+        "value": "ER11",
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-plug-and-plug-spindle-kit 'Power: 1.5 KW'; 'Collet: ER11'; 'Speed: 8000-24000 R/min'"
+       }
+      ]
+     },
+     {
+      "value": "r80",
+      "title": "80 mm spindle, 1.5 kW",
+      "sub": "Redline, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-1-5kw-80mm-dia-plug-play-spindle-kit 'Power: 1.5 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-1-5kw-80mm-dia-plug-play-spindle-kit 'Power: 1.5 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-1-5kw-80mm-dia-plug-play-spindle-kit 'Power: 1.5 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       },
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-1-5kw-80mm-dia-plug-play-spindle-kit 'Power: 1.5 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       }
+      ]
+     },
+     {
+      "value": "r80-22",
+      "title": "80 mm spindle, 2.2 kW",
+      "sub": "Redline 220 V, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-2-2kw-80mm-dia-plug-amp-plug-sp 'Power: 2.2 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       },
+       "spindle_power_w": {
+        "value": 2200.0,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-2-2kw-80mm-dia-plug-amp-plug-sp 'Power: 2.2 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-2-2kw-80mm-dia-plug-amp-plug-sp 'Power: 2.2 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       },
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-2-2kw-80mm-dia-plug-amp-plug-sp 'Power: 2.2 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "setter",
+      "title": "Eazy-Z tool setter",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "tool-length sensor",
+        "source": "https://www.onefinitycnc.com/product-page/eazy-z-tool-setter-elite-series-only '(Compatible with Redline or Masso controllers)'"
+       }
+      ]
+     },
+     {
+      "value": "probe",
+      "title": "XYZ touch probe",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "3-axis touch probe",
+        "source": "https://www.onefinitycnc.com/product-page/onefinity-3-axis-xyz-touch-probe 'compatible with ALL Onefinity CNC machines'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

@@ -40,17 +40,17 @@
 .sa-v-camera { background: #0b0f12; }
 .sa-v-slot > canvas, .sa-v-slot > img, .sa-v-slot > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .sa-v-camera > img, .sa-v-camera > video { object-fit: contain; }   /* the whole picture: framing is the question */
-.sa-v-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sa-muted); font-size: 13px; }
+.sa-v-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--sa-muted); font-size: var(--fs-body); }
 .sa-v-reading { min-width: 260px; padding: 18px 28px 14px; border-radius: 12px; background: var(--sa-fill); box-shadow: inset 0 0 0 1px var(--sa-line); }
 .sa-num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 44px; line-height: 1; letter-spacing: -.02em; }
 .sa-num b { font-weight: 500; }
-.sa-unit { font-size: 18px; color: var(--sa-muted); margin-left: 6px; }
-.sa-numlabel { margin-top: 8px; font-size: 12px; color: var(--sa-muted); }
+.sa-unit { font-size: var(--fs-page); color: var(--sa-muted); margin-left: 6px; }
+.sa-numlabel { margin-top: 8px; font-size: var(--fs-body); color: var(--sa-muted); }
 .sa-v-reading.met { box-shadow: inset 0 0 0 2px var(--sa-ok); }
 .sa-v-reading.met .sa-num { color: var(--sa-ok); }
 
-.sa-title { margin: 0; font-size: 28px; line-height: 1.18; font-weight: 700; letter-spacing: -.01em; max-width: 640px; }
-.sa-line { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--sa-muted); max-width: 560px; }
+.sa-title { margin: 0; font-size: var(--fs-hero); line-height: var(--lh-tight); font-weight: 700; letter-spacing: -.01em; max-width: 640px; }
+.sa-line { margin: 12px 0 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--sa-muted); max-width: 560px; }
 
 /* ---------------------------------------------------------------- keyboard focus
    Apple's rule: the focus ring appears only for the keyboard (:focus-visible) and is the system
@@ -70,8 +70,8 @@
 [data-theme="dark"] .sa-ri { color: var(--sa-cream); }
 .sa-ri svg.ic { width: 24px; height: 24px; }
 .sa-rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sa-rt b { font-size: 14px; font-weight: 600; }
-.sa-rt small { font-size: 12px; color: var(--sa-muted); line-height: 1.35; }
+.sa-rt b { font-size: var(--fs-body); font-weight: 600; }
+.sa-rt small { font-size: var(--fs-body); color: var(--sa-muted); line-height: var(--lh); }
 .sa-check { flex: none; width: 20px; color: var(--sa-navy); visibility: hidden; }
 .sa-check svg.ic { width: 18px; height: 18px; }
 .sa-row[aria-selected="true"] .sa-check { visibility: visible; }
@@ -83,11 +83,15 @@
   height: 112px; padding: 10px; border: 0; border-radius: 12px; background: var(--sa-fill); box-shadow: inset 0 0 0 1px var(--sa-line);
   color: var(--sa-ink); font: inherit; cursor: pointer; outline: none; }
 .sa-tile:hover { background: var(--sa-hover); }
+/* a size tile's bed footprint (setup.js footprintEl): X x Y to one scale across the page */
+.sa-bed { flex: 0 0 auto; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.sa-bed i { flex: 0 0 auto; display: block; border: 2px solid var(--sa-navy); border-radius: 2px; box-sizing: border-box; }
+[data-theme="dark"] .sa-bed i { border-color: var(--sa-cream); }
 /* five across when a page has many (the shop page): narrower and shorter, still one tap each */
 .sa-tiles.n5 { grid-template-columns: repeat(5, 124px); gap: 10px; }
 .sa-tiles.n5 .sa-tile { height: 96px; gap: 6px; }
 .sa-tiles.n5 .sa-tile svg.ic { width: 28px; height: 28px; }
-.sa-tiles.n5 .sa-tile b { font-size: 12px; }
+.sa-tiles.n5 .sa-tile b { font-size: var(--fs-label); }   /* five across: one line per label */
 /* a single choice drawn as tiles: the chosen one carries the ring, no corner badge */
 .sa-grid .sa-tile[aria-checked="true"] { background: var(--sa-sel); box-shadow: inset 0 0 0 2px var(--sa-navy); }
 [data-theme="dark"] .sa-grid .sa-tile[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--sa-cream); }
@@ -98,8 +102,8 @@
 .sa-row.sa-note .sa-spin { width: 16px; height: 16px; }
 .sa-tile svg.ic { width: 32px; height: 32px; color: var(--sa-navy); }
 [data-theme="dark"] .sa-tile svg.ic { color: var(--sa-cream); }
-.sa-tile b { font-size: 13px; font-weight: 600; line-height: 1.2; }
-.sa-tile small { font-size: 11px; color: var(--sa-muted); }
+.sa-tile b { font-size: var(--fs-body); font-weight: 600; line-height: var(--lh-tight); }
+.sa-tile small { font-size: var(--fs-label); color: var(--sa-muted); }
 .sa-tile[aria-pressed="true"] { background: var(--sa-sel); box-shadow: inset 0 0 0 2px var(--sa-navy); }
 [data-theme="dark"] .sa-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--sa-cream); }
 .sa-badge { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center;
@@ -110,28 +114,28 @@
 .sa-tile[aria-pressed="true"] .sa-badge svg.ic { color: var(--sa-cream); }
 
 .sa-field { margin-top: 40px; width: min(320px, 100%); display: flex; flex-direction: column; gap: 6px; text-align: left; }
-.sa-flabel { font-size: 12px; font-weight: 600; color: var(--sa-muted); }
+.sa-flabel { font-size: var(--fs-body); font-weight: 600; color: var(--sa-muted); }
 .sa-inwrap { position: relative; display: block; }
 .sa-input { box-sizing: border-box; width: 100%; height: 40px; padding: 0 44px 0 12px; border-radius: 8px; border: 1px solid var(--sa-line);
-  background: var(--sa-card); color: var(--sa-ink); font: inherit; font-size: 15px; outline: none; }
+  background: var(--sa-card); color: var(--sa-ink); font: inherit; font-size: var(--fs-title); outline: none; }
 .sa-input::placeholder { color: var(--sa-muted); opacity: .6; font-style: italic; }
 .sa-input:focus { border-color: var(--sa-navy); box-shadow: 0 0 0 3px rgba(10, 48, 66, .16); }
 .sa-input[aria-invalid="true"] { border-color: var(--sa-bad); box-shadow: 0 0 0 3px rgba(207, 34, 46, .12); }
-.sa-funit { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--sa-muted); pointer-events: none; }
-.sa-ferr { min-height: 18px; font-size: 12px; color: var(--sa-bad); }
+.sa-funit { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: var(--fs-body); color: var(--sa-muted); pointer-events: none; }
+.sa-ferr { min-height: 18px; font-size: var(--fs-body); color: var(--sa-bad); }
 
 .sa-review { margin-top: 40px; width: min(520px, 100%); text-align: left; border-radius: 10px; background: var(--sa-fill);
   box-shadow: inset 0 0 0 1px var(--sa-line); padding: 0 14px; }
-.sa-rrow { display: grid; grid-template-columns: 150px 1fr auto; align-items: baseline; gap: 12px; padding: 11px 0; font-size: 13px; }
+.sa-rrow { display: grid; grid-template-columns: 150px 1fr auto; align-items: baseline; gap: 12px; padding: 11px 0; font-size: var(--fs-body); }
 .sa-rrow + .sa-rrow { border-top: 1px solid var(--sa-line); }
 .sa-rl { color: var(--sa-muted); }
 .sa-rv { font-weight: 500; overflow-wrap: anywhere; }
 
 .sa-field.wide { width: min(520px, 100%); }
-.sa-ta { height: auto; min-height: 132px; padding: 10px 12px; resize: vertical; font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+.sa-ta { height: auto; min-height: 132px; padding: 10px 12px; resize: vertical; font-family: var(--mono); font-size: var(--fs-body); line-height: var(--lh); }
 .sa-actwrap { margin-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .sa-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.sa-nudge { height: 40px; min-width: 120px; font-size: 14px; }
+.sa-nudge { height: 40px; min-width: 120px; font-size: var(--fs-body); }
 .sa-nudge.busy { box-shadow: inset 0 0 0 2px var(--sa-navy); }
 .sa-ask { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 10px;
   background: var(--sa-fill); box-shadow: inset 0 0 0 1.5px var(--sa-navy); }
@@ -140,7 +144,7 @@
 /* ---------------------------------------------------------------- action status (the Touch ID pattern) */
 .sa-status { margin-top: 24px; min-height: 28px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .sa-status:empty { display: none; }
-.sa-st { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--sa-ink); max-width: 560px; text-align: left; }
+.sa-st { display: flex; align-items: center; gap: 10px; font-size: var(--fs-body); color: var(--sa-ink); max-width: 560px; text-align: left; }
 .sa-st svg.ic { width: 20px; height: 20px; flex: none; }
 .sa-st.ok svg.ic { color: var(--sa-ok); }
 .sa-st.bad svg.ic { color: var(--sa-bad); }
@@ -157,7 +161,7 @@
 .sa-fill { flex: 1; }
 .sa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; min-width: 76px; padding: 0 14px;
   border-radius: 7px; border: 0; background: var(--sa-card); color: var(--sa-ink); box-shadow: inset 0 0 0 1px var(--sa-line), 0 1px 1px rgba(0, 0, 0, .04);
-  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; outline: none; }
+  font: inherit; font-size: var(--fs-body); font-weight: 500; cursor: pointer; outline: none; }
 .sa-btn:hover { background: var(--sa-hover); }
 .sa-btn:focus-visible { outline: 3px solid var(--sa-focus); outline-offset: 2px; }
 .sa-btn svg.ic { width: 16px; height: 16px; }
@@ -165,7 +169,7 @@
 .sa-btn.primary:hover { background: var(--sa-navy2); }
 .sa-btn.primary:disabled { background: rgba(10, 48, 66, .16); color: rgba(10, 48, 66, .45); box-shadow: none; cursor: default; }
 [data-theme="dark"] .sa-btn.primary { background: var(--sa-cream); color: var(--sa-navy); }
-.sa-link { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: 13px; font-weight: 500; color: #1f6f9a; cursor: pointer; border-radius: 4px; }
+.sa-link { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: var(--fs-body); font-weight: 500; color: #1f6f9a; cursor: pointer; border-radius: 4px; }
 [data-theme="dark"] .sa-link { color: #8ccbe8; }
 .sa-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .sa-link:focus-visible { outline: 3px solid var(--sa-focus); outline-offset: 2px; }

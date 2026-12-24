@@ -373,12 +373,219 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Published cutting area, not machine travel. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the Shapeoko 4. The measured example in examples/machines/shapeoko-4xl is a different thing.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Published cutting area, not machine travel. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the Shapeoko 4. The measured example in examples/machines/shapeoko-4xl is a different thing. Sizes, spindles and add-ons: the configure block (studioapi/configure.py), read 2026-12-24.",
  "sources": [
   {
    "field": "controller",
    "url": "https://my.carbide3d.com/pdf/shapeoko4_xl_assembly_guide_v1-1.pdf",
    "says": "'The Shapeoko 4 controller ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'"
   }
- ]
+ ],
+ "configure": {
+  "model": "Shapeoko 4",
+  "sub": "Carbide 3D",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "standard",
+      "title": "Standard",
+      "sub": "17.5 x 17.5 in",
+      "footprint_mm": [
+       444.5,
+       444.5
+      ],
+      "id": "shapeoko-4-standard",
+      "name": "Shapeoko 4 Standard (Carbide 3D, stock spec)",
+      "short": "Shapeoko 4 Standard",
+      "params": {
+       "travel_x_mm": {
+        "value": 444.5,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (Standard), Cutting Area 17.5\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_y_mm": {
+        "value": 444.5,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (Standard), Cutting Area 17.5\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_z_mm": {
+        "value": 101.6,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (Standard), Cutting Area 17.5\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       }
+      }
+     },
+     {
+      "value": "xl",
+      "title": "XL",
+      "sub": "33 x 17.5 in",
+      "footprint_mm": [
+       838.2,
+       444.5
+      ],
+      "id": "shapeoko-4-xl",
+      "name": "Shapeoko 4 XL (Carbide 3D, stock spec)",
+      "short": "Shapeoko 4 XL",
+      "params": {
+       "travel_x_mm": {
+        "value": 838.2,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XL), Cutting Area 33\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_y_mm": {
+        "value": 444.5,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XL), Cutting Area 33\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_z_mm": {
+        "value": 101.6,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XL), Cutting Area 33\"(X) x 17.5\"(Y) x 4\"(Z); x 25.4"
+       }
+      }
+     },
+     {
+      "value": "xxl",
+      "title": "XXL",
+      "sub": "33 x 33 in",
+      "footprint_mm": [
+       838.2,
+       838.2
+      ],
+      "id": "shapeoko-4-xxl",
+      "name": "Shapeoko 4 XXL (Carbide 3D, stock spec)",
+      "short": "Shapeoko 4 XXL",
+      "params": {
+       "travel_x_mm": {
+        "value": 838.2,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XXL), Cutting Area 33\"(X) x 33\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_y_mm": {
+        "value": 838.2,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XXL), Cutting Area 33\"(X) x 33\"(Y) x 4\"(Z); x 25.4"
+       },
+       "travel_z_mm": {
+        "value": 101.6,
+        "source": "https://shop.carbide3d.com/products/shapeoko4 Specs tab (read via the Wayback capture https://web.archive.org/web/20260821005409/https://shop.carbide3d.com/products/shapeoko4: the live shop answered 429), Size (XXL), Cutting Area 33\"(X) x 33\"(Y) x 4\"(Z); x 25.4"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "ccr",
+      "title": "Carbide Compact Router",
+      "sub": "Dial 1-6, about 11,000-31,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 11000.0,
+         "2": 13500.0,
+         "3": 18250.0,
+         "4": 24500.0,
+         "5": 29250.0,
+         "6": 31000.0
+        },
+        "source": "https://carbide3d.com/hub/docs/carbide-compact-router/ and https://shop.carbide3d.com/products/carbide-compact-router 'RPM Settings Dial Value Approximate RPM 1 11,000 2 13,500 3 18,250 4 24,500 5 29,250 6 31,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "rpm range",
+        "value": "12,000-30,000 rpm",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router 'RPM Range 12,000 - 30,000' (Carbide publishes no wattage)"
+       },
+       {
+        "what": "collet",
+        "value": "1/4 in and 1/8 in (or the ER-11 model, 1/4 in max)",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router '.25 inch factory collet', 'Precision Collet Set, which includes a 1/4\" and 1/8\" collet'; https://shop.carbide3d.com/products/er11-compact-router ER-11, 'Other than the collets, there is no difference.'"
+       }
+      ]
+     },
+     {
+      "value": "vfd65",
+      "title": "65 mm VFD spindle",
+      "sub": "1.2 kW, 8,000-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       },
+       "spindle_power_w": {
+        "value": 1200.0,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Rated Power: 1200W RPM Range: 8-24k RPM ±5%'"
+       },
+       {
+        "what": "collet",
+        "value": "ER16 (ER-11 on kits before May 2025)",
+        "source": "https://carbide3d.com/hub/docs/65mm-vfd-spindle/ 'Collet Type: ER16' (since May 2025); https://guides.carbide3d.com/files/pdf/VFD_Spindle_Kit_v1.pdf earlier kit 'Uses ER-11 collets'"
+       }
+      ]
+     },
+     {
+      "value": "other",
+      "title": "Another 65 mm router",
+      "sub": "Makita RT0701C and similar: typical dial speeds",
+      "icon": "fc-router"
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "bitsetter"
+    ],
+    "options": [
+     {
+      "value": "bitsetter",
+      "title": "BitSetter",
+      "sub": "Included with current machines",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "standard on current Shapeoko 4",
+        "source": "https://shop.carbide3d.com/products/shapeoko4 'Shapeoko 4 Includes: ... Shapeoko 4 BitSetter'"
+       }
+      ]
+     },
+     {
+      "value": "bitzero",
+      "title": "BitZero",
+      "sub": "Touch probe",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "optional",
+        "value": "BitZero V2",
+        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero is an optional accessory ... compatible with all Shapeoko machines'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

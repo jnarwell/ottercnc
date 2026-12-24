@@ -366,12 +366,397 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Tormach publishes no acceleration or resolution figures on the spec page.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Tormach publishes no acceleration or resolution figures on the spec page. Models PCNC 440, 440M, 770MX (both serial ranges), 1100MX and 1100M, the 1100M high-speed spindle and probing: the configure block (studioapi/configure.py), read 2026-12-24. Tormach publishes maximum feed, not rapids.",
  "sources": [
   {
    "field": "controller",
    "url": "https://www.tormach.com/1100mx/",
    "says": "'PathPilot is the exclusive CNC controller of Tormach and is included on all machines for free.'"
   }
- ]
+ ],
+ "configure": {
+  "model": "Tormach",
+  "sub": "PathPilot mills",
+  "axes": [
+   {
+    "key": "size",
+    "title": "Which model is it?",
+    "line": "Travel, feeds and spindle come from the model; tables are drawn to scale.",
+    "options": [
+     {
+      "value": "pcnc-440",
+      "title": "PCNC 440",
+      "sub": "10 x 6.25 x 10 in",
+      "footprint_mm": [
+       254.0,
+       159.0
+      ],
+      "id": "tormach-pcnc-440",
+      "name": "Tormach PCNC 440",
+      "short": "Tormach PCNC 440",
+      "params": {
+       "travel_x_mm": {
+        "value": 254.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications X 10\" (254 mm), Y 6.25\" (159 mm), Z 10\" (254 mm)"
+       },
+       "travel_y_mm": {
+        "value": 159.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications X 10\" (254 mm), Y 6.25\" (159 mm), Z 10\" (254 mm)"
+       },
+       "travel_z_mm": {
+        "value": 254.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications X 10\" (254 mm), Y 6.25\" (159 mm), Z 10\" (254 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 3430.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications feed X/Y 135 IPM (3.43 m/min), Z 110 IPM (2.7 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_y_mm_min": {
+        "value": 3430.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications feed X/Y 135 IPM (3.43 m/min), Z 110 IPM (2.7 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_z_mm_min": {
+        "value": 2700.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications feed X/Y 135 IPM (3.43 m/min), Z 110 IPM (2.7 m/min); maximum feed, no rapid published"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications 10,000 rpm; 0.75 hp (0.56 kW)"
+       },
+       "spindle_power_w": {
+        "value": 560.0,
+        "source": "https://knowledgebase.tormach.com/pcnc-440/machine-specifications 10,000 rpm; 0.75 hp (0.56 kW)"
+       }
+      }
+     },
+     {
+      "value": "440m",
+      "title": "440M",
+      "sub": "10 x 6.25 x 10 in",
+      "footprint_mm": [
+       254.0,
+       159.0
+      ],
+      "id": "tormach-440m",
+      "name": "Tormach 440M",
+      "short": "Tormach 440M",
+      "params": {
+       "travel_x_mm": {
+        "value": 254.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications X 10 in. (254 mm), Y 6.25 in. (159 mm), Z 10 in. (254 mm)"
+       },
+       "travel_y_mm": {
+        "value": 159.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications X 10 in. (254 mm), Y 6.25 in. (159 mm), Z 10 in. (254 mm)"
+       },
+       "travel_z_mm": {
+        "value": 254.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications X 10 in. (254 mm), Y 6.25 in. (159 mm), Z 10 in. (254 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 6100.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications Maximum Feed Rate X/Y/Z 240 IPM (6.1 m/min); no rapid published"
+       },
+       "max_rate_y_mm_min": {
+        "value": 6100.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications Maximum Feed Rate X/Y/Z 240 IPM (6.1 m/min); no rapid published"
+       },
+       "max_rate_z_mm_min": {
+        "value": 6100.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications Maximum Feed Rate X/Y/Z 240 IPM (6.1 m/min); no rapid published"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications 10,000 RPM; 1.5 hp (1.1 kW)"
+       },
+       "spindle_power_w": {
+        "value": 1100.0,
+        "source": "https://tormach.com/support/mill/440m-technical-specifications 10,000 RPM; 1.5 hp (1.1 kW)"
+       }
+      }
+     },
+     {
+      "value": "770mx",
+      "title": "770MX",
+      "sub": "14 x 7.5 in",
+      "footprint_mm": [
+       356.0,
+       191.0
+      ],
+      "id": "tormach-770mx",
+      "name": "Tormach 770MX",
+      "short": "Tormach 770MX",
+      "params": {
+       "travel_x_mm": {
+        "value": 356.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications 770MX (MF/MH Serials): X 14\" (356 mm), Y 7.5\" (191 mm), Z 13.25\" (337 mm)"
+       },
+       "travel_y_mm": {
+        "value": 191.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications 770MX (MF/MH Serials): X 14\" (356 mm), Y 7.5\" (191 mm), Z 13.25\" (337 mm)"
+       },
+       "travel_z_mm": {
+        "value": 337.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications 770MX (MF/MH Serials): X 14\" (356 mm), Y 7.5\" (191 mm), Z 13.25\" (337 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 7600.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications X/Y 300 IPM (7.6 m/min), Z 230 IPM (5.8 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_y_mm_min": {
+        "value": 7600.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications X/Y 300 IPM (7.6 m/min), Z 230 IPM (5.8 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_z_mm_min": {
+        "value": 5800.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications X/Y 300 IPM (7.6 m/min), Z 230 IPM (5.8 m/min); maximum feed, no rapid published"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications 10,000 rpm; 1.5 hp (1.1 kW)"
+       },
+       "spindle_power_w": {
+        "value": 1100.0,
+        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications 10,000 rpm; 1.5 hp (1.1 kW)"
+       }
+      }
+     },
+     {
+      "value": "770mx-ml",
+      "title": "770MX ML",
+      "sub": "14 x 7.5 in",
+      "footprint_mm": [
+       356.0,
+       191.0
+      ],
+      "id": "tormach-770mx-ml",
+      "name": "Tormach 770MX ML",
+      "short": "Tormach 770MX ML",
+      "params": {
+       "travel_x_mm": {
+        "value": 356.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X 14 in (356 mm), Y 7.5 in (191 mm), Z 13.25 in (337 mm)"
+       },
+       "travel_y_mm": {
+        "value": 191.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X 14 in (356 mm), Y 7.5 in (191 mm), Z 13.25 in (337 mm)"
+       },
+       "travel_z_mm": {
+        "value": 337.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X 14 in (356 mm), Y 7.5 in (191 mm), Z 13.25 in (337 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 11400.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X/Y 450 IPM (11.4 m/min), Z 420 IPM (10.6 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_y_mm_min": {
+        "value": 11400.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X/Y 450 IPM (11.4 m/min), Z 420 IPM (10.6 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_z_mm_min": {
+        "value": 10600.0,
+        "source": "https://tormach.com/machines/mills/770mx.html X/Y 450 IPM (11.4 m/min), Z 420 IPM (10.6 m/min); maximum feed, no rapid published"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://tormach.com/machines/mills/770mx.html 10,000 RPM; 2 hp (1.49 kW) continuous, 4.5 hp (3.35 kW) peak"
+       },
+       "spindle_power_w": {
+        "value": 1490.0,
+        "source": "https://tormach.com/machines/mills/770mx.html 10,000 RPM; 2 hp (1.49 kW) continuous, 4.5 hp (3.35 kW) peak"
+       }
+      }
+     },
+     {
+      "value": "1100mx",
+      "title": "1100MX",
+      "sub": "18 x 11 x 16.25 in",
+      "footprint_mm": [
+       457.0,
+       279.0
+      ],
+      "id": "tormach-1100mx",
+      "name": "Tormach 1100MX",
+      "short": "Tormach 1100MX",
+      "params": {
+       "travel_x_mm": {
+        "value": 457.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel X-Axis 18 in. (457 mm), Y-Axis 11 in. (279 mm), Z-Axis 16.25 in. (413 mm)"
+       },
+       "travel_y_mm": {
+        "value": 279.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel X-Axis 18 in. (457 mm), Y-Axis 11 in. (279 mm), Z-Axis 16.25 in. (413 mm)"
+       },
+       "travel_z_mm": {
+        "value": 413.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Travel X-Axis 18 in. (457 mm), Y-Axis 11 in. (279 mm), Z-Axis 16.25 in. (413 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 7620.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate X- and Y-Axis 300 IPM (7.62 m/min), Z-Axis 230 IPM (5.84 m/min); 230 x 25.4 = 5842; the page lists no separate rapid rate"
+       },
+       "max_rate_y_mm_min": {
+        "value": 7620.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate X- and Y-Axis 300 IPM (7.62 m/min), Z-Axis 230 IPM (5.84 m/min); 230 x 25.4 = 5842; the page lists no separate rapid rate"
+       },
+       "max_rate_z_mm_min": {
+        "value": 5842.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Maximum Feed Rate X- and Y-Axis 300 IPM (7.62 m/min), Z-Axis 230 IPM (5.84 m/min); 230 x 25.4 = 5842; the page lists no separate rapid rate"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Spindle Maximum Speed 10,000 RPM; Spindle Power 2 hp / 1.49 kW"
+       },
+       "spindle_power_w": {
+        "value": 1490.0,
+        "source": "https://tormach.com/support/mill/1100mx-technical-specifications Spindle Maximum Speed 10,000 RPM; Spindle Power 2 hp / 1.49 kW"
+       }
+      }
+     },
+     {
+      "value": "1100m",
+      "title": "1100M",
+      "sub": "18 x 11 x 16.25 in, R8",
+      "footprint_mm": [
+       457.0,
+       279.0
+      ],
+      "id": "tormach-1100m",
+      "name": "Tormach 1100M",
+      "short": "Tormach 1100M",
+      "params": {
+       "travel_x_mm": {
+        "value": 457.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X 18\" (457 mm), Y 11\" (279 mm), Z 16.25\" (413 mm)"
+       },
+       "travel_y_mm": {
+        "value": 279.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X 18\" (457 mm), Y 11\" (279 mm), Z 16.25\" (413 mm)"
+       },
+       "travel_z_mm": {
+        "value": 413.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X 18\" (457 mm), Y 11\" (279 mm), Z 16.25\" (413 mm)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 2700.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X/Y 110 IPM (2.7 m/min), Z 90 IPM (2.2 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_y_mm_min": {
+        "value": 2700.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X/Y 110 IPM (2.7 m/min), Z 90 IPM (2.2 m/min); maximum feed, no rapid published"
+       },
+       "max_rate_z_mm_min": {
+        "value": 2200.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications X/Y 110 IPM (2.7 m/min), Z 90 IPM (2.2 m/min); maximum feed, no rapid published"
+       },
+       "spindle_max_rpm": {
+        "value": 7500.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications 7500 rpm; 2 hp (1.5 kW)"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://knowledgebase.tormach.com/1100m/machine-specifications 7500 rpm; 2 hp (1.5 kW)"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "default": "standard",
+    "options": [
+     {
+      "value": "standard",
+      "title": "Standard spindle",
+      "sub": "As the model ships"
+     },
+     {
+      "value": "hss",
+      "title": "24,000 rpm high-speed spindle",
+      "sub": "ER20, about 1.5 hp",
+      "when": {
+       "size": [
+        "1100m"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://knowledgebase.tormach.com/1100m/high-speed-spindle 'rated for continuous operation at 24,000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 1119.0,
+        "source": "https://knowledgebase.tormach.com/1100m/high-speed-spindle 'up to 1.5 hp of power to the tool'; no metric figure: 1.5 hp x 745.7 = 1119 W"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://knowledgebase.tormach.com/1100m/high-speed-spindle 'ER20 collets'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "probe",
+      "title": "Spindle probe",
+      "icon": "fc-setter",
+      "probe": "spindle-probe",
+      "when": {
+       "size": [
+        "440m",
+        "770mx",
+        "770mx-ml",
+        "1100mx",
+        "1100m"
+       ]
+      },
+      "facts": [
+       {
+        "what": "option",
+        "value": "spindle probe",
+        "source": "https://tormach.com/passive-probe-kit-32309.html; https://tormach.com/machines/mills/440m.html 'Wired Spindle Probe'; https://tormach.com/machines/mills/1100mx.html 'Equipped: Spindle probe'"
+       }
+      ]
+     },
+     {
+      "value": "setter",
+      "title": "Tool setter",
+      "icon": "fc-setter",
+      "probe": "tool-setter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "when": {
+       "size": [
+        "440m",
+        "770mx",
+        "770mx-ml",
+        "1100mx",
+        "1100m"
+       ]
+      },
+      "facts": [
+       {
+        "what": "option",
+        "value": "electronic tool setter",
+        "source": "https://tormach.com/electronic-tool-setter-31875.html 'Compatible: 1100MX, 770MX, 1100M'; https://tormach.com/machines/mills/440m.html 'Electronic Tool Setter'; https://tormach.com/machines/mills/770mx.html 'Premium package includes a wireless probe and toolsetter'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

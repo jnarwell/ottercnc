@@ -15,6 +15,8 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/studio/library                     starting templates (a template per kind + shipped files)
   GET  /api/studio/bundle                      every machine's profile file + the tool library, one file
   POST /api/studio/machines {from, ...}        add a machine (this-server | library | file | url | serial | bridge)
+  GET|POST /api/studio/machines/<id>/configuration   its model's size, spindle and add-ons; POST {key, config}
+                                               re-applies the values they set (a measured value is kept)
   GET|POST /api/studio/machines/<id>/probe     the probe entry (none | bitsetter | touch-plate); probing stays off
   POST /api/studio/machines/<id>/remove        take it off the user's list (the profile stays)
   GET  /api/studio/machines/<id>/page          capabilities, next tests for the user's goals, history
@@ -222,6 +224,26 @@ class Router:
             st = S.load(app)
             h._json(200, PR.export_bundle([m["id"] for m in st["machines"]], self.mroot, st["equipment"],
                                           TL.load(TL.path_for(app))))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/configuration"):
+            from learn import profile as P
+            from . import configure as CF
+            try:
+                mid = P.check_id(path[len("/api/studio/machines/"):-len("/configuration")])
+                kind = P.load_profile(mid, self.mroot)["kind"]
+                key, choice = CF.model_of(mid, self.mroot)
+                lib = CF.library_files()
+                rec = CF.load(mid, self.mroot)
+                rows = []
+                if key and rec:
+                    try:
+                        rows = CF.summary(lib[key], choice)
+                    except CF.ConfigError:
+                        rows = []
+                h._json(200, {"machine": mid, "kind": kind, "key": key, "choice": choice, "record": rec,
+                              "summary": rows, "configurable": [k for k, d in lib.items()
+                                                                if CF.axes_of(d) and d["profile"]["kind"] == kind]})
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
         elif path.startswith("/api/studio/machines/") and path.endswith("/probe"):
             from learn import profile as P
             from . import probe as PB
@@ -344,6 +366,15 @@ class Router:
             mid = path[len("/api/studio/machines/"):-len("/remove")]
             st = S.load(app)
             h._json(200, S.update(app, {"machines": [m for m in st["machines"] if m["id"] != mid]}))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/configuration"):
+            if agent:
+                return self._human(h, "a person changes the machine's configuration")
+            from learn import profile as P
+            try:
+                mid = P.check_id(path[len("/api/studio/machines/"):-len("/configuration")])
+                h._json(200, self.configure_machine(mid, b))
+            except P.ProfileError as exc:
+                h._json(404, {"error": str(exc)})
         elif path.startswith("/api/studio/machines/") and path.endswith("/probe"):
             if agent:
                 return self._human(h, "a person records the machine's probe")
@@ -483,6 +514,64 @@ class Router:
         P.apply_update(mid, HL.vmc_typical(model), {"event": "servo-VMC typical values", "model": model,
                                                      "source": "learn.haas_learn.VMC_TYPICAL"}, "studio", root)
 
+    @staticmethod
+    def _configured(data: dict, config) -> dict:
+        """The library file for the configuration chosen in setup (size, spindle, add-ons); a model
+        with no options, or no answers, is its reference configuration with the axes' defaults."""
+        from . import configure as CF
+        if config is not None and not isinstance(config, dict):
+            raise ValueError("config: {axis: value} (a list for add-ons)")
+        try:
+            return CF.resolve(data, config or {})
+        except CF.ConfigError as exc:
+            if config:
+                raise ValueError(f"configuration: {exc}") from None
+            # no answers and an axis with no default: the reference configuration, as before
+            return {"file": {k: v for k, v in data.items() if k != "configure"}, "choice": {}, "probe": None,
+                    "equipment": [], "short": None, "facts": [], "params": {}}
+
+    def _keep_configuration(self, mid: str, conf: dict, st: dict) -> None:
+        """The configuration's record beside the profile, its probe entry and its equipment (the shop's
+        one list)."""
+        from . import configure as CF, probe as PB, profiles as PR
+        rec = conf["file"].get("configuration")
+        if rec:
+            CF.save(mid, rec, self.mroot)
+        if conf.get("probe"):
+            try:
+                PB.put(mid, {"kind": conf["probe"]}, self.mroot)
+            except PB.ProbeError:
+                pass
+        if conf.get("equipment"):
+            PR.share_equipment(self.app, list(st["equipment"]) + conf["equipment"], self.mroot)
+            st["equipment"] = S.load(self.app)["equipment"]
+
+    def configure_machine(self, mid: str, b: dict) -> dict:
+        """Change a machine's configuration later (Machines > Change configuration)."""
+        from . import configure as CF, profiles as PR
+        key = str(b.get("key") or "")
+        old_rec = CF.load(mid, self.mroot)
+        try:
+            out = CF.apply(mid, key, b.get("config") or {}, self.mroot, "studio")
+        except CF.ConfigError as exc:
+            raise ValueError(str(exc)) from None
+        st = S.load(self.app)
+        if out["equipment"]:
+            PR.share_equipment(self.app, list(st["equipment"]) + out["equipment"], self.mroot)
+        # the machine's name follows the configuration while it is still the name a preset gave it
+        lib = CF.library_files()
+        auto = {PR.SHORT_NAMES.get(k, (None,))[0] for k in lib} | {o.get("short") for d in lib.values()
+                                                                   for a in CF.axes_of(d) for o in a["options"]}
+        ms, name = [], None
+        for m in st["machines"]:
+            if m["id"] == mid and out["short"] and (m["name"] in auto or S.short_name(m["name"]) in auto):
+                m = {**m, "name": out["short"]}
+            if m["id"] == mid:
+                name = m["name"]
+            ms.append(m)
+        settings = S.update(self.app, {"machines": ms})
+        return {**out, "name": name, "settings": settings, "before": old_rec}
+
     def add_machine(self, b: dict) -> dict:
         from learn import profile as P
         from . import profiles as PR
@@ -508,7 +597,8 @@ class Router:
                 lib = {x["key"]: x for x in PR.library(root)}
                 if b.get("key") not in lib:
                     raise ValueError(f"no starting template {b.get('key')!r}")
-                data = lib[b["key"]]["file"]
+                conf = self._configured(lib[b["key"]]["file"], b.get("config"))
+                data = conf["file"]
             elif src == "url":
                 data = PR.fetch_url(b.get("url"))
             else:
@@ -524,9 +614,10 @@ class Router:
             mid, name = prof["id"], prof["name"]
             conn = {"kind": "profile-only"}
             if src == "library":
-                self._vmc_typical(b["key"], mid, root)
-                # the short name the person picked on the setup grid, else the preset's short name
-                name = str(b.get("name") or PR.SHORT_NAMES.get(b["key"], (name,))[0])[:80]
+                self._vmc_typical(mid, mid, root)
+                self._keep_configuration(mid, conf, st)
+                # the short name the person picked on the setup grid, else the configuration's or the preset's
+                name = str(b.get("name") or conf["short"] or PR.SHORT_NAMES.get(b["key"], (name,))[0])[:80]
         elif src == "bridge":   # LinuxCNC: pair with studio-bridge (controllers.lcnc_api), then remember it here
             from controllers import lcnc_api
             host, port = str(b.get("host") or ""), int(b.get("port_number") or 0) or lcnc_api.D.DEFAULT_PORT
@@ -546,9 +637,12 @@ class Router:
             fw = str(b.get("firmware") or ("linuxcnc" if src == "bridge" else ""))
             lib = {x["key"]: x for x in PR.library(root)} if b.get("key") else {}
             if b.get("key") in lib:   # the model chosen in setup: its published specs, on this port
-                prof = PR.import_file(lib[b["key"]]["file"], root, event="example")
-                mid, name = prof["id"], str(b.get("name") or PR.SHORT_NAMES.get(b["key"], (prof["name"],))[0])[:80]
-                self._vmc_typical(b["key"], mid, root)
+                conf = self._configured(lib[b["key"]]["file"], b.get("config"))
+                prof = PR.import_file(conf["file"], root, event="example")
+                mid = prof["id"]
+                name = str(b.get("name") or conf["short"] or PR.SHORT_NAMES.get(b["key"], (prof["name"],))[0])[:80]
+                self._vmc_typical(mid, mid, root)
+                self._keep_configuration(mid, conf, st)
             else:
                 mid = PR.create(base, name, kind, fw, root)["id"]
             conn = ({"kind": "serial", "port": str(b.get("port") or ""), "firmware": fw} if src == "serial"

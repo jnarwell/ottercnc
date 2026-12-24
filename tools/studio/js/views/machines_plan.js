@@ -25,9 +25,12 @@ export function planList(plan, on) {
   return h('ol', { class: 'planlist' }, rows);
 }
 
-export function planView(app, plan, name, on) {
+export function planView(app, plan, name, on, config = null) {
   return h('div', { class: 'mpage planpage' },
-    h('div', { class: 'row between' }, h('h2', {}, `Your plan for ${name}`), h('span', { class: 'badge' }, `about ${plan.minutes} min`)),
+    h('div', { class: 'row between' }, h('h2', {}, `Your plan for ${name}`),
+      h('div', { class: 'row' }, config && config.onChange ? button('Change configuration', { icon: 'setup', kind: 'ghost', tip: 'Its size, spindle and add-ons: travel and spindle limits follow', onClick: config.onChange }) : null,
+        h('span', { class: 'badge' }, `about ${plan.minutes} min`))),
+    config && (config.summary || []).length ? h('div', { class: 'note', 'data-config': '' }, config.summary.map(r => r.value).join(' · ')) : null,
     plan.read_only_first ? h('div', { class: 'note' }, 'Read only first. Nothing runs on the machine without you.') : null,
     planList(plan, on));
 }

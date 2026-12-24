@@ -5,7 +5,9 @@ Profile file (.studio-machine.json):
     {"format": "studio-machine-profile", "version": 1, "exported": "YYYY-MM-DD",
      "profile": {id, name, kind, controller, params{...}},
      "equipment": [catalog ids], "notes": "...",
-     "probe": {kind none|bitsetter|touch-plate, ...}?, "history": [profile history rows]?}
+     "probe": {kind none|bitsetter|touch-plate, ...}?, "history": [profile history rows]?,
+     "configuration": {model, from_id, choice, facts, read}? (studioapi/configure.py)}
+A library file may also carry "configure": its model's sizes, spindles and add-ons (configure.py).
 Bundle file (.studio-bundle.json): {"format": "studio-machine-bundle", "version": 1, "exported",
      "machines": [profile files], "tools": [the shop's tool library]}
 Importing validates the profile with learn.profile.validate_profile and never overwrites a machine:
@@ -49,11 +51,13 @@ class ProfileFileError(ValueError):
 
 
 def export_file(machine_id: str, root: Path | None, equipment: list[str] | None = None) -> dict:
-    from . import probe as PB
+    from . import configure as CF, probe as PB
     prof = P.load_profile(machine_id, root)
+    conf = CF.load(machine_id, root)
     return {"format": FORMAT, "version": VERSION, "exported": dt.date.today().isoformat(),
             "profile": prof, "equipment": list(equipment or []),
-            "probe": PB.get(machine_id, root), "history": P.read_history(machine_id, root)[-500:],
+            "probe": PB.get(machine_id, root), **({"configuration": conf} if conf else {}),
+            "history": P.read_history(machine_id, root)[-500:],
             "notes": "Machine profile for Studio. Values marked 'measured' came from tests on this machine; "
                      "'default' values are typical for the kind, not claims about this machine."}
 
@@ -164,6 +168,9 @@ def import_file(data, root: Path | None, actor: str = "user", event: str = "impo
         raise ProfileFileError(f"profile is not valid: {exc}") from exc
     prof["id"] = _free_id(prof["id"], root)
     P.save_profile(prof, root)
+    if isinstance(data.get("configuration"), dict) and isinstance(data["configuration"].get("choice"), dict):
+        from . import configure as CF   # the model's size, spindle and add-ons it was set up with
+        CF.save(prof["id"], data["configuration"], root)
     if isinstance(data.get("probe"), dict) and data["probe"].get("kind") not in (None, "none"):
         from . import probe as PB
         try:
@@ -204,6 +211,7 @@ def library(root: Path | None) -> list[dict]:
     """Starting templates: profile files shipped in studioapi/library/ plus a template per machine kind."""
     out = []
     import json
+    from . import configure as CF
     for f in sorted(LIBRARY.glob("*.json")) if LIBRARY.is_dir() else []:
         try:
             d = json.loads(f.read_text())
@@ -213,7 +221,9 @@ def library(root: Path | None) -> list[dict]:
             continue
         meas = sum(1 for p in pr["params"].values() if p["confidence"] == "measured")
         short, sub = SHORT_NAMES.get(f.stem, (None, None))
-        out.append({"key": f.stem, "name": pr["name"], "short": short, "sub": sub, "kind": pr["kind"], "controller": pr["controller"],
+        cfg = CF.public(d)
+        out.append({"key": f.stem, "name": pr["name"], "short": short, "sub": (cfg or {}).get("sub") or sub,
+                    "model": (cfg or {}).get("model"), "configure": cfg, "kind": pr["kind"], "controller": pr["controller"],
                     "measured": meas, "params": len(pr["params"]), "source": "shared file", "file": d})
     for kind in P.KINDS:
         pr = {"id": f"my-{kind}", "name": f"Generic {kind}", "kind": kind, "controller": "",

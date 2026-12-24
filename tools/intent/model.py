@@ -88,6 +88,12 @@ class Machine:
         capz = p.value("runner_feed_cap_z_mm_min", float("inf"))
         dial = {str(k): float(v) for k, v in (p.value("spindle_dial_rpm") or {}).items()}
         continuous = not dial and p.kind == "mill"
+        top = p.value("spindle_max_rpm")
+        if dial and top and float(top) > 0:
+            # a router whose spindle tops out below the dial map (a 24,000 rpm VFD spindle on the
+            # router template's 30,000 rpm dial): never plan a speed the spindle cannot reach
+            under = {k: v for k, v in dial.items() if v <= float(top) * 1.001}
+            dial = under or {min(dial, key=lambda k: dial[k]): min(dial.values())}
         if continuous:
             dial = spindle_grid(p)
         return Machine(

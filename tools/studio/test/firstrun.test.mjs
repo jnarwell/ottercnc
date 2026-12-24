@@ -137,7 +137,7 @@ test('first run: titles and one sentence each, no account page, cannot be closed
   const f = firstRunFlow(fakeApp(), { library: LIB, caps: { sim: true } });
   assert.equal(f.closable, false);
   const ids = f.steps.map(s => s.id);
-  assert.deepEqual(ids, ['welcome', 'units', 'machine', 'import', 'connect', 'address', 'code', 'link', 'shop', 'material', 'assistant', 'data', 'done']);
+  assert.deepEqual(ids, ['welcome', 'units', 'machine', 'cfg-size', 'cfg-spindle', 'cfg-addons', 'import', 'connect', 'address', 'code', 'link', 'shop', 'material', 'assistant', 'data', 'done']);
   assert.ok(!ids.some(id => /account|sign|login|email|role|experience|worr|tolerance/.test(id)));
   const states = [{}, { machine: 'haas-vf-2', connect: 'haas' }, { linked: 'sim', connect: 'later' }];
   for (const s of f.steps) for (const st of states) {

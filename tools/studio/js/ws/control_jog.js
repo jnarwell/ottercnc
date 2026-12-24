@@ -157,7 +157,7 @@ export function createJog(app, { onGoto }) {
     for (const b of padButtons) { b.classList.toggle('off', !!why); b.dataset.tip = why ? `Jog ${b.dataset.jog}: ${why}` : `Jog ${b.dataset.jog}`; }
     // the two move buttons plan a move: off, with the same reason, whenever a jog could not run
     for (const b of [pad.querySelector('.centre'), zcol.querySelector('[aria-label="Z safe"]')]) { b.classList.toggle('off', !!why); if (why) b.dataset.tip = `${b.getAttribute('aria-label')}: ${why}`; }
-    roomRefs.line = h('div', { class: 'jogroom mono', 'data-live': 'room', 'aria-live': 'polite' });
+    roomRefs.line = h('div', { class: 'jogroom', 'data-live': 'room', 'aria-live': 'polite' });
     roomRefs.held = h('div', { class: 'note', 'data-live': 'held' });
     const el = h('div', { class: 'jog' }, sw,
       h('div', { class: 'pg jogpg' },

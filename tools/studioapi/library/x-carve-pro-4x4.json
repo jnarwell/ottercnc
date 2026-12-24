@@ -373,12 +373,134 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Inventables publishes no rapid/feed rate, acceleration or steps/mm for the X-Carve Pro. The spindle is a VFD (8000-24000 rpm), so the router template's dial map does not describe it; set the real spindle in Studio.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Inventables publishes no rapid/feed rate, acceleration or steps/mm for the X-Carve Pro. The spindle is a VFD (8000-24000 rpm), so the router template's dial map does not describe it; set the real spindle in Studio. Sizes 4x2 and 4x4 (the configure block, studioapi/configure.py), read 2026-12-24; the spindle and the Z-probe are the same on both.",
  "sources": [
   {
    "field": "controller",
    "url": "https://easel.com/partners/machines/inventables-x-carve-pro",
    "says": "'GRBL 1.1h (Inventables custom firmware, Grbl 1.1h-XCPd.20230214a)'; published by Easel Software, Inc., not Inventables: Inventables' own spec page names no firmware"
   }
- ]
+ ],
+ "configure": {
+  "model": "X-Carve Pro",
+  "sub": "Inventables",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "4x2",
+      "title": "4x2",
+      "sub": "48 x 24 in",
+      "footprint_mm": [
+       1219.2,
+       609.6
+      ],
+      "id": "x-carve-pro-4x2",
+      "name": "Inventables X-Carve Pro 4x2",
+      "short": "X-Carve Pro 4x2",
+      "params": {
+       "travel_x_mm": {
+        "value": 1219.2,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x2: 48in x 24in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       },
+       "travel_y_mm": {
+        "value": 609.6,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x2: 48in x 24in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       },
+       "travel_z_mm": {
+        "value": 165.1,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x2: 48in x 24in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       }
+      }
+     },
+     {
+      "value": "4x4",
+      "title": "4x4",
+      "sub": "48 x 48 in",
+      "footprint_mm": [
+       1219.2,
+       1219.2
+      ],
+      "id": "x-carve-pro-4x4",
+      "name": "Inventables X-Carve Pro 4x4",
+      "short": "X-Carve Pro 4x4",
+      "params": {
+       "travel_x_mm": {
+        "value": 1219.2,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x4: 48in x 48in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       },
+       "travel_y_mm": {
+        "value": 1219.2,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x4: 48in x 48in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       },
+       "travel_z_mm": {
+        "value": 165.1,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Work Area 4x4: 48in x 48in x 4in; Z-Axis Max Travel: 6.5in; x 25.4"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "default": "vfd",
+    "options": [
+     {
+      "value": "vfd",
+      "title": "1.5 kW VFD spindle",
+      "sub": "8,000-24,000 rpm",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Spindle RPM: 8000 - 24000 RPM"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Spindle Power: 2hp (1.5kW)"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 8000,
+        "source": "https://inventables.com/pages/x-carve-tech-specs Spindle RPM: 8000 - 24000 RPM"
+       },
+       {
+        "what": "collet",
+        "value": "ER16-A, 1/8 in and 1/4 in included, up to 3/8 in",
+        "source": "https://inventables.com/pages/x-carve-tech-specs 'ER16-A with ⅛\" and ¼\" collets included. (Up to 3/8\" collet, purchased separately)'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "zprobe"
+    ],
+    "options": [
+     {
+      "value": "zprobe",
+      "title": "Z-probe",
+      "sub": "In the box",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "Z-probe in the box contents",
+        "source": "https://inventables.com/pages/x-carve-tech-specs"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
 }

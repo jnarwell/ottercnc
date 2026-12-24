@@ -29,7 +29,13 @@ READ_SOURCE = "read from the control"
 # cutting); VF-2 machine layout drawing (1/17/2023). VF-4 travels: 50 x 20 x 25 in, as its own
 # control reports them (MTConnect linear limits on a VF-4, REL-100.20). Typical values only.
 _HAAS_SHEET = "Haas VF-series spec sheet (haascnc.com), typical"
+# VF-1 and VF-3 from Haas Automation UK's pages (haas.co.uk/machines/vf-1/, /vf-3/, read 2026-12-24):
+# 20 x 16 x 20 in and 40 x 20 x 25 in, the same 8100 rpm 30 hp spindle, rapids and max cutting feed.
 VF_SPECS: dict[str, dict] = {
+    "VF-1": {"travel_mm": (508.0, 406.0, 508.0), "max_rpm": 8100.0, "power_w": 22400.0,
+             "rapid_mm_min": 25400.0, "cut_mm_min": 16510.0, "pockets": 20, "taper": "40 taper (CT or BT)"},
+    "VF-3": {"travel_mm": (1016.0, 508.0, 635.0), "max_rpm": 8100.0, "power_w": 22400.0,
+             "rapid_mm_min": 25400.0, "cut_mm_min": 16510.0, "pockets": 20, "taper": "40 taper (CT or BT)"},
     "VF-2": {"travel_mm": (762.0, 406.0, 508.0), "max_rpm": 8100.0, "power_w": 22400.0,
              "rapid_mm_min": 25400.0, "cut_mm_min": 16510.0, "pockets": 20, "taper": "40 taper (CT or BT)"},
     "VF-4": {"travel_mm": (1270.0, 508.0, 635.0), "max_rpm": 8100.0, "power_w": 22400.0,
@@ -152,11 +158,24 @@ def preset_params(model: str | None) -> dict[str, dict] | None:
     """The shipped preset's params when the control identifies as a model with one (haas-vf-2.json
     for a VF-2), else None. Its template-only rows are left out: the mill template has them."""
     key = model_key(model or "")
-    f = PRESETS / f"haas-{(key or '').lower()}.json"
-    if not key or not f.is_file():
+    if not key:
         return None
-    params = json.loads(f.read_text())["profile"]["params"]
-    return {k: v for k, v in params.items() if v.get("source") != "template" and k in P.KEYS}
+    from studioapi import configure as CF   # haas-vf-2.json carries VF-1 to VF-4 as its sizes
+    want = f"haas-{key.lower()}"
+    for f in sorted(PRESETS.glob("haas-*.json")):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        size = next((o for a in CF.axes_of(d) if a["key"] == "size" for o in a["options"] if o.get("id") == want), None)
+        if size is not None:
+            params = CF.resolve(d, {"size": size["value"]})["file"]["profile"]["params"]
+        elif d["profile"]["id"] == want:
+            params = d["profile"]["params"]
+        else:
+            continue
+        return {k: v for k, v in params.items() if v.get("source") != "template" and k in P.KEYS}
+    return None
 
 
 def control_path(machine_id: str, root: Path | None = None) -> Path:
@@ -264,7 +283,7 @@ def create_haas_machine(machine_id: str, name: str, model: str, software: str, r
     P.create_machine(machine_id, name, "mill", label, root, actor=actor)
     preset = preset_params(model)
     base = preset if preset is not None else vf_template(model)
-    src = f"studioapi/library/haas-{model_key(model).lower()}.json" if preset is not None else _HAAS_SHEET
+    src = f"studioapi/library preset for {model_key(model)}" if preset is not None else _HAAS_SHEET
     return P.apply_update(machine_id, {**base, **vmc_typical(model)},
                           {"event": "Haas VF template", "model": model, "source": src}, actor, root)
 

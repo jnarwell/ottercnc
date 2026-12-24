@@ -366,12 +366,335 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Standard VF-2 (8100 rpm inline spindle), not the VF-2SS. Max cutting feed 650 in/min / 16.5 m/min is published but has no profile key. haascnc.com machine pages refused automated reads; the figures are from Haas Automation UK's VF-2 page and Haas's VF Series Small flyer.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Standard VF-2 (8100 rpm inline spindle), not the VF-2SS. Max cutting feed 650 in/min / 16.5 m/min is published but has no profile key. haascnc.com machine pages refused automated reads; the figures are from Haas Automation UK's VF-2 page and Haas's VF Series Small flyer. Models VF-1 to VF-4 and VF-2SS, spindle options and WIPS: the configure block (studioapi/configure.py), read 2026-12-24 from haas.co.uk and Haas's spindle torque-chart binder (2020).",
  "sources": [
   {
    "field": "controller",
    "url": "https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/vf-series/assets/Vertical_VFSeriesSmall.pdf",
    "says": "'HAAS CONTROL' (the flyer's control section)"
   }
- ]
+ ],
+ "configure": {
+  "model": "Haas VF",
+  "sub": "Vertical mill",
+  "axes": [
+   {
+    "key": "size",
+    "title": "Which model is it?",
+    "line": "Its travel and rapids come from the model; each table is drawn to the same scale.",
+    "options": [
+     {
+      "value": "vf-1",
+      "title": "VF-1",
+      "sub": "20\" x 16\" x 20\"",
+      "footprint_mm": [
+       508.0,
+       406.0
+      ],
+      "id": "haas-vf-1",
+      "name": "Haas VF-1",
+      "short": "Haas VF-1",
+      "params": {
+       "travel_x_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ TRAVELS X 20\" / 508 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ TRAVELS X 20\" / 508 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_z_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ TRAVELS X 20\" / 508 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-1/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      }
+     },
+     {
+      "value": "vf-2",
+      "title": "VF-2",
+      "sub": "30\" x 16\" x 20\"",
+      "footprint_mm": [
+       762.0,
+       406.0
+      ],
+      "id": "haas-vf-2",
+      "name": "Haas VF-2",
+      "short": "Haas VF-2",
+      "params": {
+       "travel_x_mm": {
+        "value": 762.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_z_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      }
+     },
+     {
+      "value": "vf-2ss",
+      "title": "VF-2SS",
+      "sub": "30\" x 16\" x 20\"",
+      "footprint_mm": [
+       762.0,
+       406.0
+      ],
+      "id": "haas-vf-2ss",
+      "name": "Haas VF-2SS",
+      "short": "Haas VF-2SS",
+      "params": {
+       "travel_x_mm": {
+        "value": 762.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "travel_z_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 20\" / 508 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 35600.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ FEEDRATES Rapids on X/Y/Z 1400 in/min / 35.6 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 35600.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ FEEDRATES Rapids on X/Y/Z 1400 in/min / 35.6 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 35600.0,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ FEEDRATES Rapids on X/Y/Z 1400 in/min / 35.6 m/min"
+       }
+      }
+     },
+     {
+      "value": "vf-3",
+      "title": "VF-3",
+      "sub": "40\" x 20\" x 25\"",
+      "footprint_mm": [
+       1016.0,
+       508.0
+      ],
+      "id": "haas-vf-3",
+      "name": "Haas VF-3",
+      "short": "Haas VF-3",
+      "params": {
+       "travel_x_mm": {
+        "value": 1016.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ TRAVELS X 40\" / 1016 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "travel_y_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ TRAVELS X 40\" / 1016 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "travel_z_mm": {
+        "value": 635.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ TRAVELS X 40\" / 1016 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-3/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      }
+     },
+     {
+      "value": "vf-4",
+      "title": "VF-4",
+      "sub": "50\" x 20\" x 25\"",
+      "footprint_mm": [
+       1270.0,
+       508.0
+      ],
+      "id": "haas-vf-4",
+      "name": "Haas VF-4",
+      "short": "Haas VF-4",
+      "params": {
+       "travel_x_mm": {
+        "value": 1270.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ TRAVELS X 50\" / 1270 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "travel_y_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ TRAVELS X 50\" / 1270 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "travel_z_mm": {
+        "value": 635.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ TRAVELS X 50\" / 1270 mm, Y 20\" / 508 mm, Z 25\" / 635 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-4/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "defaults_when": [
+     {
+      "when": {
+       "size": [
+        "vf-2ss"
+       ]
+      },
+      "value": "12k"
+     }
+    ],
+    "default": "8k",
+    "options": [
+     {
+      "value": "8k",
+      "title": "8,100 rpm",
+      "sub": "Standard inline, 30 hp",
+      "when": {
+       "size": [
+        "vf-1",
+        "vf-2",
+        "vf-3",
+        "vf-4"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 8100.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ SPINDLE Max Speed 8100 rpm (the same on the VF-1, VF-3 and VF-4 pages)"
+       },
+       "spindle_power_w": {
+        "value": 22400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2/ SPINDLE Max Rating 30 hp / 22.4 kW"
+       }
+      }
+     },
+     {
+      "value": "10k",
+      "title": "10,000 rpm",
+      "sub": "Inline option, 30 hp",
+      "when": {
+       "size": [
+        "vf-1",
+        "vf-2",
+        "vf-3",
+        "vf-4"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '8100/10,000-rpm, Inline-Drive Spindle 40 Taper ... Optional: VF-1 to VF-12 (10,000 rpm)'"
+       },
+       "spindle_power_w": {
+        "value": 22400.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '30 hp ... 22.4 kW'"
+       }
+      }
+     },
+     {
+      "value": "12k",
+      "title": "12,000 rpm",
+      "sub": "Inline, 30 hp (standard on the SS)",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 12000.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '12,000-rpm, Inline-Drive Spindle 40 Taper - 22.4 kW / 30 hp. Standard: VF-SS ... Optional: VF Series'"
+       },
+       "spindle_power_w": {
+        "value": 22400.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '12,000-rpm ... 22.4 kW / 30 hp'"
+       }
+      }
+     },
+     {
+      "value": "15k",
+      "title": "15,000 rpm",
+      "sub": "Inline option, 30 hp",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 15000.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '15,000-rpm, Inline-Drive Spindle 40 Taper – 30 hp / 22.4 kW ... Optional: VM, VF-1 to VF-12'; https://www.haas.co.uk/machines/vf-2ss/ SPINDLE (OPT) 15000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 22400.0,
+        "source": "https://www.haascnc.com/content/dam/haascnc/productivity/spindles/torque-chart-jpg/torque-chart-machine-pdp-binder-/EC-400-40T%20Series%20Binder.pdf '15,000-rpm ... 30 hp / 22.4 kW'"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "wips",
+      "title": "WIPS",
+      "sub": "Spindle probe and tool setter",
+      "icon": "fc-setter",
+      "probe": "probe-and-setter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "WIPS: spindle probe and tool setting probe",
+        "source": "https://www.haas.co.uk/machines/vf-2/ 'WIPS is a complete probing package that includes the spindle probe, tool setting probe'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ }
 }

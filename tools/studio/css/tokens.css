@@ -17,6 +17,10 @@
   --err: #cf222e;
   --info: #0969da;
   --stop: #d92d2d;
+  --accent-line: #9cc2f0;  /* a selected row's border */
+  --warn-text: #9a6700;    /* warning words on a light ground */
+  --on-accent: #ffffff;    /* text on accent, ok, warn, err and stop fills */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, .08);
   --x: #d1453b;
   --y: #2f8a3f;
   --z: #2f6fd6;
@@ -40,24 +44,57 @@
   --b-tol: #59606b;
   --b-pin: #9aa1ad;
 
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, system-ui, Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "SF Mono", ui-monospace, Menlo, "Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
-  --fs-group: 10px;
-  --fs-label: 11px;
-  --fs-body: 12px;
-  --fs-head: 13px;
-  --fs-title: 15px;
-  --row: 24px;
-  --tree-row: 20px;
-  --pad: 8px;
-  --r: 3px;
-  --r-float: 4px;
+
+  /* One type scale (2026-12-24). Sources: Apple HIG macOS text styles (Body 13/16, Callout 12/15,
+     Subheadline 11/14, Title 3 15/20, Title 2 17/22, Title 1 22/26) and the Windows 11 type ramp
+     (Caption 12/16, Body 14/20, Title 28/36). Body sits on Apple's 13; nothing is smaller than 11.
+     Monospace (G-code, coordinates) uses the body size, never its own. */
+  --fs-caption: 11px;   /* group headings in capitals, badges, axis ticks */
+  --fs-label: 12px;     /* field labels, secondary lines, status bar, tabs */
+  --fs-body: 13px;      /* everything else, monospace included */
+  --fs-head: 13px;      /* section titles, semibold */
+  --fs-title: 15px;     /* dialog and panel titles */
+  --fs-page: 17px;      /* page headings */
+  --fs-display: 22px;   /* large figures */
+  --fs-hero: 28px;      /* the setup assistant's page title */
+  --fs-group: var(--fs-caption);
+  --lh: 1.45;           /* running text (Windows body 14/20) */
+  --lh-tight: 1.2;      /* headings, stacked labels */
+
+  /* Spacing: a 4 px base, steps of 4 then 8 (both systems lay out on 4 / 8). */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;         /* Windows settings card padding */
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  /* Rows and controls. A property row is 32 px with a 28 px control in it; a section header is
+     36 px; tree and list rows 24 px. Windows settings cards are 68 px with 16 px padding, which
+     is roomier than a 320 px inspector holds: these are the desktop-dense step of the same rhythm. */
+  --ctl-h: 28px;
+  --ctl-h-sm: 24px;
+  --ctl-h-lg: 32px;
+  --row: 32px;
+  --sec-h: 36px;
+  --tree-row: 24px;
+  --label-w: 104px;     /* the label column of a property grid */
+  --num-w: 120px;       /* a number field: room for 7 digits, the unit and the arrows */
+  --pad: var(--sp-3);   /* a panel's inner edge */
+
+  --r: 4px;             /* controls (Windows ControlCornerRadius) */
+  --r-card: 8px;        /* cards, dialogs, popovers (Windows OverlayCornerRadius) */
+  --r-lg: 12px;         /* the setup sheet */
+  --r-pill: 999px;
+  --r-float: var(--r-card);
   --t: 100ms;
 
-  --title-h: 36px;
-  --toolbar-h: 34px;
-  --status-h: 22px;
-  --dock-strip-h: 28px;
+  --title-h: 40px;
+  --toolbar-h: 40px;
+  --status-h: 24px;
+  --dock-strip-h: 32px;
   --browser-w: 264px;
   --inspector-w: 320px;
   --dock-h: 200px;
@@ -86,6 +123,9 @@
   --scene-bottom: #1f2227;
   --float: #252932;
   --shadow: 0 4px 16px #0008;
+  --accent-line: #2f5d8f;
+  --warn-text: #e3a008;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, .35);
   --tp-rapid: #e8c547;
   --b-deflection: #c678dd;
   --b-chatter: #e5534b;

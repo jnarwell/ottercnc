@@ -277,3 +277,21 @@ def test_coreaudio_without_a_matching_device_says_so():
     h = mic.health()
     mic.stop()
     assert not h["running"] and "no microphone matching" in h["error"]
+
+
+def test_retain_removes_only_ledger_segments_oldest_first(tmp_path):
+    import audio
+    d = tmp_path / "rec" / "audio"; d.mkdir(parents=True)
+    old_unlisted = d / "audio-20200101-000000-000.wav"; old_unlisted.write_bytes(b"x" * 500)
+    ledger = tmp_path / "kept.txt"
+    paths = []
+    for i in range(5):
+        p = d / f"audio-2026122{i}-000000-000.wav"; p.write_bytes(b"x" * 400)
+        p.with_suffix(".anchors.csv").write_text("sample,t\n")
+        paths.append(p)
+        audio.retain(ledger, p, keep_bytes=1000)
+    left = sorted(x.name for x in d.glob("*.wav"))
+    assert old_unlisted.exists()                      # never listed, never touched
+    assert [p.name for p in paths[-2:]] == [x for x in left if x != old_unlisted.name]
+    assert not paths[0].with_suffix(".anchors.csv").exists()
+    assert len(ledger.read_text().split()) == 2

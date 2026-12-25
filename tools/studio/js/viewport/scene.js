@@ -331,10 +331,17 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     if (st.orbiting || st.settle || st.tween || st.dirty) { st.settle = Math.max(0, st.settle - 1); controls.update(); }
     if (!st.dirty) return;
     st.dirty = false;
+    fitNear();
     if (st.pip) renderPip();
     renderer.render(scene, camera);
     drawOverlay();
     viewListeners.forEach(fn => fn(camera));
+  }
+  // The near plane follows the view distance. A fixed 1 mm near plane at a 2 m view leaves about
+  // 0.25 mm of depth resolution, so the bed's stacked surfaces (MDF face, insert rings) flickered.
+  function fitNear() {
+    const near = Math.min(100, Math.max(1, camera.position.distanceTo(controls.target) / 40));
+    if (Math.abs(near - camera.near) > camera.near * 0.05) { camera.near = near; camera.updateProjectionMatrix(); }
   }
   const viewListeners = new Set();
   const orig = new Map();

@@ -134,7 +134,7 @@ class App:
     def __init__(self, svc: MachineService, cam: CameraFeed, runs: Path, record: bool = True,
                  cal_path: Path | None = CAL_LATEST, jobs_root: Path = JOBS_ROOT,
                  positions_path: Path = POSITIONS, twin_dir: Path = TWIN_DIR,
-                 positions_machine: str | None = None) -> None:
+                 positions_machine: str | None = None, record_frames: bool | None = None) -> None:
         self.svc, self.cam, self.runs = svc, cam, runs
         try:  # keep-out zones + home checklist: this machine's, from Studio settings (machine_rules)
             from studioapi import settings as _settings
@@ -148,10 +148,14 @@ class App:
         cam.subscribe(self.gauge.on_frame)
         self.gauge_test: GaugeTest | None = None
         self._gauge_thread: threading.Thread | None = None
-        # evidence for every frame, always on (after the readers, so it sees this frame's verdicts)
-        self.recorder = Recorder(runs.parent / "rec",
-                                 lambda: {**self.meter.last_detail, **self.gauge.last_detail}, self._rec_context)
-        cam.subscribe(self.recorder.on_frame)
+        # evidence for every frame (after the readers, so it sees this frame's verdicts). Off with
+        # --no-record, and off in the simulator unless --record-frames: the sim's idle camera wrote
+        # ~2 GB a day of frames nobody reads into sim-runs/rec (2026-12-25).
+        self.recorder: Recorder | None = None
+        if record if record_frames is None else record_frames:
+            self.recorder = Recorder(runs.parent / "rec",
+                                     lambda: {**self.meter.last_detail, **self.gauge.last_detail}, self._rec_context)
+            cam.subscribe(self.recorder.on_frame)
         self.view_zero: float | None = None
         self.prompt: dict | None = None
         self.boot_id = f"{os.getpid()}-{time.time():.0f}"  # this server process: a Learn approval holds only within it
@@ -491,7 +495,7 @@ class App:
                for r in self.ex.state.get("results", [])]
         if self.gauge_test and self.gauge_test.state.get("running"):
             self.ex.state["msg"] = self.gauge_test.state.get("msg", "")
-        return {**st, "camera": {**self.cam.health(), "rec": self.recorder.health()}, "dial": self.dial_state(), "gauge": self.gauge_state(), "prompt": self.prompt,
+        return {**st, "camera": {**self.cam.health(), "rec": self.recorder.health() if self.recorder else {"off": True}}, "dial": self.dial_state(), "gauge": self.gauge_state(), "prompt": self.prompt,
                 "suite": {**{k: v for k, v in self.ex.state.items() if k != "results"}, "results": res},
                 "cal": {"settle_s": self.ex.cal.settle_s, "n_frames": self.ex.cal.n_frames,
                         "noise_div": self.ex.cal.noise_div, "um_per_div": round(self.ex.cal.um_per_div, 3),
@@ -1018,7 +1022,7 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
         runs = ROOT / "sim-runs" / time.strftime("%Y-%m-%d")
         pos, pos_machine = sim_positions()
         svc = _portd_service(argv, True) if "--portd" in argv else MachineService(lambda: bench.grbl, runs)
-        app = App(svc, bench.feed, runs, record=False, cal_path=None,
+        app = App(svc, bench.feed, runs, record=False, cal_path=None, record_frames="--record-frames" in argv,
                   positions_path=Path(_opt(argv, "--positions", str(pos))).expanduser(), twin_dir=twin_dir,
                   positions_machine=pos_machine)
         sim_machines = ROOT / "sim-runs" / "machines"
@@ -1031,7 +1035,10 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
         simjobs.setup(app, JOBS_ROOT, ROOT / "sim-runs" / "jobs")
         if "--no-mic" not in argv:
             from simaudio import SimAudio
-            app.attach_audio(SimAudio(app.sim_audio_context, flutes=int(_opt(argv, "--flutes", "2"))))
+            # the sound tests read recent sim audio; it is capped so an idle sim cannot fill the disk
+            # (WAVs stay uncompressed where ffmpeg is absent, as in the packaged app: ~10 GB a day)
+            app.attach_audio(SimAudio(app.sim_audio_context, flutes=int(_opt(argv, "--flutes", "2")),
+                                      keep_bytes=SIM_AUDIO_KEEP_BYTES, ledger=ROOT / "sim-runs" / "audio-kept.txt"))
         audio_dir = runs / "rec" / "audio"
         app.ex.audio_dir = audio_dir   # where the sound tests' analysis finds the recording
         label = "SIMULATION (no hardware)"
@@ -1094,7 +1101,9 @@ def close(app: App, svc) -> None:
         app.audio.stop()
 
 
-KNOWN_FLAGS = {"--camera", "--flutes", "--ideal", "--idle-close", "--mic", "--no-mic", "--no-record", "--port",
+SIM_AUDIO_KEEP_BYTES = 1e9  # newest ~35 five-minute WAVs (about 3 h); older ones this app wrote are removed
+
+KNOWN_FLAGS = {"--record-frames", "--camera", "--flutes", "--ideal", "--idle-close", "--mic", "--no-mic", "--no-record", "--port",
                "--portd-idle-close", "--portd-sock", "--portd", "--positions", "--real-port-ok", "--rpm", "--sim",
                "--twin-dir"}
 

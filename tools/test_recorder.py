@@ -81,7 +81,7 @@ def test_idle_is_sampled_but_activity_and_surprises_are_recorded_whole(tmp_path)
     state = {"active": False, "div": 0.0}
     rec = Recorder(tmp_path / "rec", lambda: {"idx": -1, "div": state["div"]}, lambda: {"active": state["active"]})
     t0 = 1000.0
-    rec._last_active = -1e9  # long idle before the test
+    rec._last_active = t0 - 60  # idle for a minute (past the active tail, before the deep-idle rate)
 
     def run(n, start):
         for i in range(n):
@@ -108,3 +108,13 @@ def test_disk_guard_pauses_images_not_rows(tmp_path, monkeypatch):
     chunk = next((tmp_path / "rec").iterdir())
     assert len(list(csv.DictReader((chunk / "frames.csv").open()))) == 5
     assert not list((chunk / "dial").glob("*.jpg")) and rec.images_paused
+
+
+def test_idle_sampling_slows_after_ten_minutes(tmp_path):
+    import recorder as R
+    rec = R.Recorder.__new__(R.Recorder)
+    rec._last_active, rec._last_idle, rec._ref = 0.0, 0.0, (None, None)
+    kept = [t for t in range(1, 3601) if rec._wanted(float(t), {}, {"active": False})]
+    # 1 a second until 10 min idle, then 1 a minute
+    assert len([t for t in kept if t <= R.IDLE_DEEP_AFTER_S]) >= 580
+    assert len([t for t in kept if t > R.IDLE_DEEP_AFTER_S + 60]) <= 50

@@ -172,6 +172,35 @@ def to_flac(wav: Path) -> Path | None:
     return None
 
 
+def _seg_files(stem: Path) -> list[Path]:
+    return [stem.with_suffix(x) for x in (".wav", ".flac", ".anchors.csv")]
+
+
+def retain(ledger: Path, newest: Path, keep_bytes: float) -> list[Path]:
+    """List `newest` in the ledger, then remove the oldest listed segments (wav or flac, and
+    anchors) until what the ledger lists fits in keep_bytes. The newest is always kept.
+    Returns the files removed."""
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    stems = [Path(x) for x in ledger.read_text().split("\n") if x.strip()] if ledger.exists() else []
+    new = newest.with_suffix("")
+    if new not in stems:
+        stems.append(new)
+    sizes = {s: sum(f.stat().st_size for f in _seg_files(s) if f.exists()) for s in stems}
+    stems = [s for s in stems if sizes[s] or s == new]
+    total, removed = sum(sizes[s] for s in stems), []
+    while total > keep_bytes and len(stems) > 1:
+        old = stems.pop(0)
+        for f in _seg_files(old):
+            if f.exists():
+                f.unlink()
+                removed.append(f)
+        total -= sizes[old]
+    tmp = ledger.with_suffix(".tmp")
+    tmp.write_text("".join(f"{s}\n" for s in stems))
+    tmp.replace(ledger)
+    return removed
+
+
 # ------------------------------------------------------------------ feed
 FeatureListener = Callable[[dict], None]
 
@@ -181,8 +210,11 @@ class AudioFeed:
     source: FfmpegAudio (a microphone), SimAudio (sim.py)."""
 
     def __init__(self, flutes: int = 2, rpm_hint: float | None = None, flac: bool = True,
-                 label: str = "") -> None:
+                 label: str = "", keep_bytes: float | None = None, ledger: Path | None = None) -> None:
         self.flutes, self.rpm_hint, self.flac, self.label = flutes, rpm_hint, flac, label
+        # retention (the simulator): segments this feed wrote are listed in `ledger`, and the
+        # oldest listed are removed once they pass keep_bytes. Files not in the ledger are never touched.
+        self.keep_bytes, self.ledger = keep_bytes, ledger
         self.record_dir: Path | None = None
         self.error: str | None = None
         self.reconnects = 0
@@ -314,6 +346,11 @@ class AudioFeed:
             return None
         path = seg.close()
         self.last_segment = path
+        if self.keep_bytes is not None and self.ledger is not None:
+            try:
+                retain(self.ledger, path, self.keep_bytes)
+            except OSError as exc:
+                self.error = f"audio retention failed: {exc}"
         if self.flac:
             th = threading.Thread(target=to_flac, args=(path,), daemon=True)
             self._flac_threads = [x for x in getattr(self, "_flac_threads", []) if x.is_alive()] + [th]

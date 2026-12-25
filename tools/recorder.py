@@ -35,6 +35,8 @@ QUEUE_MAX = 90  # 3 s of frames at 30 fps
 # changing by itself (a bump, a hand on the gauge) -- so idle surprises are still caught whole.
 ACTIVE_TAIL_S = 15.0  # keep full rate this long after activity ends
 IDLE_EVERY_S = 1.0
+IDLE_DEEP_AFTER_S = 600.0  # after 10 min with nothing happening, sample far less often
+IDLE_DEEP_EVERY_S = 60.0
 CHANGE_DIV = 0.3  # dial change that counts as activity
 CHANGE_N = 0.3  # gauge change that counts as activity
 MIN_FREE_GB = 5.0  # below this, rows are still written but images stop
@@ -94,7 +96,8 @@ class Recorder:
         if t - self._last_active <= ACTIVE_TAIL_S:
             self._ref = (div if div is not None else rd, gn if gn is not None else rg)
             return True
-        if t - self._last_idle >= IDLE_EVERY_S:
+        every = IDLE_DEEP_EVERY_S if t - self._last_active > IDLE_DEEP_AFTER_S else IDLE_EVERY_S
+        if t - self._last_idle >= every:
             self._last_idle = t
             self._ref = (div if div is not None else rd, gn if gn is not None else rg)
             return True

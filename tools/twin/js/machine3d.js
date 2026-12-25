@@ -210,7 +210,7 @@ export function buildMachine(dims) {
   for (let i = 0; i < 10; i++) {
     const x = cx + (i - 4.5) * pitch;
     box(base, raw, x, cy, deck - 25, pitch - 0.4, bedLength, 12);
-    box(base, brown, x, cy, deck - 9.6, 79, bedLength, 19);
+    box(base, brown, x, cy, deck - 10.5, 79, bedLength, 19); // top 1 mm under the MDF face, not 0.1
     addMesh(base, new THREE.PlaneGeometry(79, bedLength), mdf, x, cy, deck).rotation.z = (i % 2) * Math.PI;
     for (const sign of [-1, 1]) {
       box(base, silver, x + sign * 41.5, cy, deck - 14, 3.8, bedLength, 17);
@@ -219,10 +219,11 @@ export function buildMachine(dims) {
     }
     for (const f of [0.042, 0.36, 0.64, 0.958]) {
       const y = cy + bedLength * (f - 0.5);
-      cyl(base, brown, x, y, deck + 0.02, 7.2, 0.25, "z", 16);
-      cyl(base, dark, x, y, deck + 0.16, 5.8, 0.2, "z", 16);
-      cyl(base, inset, x, y, deck + 0.31, 4, 0.2, "z", 10);
-      cyl(base, black, x, y, deck + 0.45, 2.7, 0.1, "z", 6);
+      // insert rings stepped 0.2 mm apart so their faces never share a depth
+      cyl(base, brown, x, y, deck + 0.1, 7.2, 0.2, "z", 16);
+      cyl(base, dark, x, y, deck + 0.2, 5.8, 0.4, "z", 16);
+      cyl(base, inset, x, y, deck + 0.3, 4, 0.6, "z", 10);
+      cyl(base, black, x, y, deck + 0.4, 2.7, 0.8, "z", 6);
     }
   }
   const rail = 523,

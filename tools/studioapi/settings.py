@@ -38,7 +38,8 @@ DEFAULTS = {
     "active_machine": None,  # the machine Control drives
     "equipment": [],         # learn catalog equipment ids the user has
     "tools": [],             # tool-library keys the user owns
-    "assistant": {"enabled": False, "require_token": True, "token": None},
+    # follow: the page goes where the assistant works (the corner tag's Follow, remembered)
+    "assistant": {"enabled": False, "require_token": True, "token": None, "follow": True},
     "recent_jobs": [],       # [{name, title}]
     "open_jobs": [],         # tab order of open job documents (names)
     "units": "mm",           # lengths shown in the job: "mm" or "in" (stored values are always mm)
@@ -243,9 +244,9 @@ def validate_patch(patch) -> dict:
                 raise SettingsError("operator: a name, at most 60 characters")
             out[k] = v.strip()
         elif k == "assistant":
-            if not isinstance(v, dict) or set(v) - {"enabled", "require_token"}:
-                raise SettingsError("assistant: {enabled?, require_token?} (the token is made by the server)")
-            for f in ("enabled", "require_token"):
+            if not isinstance(v, dict) or set(v) - {"enabled", "require_token", "follow"}:
+                raise SettingsError("assistant: {enabled?, require_token?, follow?} (the token is made by the server)")
+            for f in ("enabled", "require_token", "follow"):
                 if f in v and not isinstance(v[f], bool):
                     raise SettingsError(f"assistant.{f}: true or false")
             out[k] = v

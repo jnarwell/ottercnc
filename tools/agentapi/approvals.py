@@ -61,6 +61,9 @@ class Preview:
     fingerprint: str
     needs_confirm: bool = False
     confirm_text: str | None = None
+    # what it can break (consequences.risks): computed at request time from the live checks, shown
+    # on the card and in the dry run; not part of the binding (the state hash and fingerprint are)
+    risks: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -215,6 +218,7 @@ class Approval:
             "params": self.params, "preview": p.detail,
             "needs_confirm": p.needs_confirm, "confirm_text": p.confirm_text,
             "checklist": self.checklist(),
+            "risks": list(p.risks),
             "created_at": self.created_at, "expires_at": self.expires_at,
             "expires_in_s": max(0.0, round(self.expires_at - now, 1)) if self.status == PENDING else 0.0,
             "binding": {"params_hash": self.params_hash, "state_hash": self.state_hash,
@@ -273,6 +277,8 @@ class ApprovalStore:
         state = act.bound_state(app, params)
         act.check_ready(state)  # a card that could never run is refused, not queued
         preview = act.preview(app, params)  # raises (refusal) before anything is stored
+        from . import consequences as C
+        preview = replace(preview, risks=tuple(C.safe(C.risks, app, action, params, preview.detail)))
         now = self.clock()
         a = Approval(id=secrets.token_hex(6), action=action, params=params, params_hash=digest(params),
                      state_hash=digest(state), state=state, preview=preview, requested_by=who,
@@ -285,6 +291,31 @@ class ApprovalStore:
         except Exception:  # noqa: BLE001 - the log must never block the request
             pass
         return a
+
+    # ---- dry run: what create would answer, without a card
+    def dry_run(self, app, action: str, params: Any) -> dict:
+        """The request checked exactly as create checks it, plus its consequences; nothing is stored
+        and nothing moves. {action, ok, refused, title, summary, preview, needs_confirm, risks}."""
+        from . import consequences as C
+        act = _ACTIONS.get(action) if isinstance(action, str) else None
+        if act is None:
+            raise ApprovalError(f"unknown action {action!r}; one of: {', '.join(sorted(_ACTIONS))}")
+        params = {} if params is None else params
+        if not isinstance(params, dict):
+            raise ApprovalError("params: a JSON object")
+        out: dict = {"action": action, "params": params, "ok": True, "refused": None, "title": None,
+                     "summary": [], "preview": None, "needs_confirm": False}
+        detail = None
+        try:
+            act.check_ready(act.bound_state(app, params))
+            pv = act.preview(app, params)
+            detail = pv.detail
+            out.update(title=pv.title, summary=list(pv.summary), preview=pv.detail, needs_confirm=pv.needs_confirm,
+                       confirm_text=pv.confirm_text)
+        except Exception as exc:  # noqa: BLE001 - the refusal is the answer
+            out.update(ok=False, refused=str(exc))
+        out["risks"] = C.safe(C.risks, app, action, params, detail)
+        return out
 
     # ---- read
     def get(self, aid: str) -> Approval:

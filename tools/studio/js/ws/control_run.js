@@ -164,11 +164,29 @@ export function createRun(app) {
     const real = c && (useComp ? c.real_comp : c.real), air = c && c.air;
     const run = !!j.running;
     const free = !!b.connected && !b.busy && !b.tripped;
-    const airWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
-      : !(air && air.ok) ? `air path: ${plainError((air && air.error) || 'needs work zero')}` : !simulated() ? 'play the path preview through to its end first' : '';
-    const realWhy = !b.connected ? 'not connected' : b.tripped ? 'stopped: re-arm and home' : b.busy ? busyWords(b.busy) : run ? 'running' : !b.homed ? 'needs homing'
-      : !j.dfm_ok ? 'air cut only' : !(real && real.ok) ? `real check: ${plainError((real && real.error) || 'set work zero')}` : !airDone(j) ? 'air cut first (this job, this zero)' : !routerTick ? 'tick: router ON at speed, stock clamped' : '';
+    // which gate blocks each run is the server's decision (tools/flowrules.py cut_gates, in /api/status
+    // job.gates), so the page and an assistant's studio_next_step read the same answer; the page words it
+    const sg = j.gates || null;
+    const airWhy = sg ? gateWords(sg.air, 'air') : 'waiting for the machine status';
+    const realWhy = sg ? gateWords(sg[useComp ? 'real_comp' : 'real'], 'real') : 'waiting for the machine status';
     return { j, b, c, real, air, run, free, airWhy, realWhy, useComp };
+  }
+  function gateWords(g, mode) {
+    if (!g) return '';
+    switch (g.code) {
+      case 'not_connected': return 'not connected';
+      case 'tripped': return 'stopped: re-arm and home';
+      case 'busy': return busyWords(g.detail);
+      case 'running': return 'running';
+      case 'unhomed': return 'needs homing';
+      case 'air_check': return `air path: ${plainError(g.detail || 'needs work zero')}`;
+      case 'not_previewed': return 'play the path preview through to its end first';
+      case 'unchecked_program': return 'air cut only';
+      case 'real_check': return `real check: ${plainError(g.detail || 'set work zero')}`;
+      case 'no_air_cut': return 'air cut first (this job, this zero)';
+      case 'router_tick': return routerTick ? '' : 'tick: router ON at speed, stock clamped';
+      default: return `${mode} cut: ${g.code}`;
+    }
   }
 
   async function airCut() {

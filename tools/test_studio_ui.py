@@ -83,7 +83,16 @@ def settings_file(tmp_path_factory):
 def server(settings_file):
     port = _free_port()
     assert port != 8765
-    env = {**os.environ, "STUDIO_SETTINGS": str(settings_file)}
+    # the terminal's Install / Run buttons run stand-ins here, never Anthropic's installer or Claude Code
+    d = settings_file.parent
+    claude = d / "bin" / "claude"
+    (d / "claude-standin").write_text("#!/bin/sh\necho CLAUDE-STANDIN in $(pwd)\nexec sh\n")
+    (d / "install-standin.sh").write_text(
+        f"#!/bin/sh\necho Stand-in installer\nmkdir -p '{claude.parent}'\n"
+        f"cp '{d / 'claude-standin'}' '{claude}'\nchmod +x '{claude}'\necho INSTALL-DONE-$((40+2))\n")
+    env = {**os.environ, "STUDIO_SETTINGS": str(settings_file),
+           "STUDIO_TERMINAL_INSTALL_CMD": f"sh '{d / 'install-standin.sh'}'",
+           "STUDIO_TERMINAL_CLAUDE_BIN": str(claude), "STUDIO_TERMINAL_DIR": str(d / "assistant"), "SHELL": "/bin/sh"}
     proc = subprocess.Popen([sys.executable, "gserve.py", "--sim", "--port", str(port), "--no-record", "--no-mic"],
                             cwd=TOOLS, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     base = f"http://localhost:{port}"
@@ -590,12 +599,14 @@ def test_assistant_on_shows_agent_messages_and_takes_answers(live, server):
     live.pg.click(".modal button:has-text('AI assistant…')")
     live.pg.click(".assistant >> button:has-text('Turn on')")
     live.pg.wait_for_selector(".assistant .switchrow:has-text('Assistant access is on.')", timeout=5000)
-    # Claude Desktop is the one-click card (never clicked here: it writes the real Claude config);
-    # the copy-paste setups and the pairing token are folded under the other clients
-    assert live.pg.locator(".assistant .asst-main button:has-text('Add to Claude Desktop')").count() == 1
+    # the main path is Claude Code in OtterCNC's terminal; Claude Desktop is the one-click alternative
+    # (never clicked here: it writes the real Claude config); the copy-paste setups and the pairing
+    # token are folded under the other clients
+    assert live.pg.locator(".assistant .asst-main button:has-text('Install Claude Code'), .assistant .asst-main button:has-text('Run Claude Code')").count() == 1
+    assert live.pg.locator(".assistant .asst-alt button:has-text('Add to Claude Desktop')").count() == 1
     more = live.pg.locator(".assistant details.asst-more")
     assert more.count() == 1 and not live.pg.locator(".assistant .snippet").is_visible(), "the setups start folded"
-    more.locator("summary:has-text('Claude Code, Cursor, VS Code and others')").click()
+    more.locator("summary:has-text('Another terminal, Cursor, VS Code and others')").click()
     live.pg.wait_for_selector(".assistant .snippet", state="visible", timeout=5000)
     snippet = live.text(".assistant .snippet")
     token = live.ev("__studio.app.settings().assistant.token")
@@ -998,3 +1009,91 @@ def test_keep_out_zone_added_and_removed_in_control(live):
     live.pg.click("[data-sec='c-zones'] button[aria-label='Remove Vise']")
     live.pg.wait_for_selector("[data-sec='c-zones'] .zrow:has-text('Vise')", state="detached", timeout=10000)
     assert live.errors == []
+
+
+# ---------------------------------------------------------------- the terminal and the assistant on screen
+
+def _screen(p: Page) -> str:
+    return p.ev("(document.querySelector('.termscreen .xterm-rows') || {innerText: ''}).innerText")
+
+
+def test_terminal_runs_a_command_then_installs_and_runs_claude_stand_ins(live, server, settings_file):
+    """Control > Terminal: a real shell (typed into through xterm), Install Claude Code runs the
+    installer (a stand-in here) visibly, the button turns into Run Claude Code, which starts the
+    stand-in in OtterCNC's folder with its .mcp.json; while it runs, the buttons type nothing."""
+    (settings_file.parent / "bin" / "claude").unlink(missing_ok=True)
+    live.ev("__studio.app.setTab('control')")
+    live.ev("__studio.app.openTerminal()")
+    live.pg.wait_for_selector(".termbar:has-text('Ready')", timeout=10000)
+    live.pg.click(".termscreen")
+    live.pg.keyboard.type("echo OTTER-$((6*7))\n")
+    live.pg.wait_for_function("(document.querySelector('.termscreen .xterm-rows') || {}).innerText.includes('OTTER-42')", timeout=8000)
+    live.pg.click(".termbar button:has-text('Install Claude Code')")
+    live.pg.wait_for_function("document.querySelector('.termscreen .xterm-rows').innerText.includes('INSTALL-DONE-42')", timeout=10000)
+    live.pg.wait_for_selector(".termbar button:has-text('Run Claude Code')", timeout=8000)
+    live.pg.click(".termbar button:has-text('Run Claude Code')")
+    live.pg.wait_for_function("document.querySelector('.termscreen .xterm-rows').innerText.includes('CLAUDE-STANDIN in')", timeout=10000)
+    folder = settings_file.parent / "assistant"
+    assert str(folder) in _screen(live)
+    mcp = json.loads((folder / ".mcp.json").read_text())["mcpServers"]["ottercnc"]
+    assert mcp["env"]["STUDIO_AGENT"] == "Claude Code" and mcp["env"].get("STUDIO_TOKEN")
+    live.pg.wait_for_selector(".termbar:has-text('Running')", timeout=8000)
+    code, out = _http(server, "POST", "/api/terminal/run", {"what": "install"})
+    assert code == 409, "a running program is never typed into"
+    # Reconnect keeps the shell and replays what it showed
+    live.ev("__studio.app.terminal.reconnect()")
+    live.pg.wait_for_function("document.querySelector('.termscreen .xterm-rows').innerText.includes('CLAUDE-STANDIN in')", timeout=10000)
+    assert _http(server, "POST", "/api/terminal/restart", {})[0] == 200
+    _http(server, "POST", "/api/studio/settings", {"assistant": {"enabled": False}})
+    assert live.errors == []
+
+
+def _agent(server) -> dict:
+    _http(server, "POST", "/api/studio/settings", {"assistant": {"enabled": True}})
+    token = _http(server, "GET", "/api/assistant")[1]["token"]
+    return {"X-Studio-Agent": "Claude Code", "X-Studio-Token": token}
+
+
+def test_page_follows_the_assistant_and_not_when_follow_is_off(live, server):
+    name = _new_job_with_part(live)
+    h = _agent(server)
+    live.ev("__studio.app.setTab('control')")
+    live.pg.wait_for_timeout(500)
+    # Follow on (the default): the page opens the job, the Part step and the feature the assistant edits
+    code, out = _http(server, "POST", f"/api/jobs/{name}/features", {"op": "add", "kind": "hole", "x": 40, "y": 30, "dia": 5, "depth": 3},
+                      {**h, "X-Studio-Tool": "studio_edit_feature"})
+    assert code == 200, out
+    fid = out["feature"]["id"]
+    live.pg.wait_for_function(f"__studio.getState().ws === 'job:{name}'", timeout=5000)
+    live.pg.wait_for_selector(".agenttag:has-text('Claude is working: Editing a feature')", timeout=5000)
+    live.pg.wait_for_function(f"(document.querySelector('#center .partside input[aria-label]') || {{}}).value === {json.dumps(out['feature']['name'])}", timeout=8000)
+    assert live.ev("document.querySelector('.agfollow').getAttribute('aria-pressed')") == "true"
+    # a planned move: Control, the path drawn
+    code, _ = _http(server, "POST", "/api/move/plan", {"target": {"x": -300, "y": -200}, "frame": "machine"}, {**h, "X-Studio-Tool": "studio_plan_move"})
+    live.pg.wait_for_function("__studio.getState().ws === 'control'", timeout=5000)
+    # Follow off: the page stays; the tag still says what the assistant does, and a click goes there
+    live.pg.click(".agfollow")
+    live.pg.wait_for_function("__studio.app.settings().assistant.follow === false", timeout=5000)
+    assert _http(server, "GET", "/api/studio/settings")[1]["assistant"]["follow"] is False, "remembered in the settings"
+    code, out = _http(server, "POST", f"/api/jobs/{name}/features", {"op": "update", "id": fid, "depth": 4}, {**h, "X-Studio-Tool": "studio_edit_feature"})
+    assert code == 200, out
+    live.pg.wait_for_timeout(1500)
+    assert live.ev("__studio.getState().ws") == "control", "Follow off: the page did not move"
+    assert "Editing a feature" in live.text(".agenttag")
+    live.pg.click(".agenttag .agtext")
+    live.pg.wait_for_function(f"__studio.getState().ws === 'job:{name}'", timeout=5000)
+    _http(server, "POST", "/api/studio/settings", {"assistant": {"follow": True, "enabled": False}})
+    assert live.errors == []
+
+
+def test_follow_never_takes_a_field_being_typed_in(live, server):
+    name = _new_job_with_part(live)
+    h = _agent(server)
+    f = live.pg.locator("#center input[aria-label]").first
+    f.click()
+    live.pg.keyboard.type("Plate two", delay=60)
+    _http(server, "POST", "/api/move/plan", {"target": {"x": -300, "y": -200}, "frame": "machine"}, {**h, "X-Studio-Tool": "studio_plan_move"})
+    live.pg.wait_for_timeout(500)
+    assert live.ev("__studio.getState().ws") == f"job:{name}" and live.ev("document.activeElement.tagName") == "INPUT"
+    live.pg.wait_for_function("__studio.getState().ws === 'control'", timeout=6000)   # after the person paused
+    _http(server, "POST", "/api/studio/settings", {"assistant": {"enabled": False}})

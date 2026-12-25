@@ -27,6 +27,9 @@ export function realRun(s) {
  *  Fire only in the command's workspace and only when nothing else took the key. */
 export const SPEC_ALIASES = {};
 
+/** focus is in the Terminal pane (xterm's own text field) */
+const inTerminal = t => !!(t && t.closest && t.closest('.xterm'));
+
 function keyName(e) {
   const mods = [];
   if (e.ctrlKey || e.metaKey) mods.push('Ctrl');
@@ -45,6 +48,7 @@ export function installKeys(app, wsOrder) {
   // jog, which a run refuses as busy) or input sees it. gSender PR #208 / #374.
   const spaceHold = e => {
     if (e.key !== ' ' || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (inTerminal(e.target)) return;   // a space typed to Claude Code is a space (STOP and Esc still stop)
     const s = app.getState();
     if (!realRun(s)) return;
     e.preventDefault(); e.stopPropagation();
@@ -53,6 +57,12 @@ export function installKeys(app, wsOrder) {
     app.act(held ? '/api/motion/resume' : '/api/motion/hold', {}, { what: held ? 'resume (Space)' : 'feed hold (Space)' });
   };
   document.addEventListener('keydown', spaceHold, true);
+  // Esc in the terminal while the machine can move is STOP, decided before the terminal sees the key
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing || !inTerminal(e.target) || popOpen() || !motionPossible(app.getState())) return;
+    e.preventDefault(); e.stopPropagation();
+    app.stop('Esc key in Studio (terminal)');
+  }, true);
   document.addEventListener('keydown', e => {
     if (e.isComposing) return;
     const s = app.getState();
@@ -63,6 +73,7 @@ export function installKeys(app, wsOrder) {
       if (popOpen()) { closePop(); e.preventDefault(); return; }
       if (motionPossible(s)) { e.preventDefault(); app.stop('Esc key in Studio'); return; }
       if (isModalOpen()) return; // the modal's own handler cancels it
+      if (inTerminal(e.target)) return;   // Esc belongs to the program in the terminal (Claude Code interrupts)
       if (typing(e.target)) { e.target.blur(); return; }
       const w = app.workspace(s.ws);
       if (w.cancel && w.cancel()) { e.preventDefault(); return; }

@@ -267,11 +267,9 @@ def _size_by_id(d: dict, pid: str) -> dict:
     return {}
 
 
-def apply(machine_id: str, key: str, choice: dict, root: Path | None, actor: str = "studio") -> dict:
-    """Change a machine's configuration: the values the configuration owns are rewritten (a value
-    measured on this machine is kept), the probe entry follows the add-ons, the record is saved.
-    Returns {changed, kept, probe, equipment, short, record}."""
-    from . import probe as PB
+def plan_apply(machine_id: str, key: str, choice: dict, root: Path | None) -> tuple[dict, dict, dict, list, dict]:
+    """What apply would rewrite, without writing: (library data, resolved, new params, kept keys,
+    the current profile). The approval card for a configuration change shows this."""
     lib = library_files()
     if key not in lib or not axes_of(lib[key]):
         raise ConfigError(f"no configurable model {key!r}")
@@ -290,6 +288,15 @@ def apply(machine_id: str, key: str, choice: dict, root: Path | None, actor: str
             continue
         if have["value"] != p["value"] or have["confidence"] != p["confidence"]:
             new[k] = p  # a value that stays the same is not rewritten (no "no change" line in the history)
+    return data, res, new, kept, prof
+
+
+def apply(machine_id: str, key: str, choice: dict, root: Path | None, actor: str = "studio") -> dict:
+    """Change a machine's configuration: the values the configuration owns are rewritten (a value
+    measured on this machine is kept), the probe entry follows the add-ons, the record is saved.
+    Returns {changed, kept, probe, equipment, short, record}."""
+    from . import probe as PB
+    data, res, new, kept, _prof = plan_apply(machine_id, key, choice, root)
     rec = res["file"]["configuration"]
     if new:
         P.apply_update(machine_id, new, {"event": "configuration", "model": rec["model"], "choice": res["choice"]},

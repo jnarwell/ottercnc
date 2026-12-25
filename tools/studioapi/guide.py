@@ -7,8 +7,8 @@ Per job (a CAM document name) an append-only list of entries:
 - the agent posts messages and question cards (POST /api/guide/<job>/post with its agent header);
 - the person replies in the pane (same route, no agent header); the agent reads replies with
   GET /api/guide/<job>?since=<id>;
-- every request an agent makes is recorded as an "action" entry in the job it last worked on, so
-  the pane shows what the assistant did. Approval cards for motion come from /api/approvals.
+- every request an agent makes is recorded as an "action" entry in the job it last worked on, in
+  plain words (the activity line's text), so the pane shows what the assistant did. Approval cards for motion come from /api/approvals.
 Kept in memory and appended to <cam-docs root>/<job>.guide.jsonl so a restart keeps the history.
 """
 from __future__ import annotations
@@ -19,12 +19,14 @@ import threading
 import time
 from pathlib import Path
 
+LEGACY_ACTION = re.compile(r"^(GET|POST|PUT|PATCH|DELETE) (/api/\S*)$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 MAX_TEXT = 4000
 MAX_OPTIONS = 6
 MAX_ENTRIES = 2000
 CONNECTED_S = 40.0   # no request for this long: not connected (the MCP server checks in every
                      # agentapi.client.HEARTBEAT_S while its client runs)
+REPEAT_S = 30.0     # the same action line again within this: still one entry
 QUIET_PATHS = ("/api/guide/", "/api/agent/status", "/api/approvals/")
 
 
@@ -56,6 +58,11 @@ class Guide:
                     continue
         except OSError:
             pass
+        for r in rows:   # history from before action lines were words (build 24 and earlier): "POST /api/..."
+            m = LEGACY_ACTION.match(r.get("text") or "") if r.get("kind") == "action" else None
+            if m:
+                from .activity import _route_text
+                r["text"] = _route_text(m[1], m[2])
         self._seq = max([self._seq] + [r.get("id", 0) for r in rows])
         self._jobs[job] = rows[-MAX_ENTRIES:]
         return self._jobs[job]
@@ -132,8 +139,11 @@ class Guide:
             last = self._jobs[job][-1]["id"] if self._jobs[job] else 0
             return {"job": job, "entries": rows_for, "last": last, "agents": self.connected()}
 
-    def record_action(self, agent: str, method: str, path: str, job_hint: str | None = None) -> None:
-        """An agent request, as an action entry in the job it is working on."""
+    def record_action(self, agent: str, method: str, path: str, job_hint: str | None = None,
+                      text: str | None = None) -> None:
+        """An agent request, as an action entry in the job it is working on, in the activity line's
+        words (studioapi.activity), never the route. A request the activity line keeps quiet (a
+        poll, the heartbeat) is not shown here either; the same line again soon is one entry."""
         if any(path.startswith(q) for q in QUIET_PATHS) or method == "GET" and path in ("/api/agent", "/api/twin/state"):
             with self._lock:
                 a = self.agents.get(agent) or {}
@@ -143,8 +153,15 @@ class Guide:
             a = self.agents.get(agent) or {}
             job = job_hint or a.get("job")
             self.agents[agent] = {"last_seen": time.time(), "job": job}
-            if job and NAME.match(job):
-                self._append(job, {"from": "studio", "kind": "action", "agent": agent, "text": f"{method} {path}"})
+            if not (job and NAME.match(job) and text):
+                return
+            text = text.removesuffix(f" · {job}")   # this pane is that job's
+            rows = self._load(job)
+            last = rows[-1] if rows else None
+            if (last and last.get("kind") == "action" and last.get("agent") == agent and last.get("text") == text
+                    and time.time() - last.get("t", 0) <= REPEAT_S):
+                return
+            self._append(job, {"from": "studio", "kind": "action", "agent": agent, "text": text})
 
     def forget_agents(self) -> None:
         with self._lock:

@@ -127,7 +127,7 @@ def spec_json(spec: JobSpec) -> dict:
 
 # ---- motion approvals -----------------------------------------------------------------------------
 SetupVerb = Literal["choose", "toggle", "field", "next", "back", "later", "retry", "cancel", "close", "help", "goTo"]
-MotionAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.continue", "motion.resume"]
+MotionAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.continue", "motion.resume", "motion.feed"]
 
 
 class Target(_Strict):
@@ -152,9 +152,10 @@ class MotionParams(_Strict):
     gov: bool | None = Field(None, description="job.run: acoustic feed governor")
     gov_db: float | None = Field(None, description="job.run: governor threshold, dB")
     job_id: str | None = Field(None, description="job.run: refuse unless this job is the loaded one")
+    pct: float | None = Field(None, ge=10, le=200, description="motion.feed: the feed override, percent")
 
 
-NEEDS = {"jog": ("axis", "dist"), "move": ("target",), "demo": ("id",), "job.run": ("mode",)}
+NEEDS = {"jog": ("axis", "dist"), "move": ("target",), "demo": ("id",), "job.run": ("mode",), "motion.feed": ("pct",)}
 
 
 def motion_body(action: str, p: MotionParams | None) -> dict:
@@ -165,7 +166,8 @@ def motion_body(action: str, p: MotionParams | None) -> dict:
         raise ValueError(f"{action} needs {', '.join(miss)}")
     allowed = {"home": (), "unlock": (), "job.continue": (), "motion.resume": (),
                "jog": ("axis", "dist", "feed"), "move": ("target", "frame", "feed", "safe_z"),
-               "demo": ("id", "params"), "job.run": ("mode", "comp", "gov", "gov_db", "job_id")}[action]
+               "demo": ("id", "params"), "job.run": ("mode", "comp", "gov", "gov_db", "job_id"),
+               "motion.feed": ("pct",)}[action]
     extra = sorted(set(d) - set(allowed))
     if extra:
         raise ValueError(f"{action} does not take {', '.join(extra)}")
@@ -223,6 +225,7 @@ class DraftPocket(_Strict):
     rect: tuple[float, float, float, float] | None = Field(None, description="[x0, y0, x1, y1] mm")
     polygon: list[XY] | None = Field(None, min_length=3, max_length=2000)
     depth: float = Field(gt=0, le=300)
+    islands: list[list[XY]] | None = Field(None, max_length=50, description="outlines left standing inside")
 
 
 class DraftSlot(_Strict):
@@ -239,8 +242,8 @@ class DraftText(_Strict):
     depth: float = Field(0.3, gt=0, le=50)
 
 
-FeatureOp = Literal["add", "update", "mark", "remove", "job"]
-ToolAction = Literal["list", "add", "edit", "measure", "remove", "check"]
+FeatureOp = Literal["add", "update", "mark", "remove", "job", "outline", "hold"]
+ToolAction = Literal["list", "add", "edit", "measure", "remove", "check", "shelf"]
 
 
 class DraftPart(_Strict):
@@ -254,3 +257,8 @@ class DraftPart(_Strict):
     slots: list[DraftSlot] = Field(default_factory=list, max_length=200)
     text: list[DraftText] = Field(default_factory=list, max_length=200)
     replace: bool = Field(True, description="replace the job's part (default) or add to it")
+    up: Literal["+Z", "-Z", "+X", "-X", "+Y", "-Y"] | None = Field(
+        None, description="the model face that is up in setup 1 (studio_step_import gives it; pass it through)")
+    frame: dict | None = Field(None, description="the import's model-to-setup frame {up, R, t}: pass it through")
+    setups: list[dict] = Field(default_factory=list, max_length=5,
+                               description="later setups from studio_step_import (each {up, held, ...}): pass them through")

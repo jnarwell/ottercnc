@@ -1,0 +1,273 @@
+"""The next step for an assistant: GET /api/flow/next[?job=], MCP studio_next_step.
+
+One answer to "where is this job, what is done, what blocks the next step, and what do I call
+next", from the same rules the page shows:
+
+  - the job's steps (Part, Plan, Setup, Cut, Check) from its document: flowrules.step_states, the
+    rules of the page's Steps bar (flow_logic.js stepStates; one table of cases holds both equal);
+  - the cut's gates (connected, not stopped, homed, pre-check, previewed, air cut, router tick):
+    flowrules.cut_gates, the server's decision the page's Cut step and Control show;
+  - the machine itself: a machine chosen, connected, no alarm, homed, work zero set;
+  - approvals still waiting for the person.
+
+`next` names one MCP tool with the arguments to pass, or `person` says what only the person can
+do (the assistant tells them, it cannot do it). Nothing here changes anything.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import flowrules as FR
+
+STEP_WORDS = {"part": "Part", "plan": "Plan", "setup": "Setup", "cut": "Cut", "check": "Check"}
+SETUP_WORDS = {  # flow_logic.js SETUP_ITEMS: what each page of the job setup records
+    "material": "the stock is on the bed and measured", "stack": "what the stock sits on and what holds it",
+    "space": "the stock sits inside the machine's reach, clear of the keep-out zones",
+    "stock": "the stock's position in the 3D view matches the real bed", "clamps": "it is clamped outside the cut",
+    "tool": "the plan's first tool is in the spindle", "zero": "work zero is set on the stock's front-left top corner",
+    "post": "the program is written for this machine and loaded",
+}
+PERSON_ITEMS = ("material", "stack", "space", "stock", "clamps", "tool", "zero")  # physical: the person confirms
+
+
+def _tool(tool_name: str, why_text: str, **args: Any) -> dict:
+    return {"tool": tool_name, "args": args, "why": why_text}
+
+
+def _pick_doc(app, name: str | None) -> tuple[str | None, dict | None, int | None]:
+    from intent import camdocs
+    from . import consequences as C
+    root = camdocs.root_for(app)
+    if name:
+        env = camdocs.get(root, name)
+        return name, env.get("doc"), env.get("rev")
+    linked, _ = C.linked_doc(app)
+    if linked:
+        env = camdocs.get(root, linked)
+        return linked, env.get("doc"), env.get("rev")
+    rows = camdocs.list_docs(root)  # newest save first
+    try:
+        from studioapi import settings as SS
+        tabs = set(SS.load(app).get("open_jobs") or [])
+    except Exception:  # noqa: BLE001
+        tabs = set()
+    rows = [r for r in rows if r["name"] in tabs] or rows  # a job open in a tab before any other
+    if not rows:
+        return None, None, None
+    env = camdocs.get(root, rows[0]["name"])
+    return rows[0]["name"], env.get("doc"), env.get("rev")
+
+
+def next_step(app, job: str | None = None, approvals=None) -> dict:
+    from studioapi import settings as SS
+    from . import consequences as C
+
+    bench = app.svc.status()
+    jstat = app.job_status(bench) if hasattr(app, "job_status") else app.jobs.status()
+    out: dict = {"machine": None, "job": None, "rev": None, "steps": None, "step": None, "done": [],
+                 "blocked_by": [], "person": [], "next": None}
+    st = SS.load(app) or {}
+    out["machine"] = SS.default_machine(app)
+    if not out["machine"]:
+        out["person"].append("Add your machine in OtterCNC first (the first-run setup, or Machines > Add a machine): plans and every motion need it")
+    elif not st.get("machines"):  # the page shows "Add a machine first"; the server falls back to the Learn registry
+        out["person"].append(f"Add your machine in OtterCNC (Control shows 'Add a machine first'): until then plans and "
+                             f"checks use {out['machine']}, the Learn registry's machine, with no keep-out zones of yours")
+    m = {"connected": bool(bench.get("connected")), "homed": bool(bench.get("homed")),
+         "alarm": bench.get("alarm"), "tripped": bench.get("tripped"), "busy": bench.get("busy"),
+         "work_zero": bench.get("work_zero"), "program": jstat.get("id") if jstat.get("loaded") else None,
+         "running": bool(jstat.get("running"))}
+    out["machine_state"] = m
+
+    def done(x: str) -> None:
+        out["done"].append(x)
+
+    def block(x: str) -> None:
+        out["blocked_by"].append(x)
+
+    # ---- approvals the person has not decided yet come first: nothing else should be asked meanwhile
+    pend = approvals.list("pending") if approvals is not None else []
+    if pend:
+        a = pend[0]
+        block(f"approval {a.id} ({a.preview.title}) waits for the person")
+        out["next"] = _tool("studio_approval_status", "wait for the person's decision; ask nothing new meanwhile",
+                            approval_id=a.id, wait_s=60)
+        return _finish(app, out, job)
+
+    # ---- the job document and its steps
+    try:
+        name, doc, rev = _pick_doc(app, job)
+    except KeyError:  # a job the agent names but has not made yet: the Part step, as for no job
+        name, doc, rev = job, None, None
+    out["job"], out["rev"] = name, rev
+    if doc is None:
+        out["step"] = "part"
+        block(f"there is no job {job!r} yet (studio_draft_part with new=true makes it)" if job else "there is no job yet")
+        out["next"] = _tool("studio_step_import", "start a job from the part: import its STEP file (or draft it with "
+                            "studio_draft_part, or bring a G-code file with studio_gcode_import)",
+                            name="<job name>", data_b64="<the STEP file, base64>")
+        return _finish(app, out, job)
+    ran = FR.cut_from_run(doc.get("job"), jstat, "now")
+    if ran is not None:  # the run the page records into the job when it next shows it (cutFromRun)
+        doc = {**doc, "job": {**(doc.get("job") or {}), "cut": ran}}
+        out["recorded_on_open"] = {"cut": ran, "why": "the page writes this cut record into the job when it next "
+                                                      "opens it; the steps below already count it"}
+    states = FR.step_states(doc)
+    out["steps"] = states
+    step = FR.step_after(doc)
+    out["step"] = step
+    for k in FR.STEPS:
+        if states[k] == "done":
+            done(f"{STEP_WORDS[k]} is done")
+    j = doc.get("job") or {}
+    feats = [f for s in doc.get("setups") or [] for f in s.get("features") or []]
+
+    if step == "part":
+        if not feats:
+            block("the part has no features")
+            out["next"] = _tool("studio_draft_part", "draft the part's outline, holes and pockets into the job", job=name,
+                                draft="<DraftPart>")
+        else:
+            block("the job has no stock material")
+            out["next"] = _tool("studio_draft_part", "set the stock material (draft.material) with the part as it is; "
+                                "studio_materials lists the keys", job=name, draft="<the same draft with material>")
+        return _finish(app, out, job)
+    if step == "plan":
+        if states["plan"] == "stale":
+            block("the part or its setup changed since the plan was made")
+        elif (j.get("plan") or {}).get("ok") is False:
+            block("the last plan could not hold everything: change the part or the tool library, then plan again")
+        else:
+            block("the part is not planned yet")
+        out["next"] = _tool("studio_plan_job", "plan the part as the Plan step does and record the chosen plan",
+                            job=name, priority=j.get("priority") or "balanced")
+        return _finish(app, out, job)
+
+    setup = j.get("setup") or {}
+    items = setup.get("items") or {}
+    ps = FR.program_stale(doc)
+    has_prog = bool(setup.get("job_id"))
+    if ps:
+        block(ps["why"])
+    if step in ("setup", "cut"):
+        for k in PERSON_ITEMS:
+            if not items.get(k):
+                out["person"].append(f"Setup: confirm {SETUP_WORDS[k]} (the person, on the job's Setup pages)")
+        if not has_prog or (ps and ps["step"] == "setup"):
+            block("the program for this plan is not written yet")
+            out["next"] = _tool("studio_write_program", "write the plan as the machine's program and load it "
+                                "(the Setup step's Job page)", job=name)
+            return _finish(app, out, job)
+    # ---- the machine, in the order a person must follow
+    if not out["machine"]:
+        block("there is no machine in OtterCNC")
+        return _finish(app, out, job)
+    if not m["connected"]:
+        block("the machine is not connected")
+        out["next"] = _tool("studio_connect", "connect to the machine (nothing moves)")
+        return _finish(app, out, job)
+    done("the machine is connected")
+    if m["tripped"]:
+        block(f"the machine was stopped ({m['tripped']})")
+        out["person"].append("Re-arm at the machine (Control > Re-arm), then home again")
+        return _finish(app, out, job)
+    if m["running"]:
+        block("a program is running")
+        out["next"] = _tool("studio_status", "follow the run; studio_hold pauses it, studio_stop stops it")
+        return _finish(app, out, job)
+    if m["alarm"]:
+        block(f"the controller is in alarm ({m['alarm']})")
+        out["next"] = _tool("studio_request_motion", "home clears the alarm and gives the travel limits",
+                            action="home", reason="clear the alarm and home")
+        return _finish(app, out, job)
+    if not m["homed"]:
+        block("the machine is not homed: travel limits and keep-out zones are not enforced")
+        out["next"] = _tool("studio_request_motion", "ask the person to approve homing", action="home",
+                            reason="home before any other motion")
+        return _finish(app, out, job)
+    done("the machine is homed")
+    prog = m["program"]
+    want = setup.get("job_id")
+    if want and prog != want and step in ("setup", "cut"):
+        cp = FR.programs_of(j)
+        nxt = next((x for x in cp if x not in FR.programs_cut(j)), want)
+        block(f"the loaded program is {prog or 'none'}, not this job's {nxt}")
+        out["next"] = _tool("studio_load_job", "load this job's next program", job_id=nxt)
+        return _finish(app, out, job)
+    missing = [a for a, v in (m["work_zero"] or {}).items() if v is None]
+    if missing:
+        block(f"work zero {''.join(missing)} is not set")
+        out["person"].append("Jog the tool to the stock's front-left top corner (the person jogs; Control > Jog)")
+        out["next"] = _tool("studio_set_work_zero", "set work zero where the tool now is, once the person has jogged "
+                            "it to the corner (approval card)", axes="xyz")
+        return _finish(app, out, job)
+    done("work zero is set")
+    if step == "check" or states.get("cut") == "done":
+        why = FR.check_blocked(doc)
+        if why:
+            block(why)
+        else:
+            out["next"] = _tool("studio_part_check", "record what the person measured on the cut part",
+                                machine_id=out["machine"], job=name, features="<measured features>")
+        return _finish(app, out, job)
+    if not jstat.get("loaded"):
+        block("no program is loaded")
+        out["next"] = _tool("studio_jobs", "pick a program, then studio_load_job")
+        return _finish(app, out, job)
+    g = jstat.get("gates") or FR.cut_gates(bench, jstat)
+    air, real = g.get("air"), g.get("real")
+    if not g.get("air_done"):
+        if air and air["code"] == "air_check" and "outside the allowed region" in (air.get("detail") or ""):
+            block(air["text"])  # the zero puts the path out of reach: the zero is what to change
+            out["person"].append("Jog the tool to the stock's front-left top corner (the person jogs; Control > Jog), "
+                                 "or tell the assistant the corner's MPos")
+            out["next"] = _tool("studio_set_work_zero", "set work zero again on the stock's corner: at this zero the "
+                                "path leaves the machine's travel", axes="xyz")
+            return _finish(app, out, job)
+        if air and air["code"] not in ("not_previewed",):
+            block(air["text"])
+            return _finish(app, out, job)
+        if air and air["code"] == "not_previewed":
+            out["person"].append("Optional: play the path preview through on the Cut page (the approval card also "
+                                 "draws the path)")
+        out["next"] = _tool("studio_request_motion", "ask the person to approve the air cut: the whole program above "
+                            "the stock, router off", action="job.run", params={"mode": "air"},
+                            reason="air cut before the real cut")
+        return _finish(app, out, job)
+    done("the air cut is done at this zero")
+    if real and real["code"] != "router_tick":
+        block(real["text"])
+        return _finish(app, out, job)
+    out["person"].append("Switch the router on at speed and check the clamps; you confirm it on the approval card")
+    out["next"] = _tool("studio_request_motion", "ask the person to approve the real cut", action="job.run",
+                        params={"mode": "real"}, reason="real cut after the air cut")
+    return _finish(app, out, job)
+
+
+def _finish(app, out: dict, job: str | None) -> dict:
+    """Attach the consequences of the next tool, when it is a gated action (the same list its card shows)."""
+    from . import consequences as C
+    nx = out.get("next")
+    if nx and nx["tool"] == "studio_request_motion":
+        act = nx["args"].get("action")
+        out["next"]["risks"] = C.safe(C.risks, app, act, nx["args"].get("params") or {}, None)
+    elif nx and nx["tool"] == "studio_set_work_zero":
+        link = getattr(app.svc, "link", None)
+        pos = link.status.mpos if link is not None and link.status is not None else None
+        here = {"axes": "XYZ", "after": dict(zip("XYZ", pos))} if pos is not None else None
+        out["next"]["risks"] = C.safe(C.risks, app, "workzero.set", {"axes": "xyz"}, here)
+    out["summary"] = _summary(out)
+    return out
+
+
+def _summary(out: dict) -> str:
+    bits = []
+    if out.get("job"):
+        bits.append(f"Job {out['job']} is at {STEP_WORDS.get(out['step'], out['step'])}.")
+    if out["blocked_by"]:
+        bits.append("Blocked: " + "; ".join(out["blocked_by"]) + ".")
+    if out["next"]:
+        bits.append(f"Next: {out['next']['tool']} ({out['next']['why']}).")
+    if out["person"]:
+        bits.append("The person: " + "; ".join(out["person"]) + ".")
+    return " ".join(bits)

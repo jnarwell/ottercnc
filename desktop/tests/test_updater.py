@@ -262,3 +262,25 @@ def test_same_version_newer_build_names_the_build(ctl, rel):
     rel.version, rel.build = "0.1.0", 77
     ctl.check_for_update(rel.feed_url)
     assert ctl.page.chips[0]["version"] == "0.1.0 (build 77)"
+
+
+def test_update_loop_rechecks_while_open_and_offers_each_build_once(monkeypatch):
+    """The app asks the feed again while it stays open; a build already offered (and maybe
+    dismissed) is not offered again, a newer one is."""
+    import types
+    from studio_desktop import core, update
+    builds = iter([24, 24, 25, 25])
+    fake = types.SimpleNamespace(quitting=False, offers=[],
+                                 settings=types.SimpleNamespace(update_check=True))
+    fake.updater = types.SimpleNamespace(state="none", offer=lambda u: fake.offers.append(u.build))
+
+    def fetch(cur, url):
+        try:
+            b = next(builds)
+        except StopIteration:
+            fake.quitting = True
+            return None, None
+        return update.Update(version="0.1.0", page="", notes="", build=b), None
+    monkeypatch.setattr(update, "fetch", fetch)
+    core.Controller.update_loop(fake, every_s=0.001)
+    assert fake.offers == [24, 25]

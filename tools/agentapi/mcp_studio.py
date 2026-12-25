@@ -14,40 +14,47 @@ MACHINE_ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
 def register(mcp, client, call: Callable[..., Any], READ, PLAN) -> None:
     @mcp.tool(annotations=PLAN)
     def studio_gcode_import(name: Annotated[str, Field(max_length=200)], text: str, preview: bool = True) -> dict:
-        """Imported CAM G-code. preview=true (default): what the transform rewrites for this machine,
-        line by line (spindle M3/M4/S and M5 -> pauses to set the router by hand, T/M6 -> 'change to
-        tool N' pauses, G20 -> mm, G28/G30 -> safe-Z retract + G53 move, refused unless homed), what it
-        refuses (G10, G92, $ settings), and whether the runner can run it. preview=false saves it as a
-        job: a file with rewrites needs a PERSON's approval in OtterCNC first (refused here, with the
-        preview); a file with none is saved unreviewed (air cut only until a person reviews it). No motion."""
+        """Use it to bring in G-code made by other CAM software. preview=true (default) shows what the transform
+        rewrites for this machine line by line (spindle M3/M4/S and M5 become pauses to set the router
+        by hand, T/M6 become 'change to tool N' pauses, G20 becomes mm, G28/G30 become a safe-Z retract
+        and G53 move, refused unless homed), what it refuses (G10, G92, $ settings) and whether the
+        runner can run it. preview=false saves it as a program: a file with rewrites needs the person's
+        approval in OtterCNC first (refused here, with the preview); a file with none is saved
+        unreviewed and may only air cut until the person reviews it. No motion. OtterCNC cannot tell
+        which tool such a file expects or whether Z zero was set with it."""
         path = "/api/studio/gcode/preview" if preview else "/api/studio/gcode"
         return call(client.post, path, {"name": name, "text": text})
 
     @mcp.tool(annotations=PLAN)
     def studio_step_import(name: Annotated[str, Field(max_length=200)], data_b64: str) -> dict:
-        """A STEP file (base64) -> a 2.5D draft (outline, holes, pockets with depths; what does not fit
-        2.5D is listed as skipped). Pass the draft to studio_draft_part. No motion."""
+        """Use it to start a job from a STEP model (base64): returns a 2.5D draft (outline, holes, pockets with
+        depths; what is not 2.5D is listed as skipped). Pass the draft to studio_draft_part with a job
+        name and a material. No motion."""
         return call(client.post, "/api/studio/import/step", {"name": name, "data_b64": data_b64})
 
     @mcp.tool(annotations=PLAN)
     def studio_part_check(machine_id: Annotated[str, Field(pattern=MACHINE_ID)], features: list[dict],
                           job: str = "", title: str = "") -> dict:
-        """Record a measured part on a machine: features [{feature, what, nominal_mm, tolerance_mm,
-        predicted_error_mm, measured_mm, error_mm, ok}] (measured_mm required). Written to the machine's
-        history as evidence; no profile value changes. No motion."""
+        """Use it after a real cut, when the person has measured the part: records the measured features [{feature,
+        what, nominal_mm, tolerance_mm, predicted_error_mm, measured_mm, error_mm, ok}] (measured_mm
+        required) in the machine's history as evidence next to the plan's prediction. Only numbers the
+        person measured: a made-up number teaches the next plan the wrong thing. No profile value
+        changes. No motion."""
         return call(client.post, f"/api/studio/machines/{machine_id}/check",
                     {"job": job, "title": title, "features": features})
 
     @mcp.tool(annotations=READ)
     def studio_machine_page(machine_id: Annotated[str, Field(pattern=MACHINE_ID)], export: bool = False) -> dict:
-        """A machine's page: every profile value with confidence, source and age, the most valuable next
-        Learn tests for the user's goals, and recent history. export=true: the open profile file instead.
-        Adding or importing machines is a person's, in OtterCNC. Read-only."""
+        """Use it to read a machine's page: every profile value with confidence, source and age, the most valuable
+        next Learn tests for the user's goals, recent history, and its configuration (size, spindle,
+        add-ons). export=true returns the open profile file instead. Adding, importing and removing
+        machines are the person's. Read-only."""
         return call(client.get, f"/api/studio/machines/{machine_id}/{'export' if export else 'page'}")
 
     @mcp.tool(annotations=PLAN)
     def studio_mdi(line: Annotated[str, Field(max_length=120)], modal: dict | None = None) -> dict:
-        """Plan ONE G-code line typed as MDI (G0/G1 moves, G4 dwell, G90/G91, G53, F): never sent as typed.
-        Returns {plan (with plan_id) | null, modal (pass it back next time), note} or the reason it is
-        refused. Running a plan is studio_request_motion with a person's approval."""
+        """Use it to plan ONE G-code line typed as MDI (G0/G1 moves, G4 dwell, G90/G91, G53, F), never sent as
+        typed. Returns {plan (with plan_id) or null, modal (pass it back next time), note} or why it is
+        refused. Running a planned line is a move: studio_request_motion with the person's approval.
+        Nothing moves."""
         return call(client.post, "/api/mdi/plan", {"line": line, "modal": modal})

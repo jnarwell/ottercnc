@@ -17,6 +17,8 @@ New routes (see docs/API.md):
   POST /api/approvals                  {action, params, reason?, ttl_s?} -> 201 card
   POST /api/approvals/<id>/approve     human only; {confirm: true} for a real cut
   POST /api/approvals/<id>/deny        {why?}
+  POST /api/approvals/preview          {action, params}: the dry run (checks + consequences), no card
+  GET  /api/flow/next[?job=]           the job's step, what is done, what blocks the next, the tool to call
   GET  /api/sessions, /api/sessions/<day>/<session>/events?tail=N, /api/recordings
   POST /api/simulate {job_id?, mode, speed, max_lines?}; GET /api/simulate[/<id>]
   *    /api/learn/*, /api/intent/*     delegated to learn.api / intent.api when installed
@@ -128,6 +130,9 @@ class Router:
             st = q.get("status")
             h._json(200, {"version": self.approvals.version,
                           "approvals": [a.card() for a in self.approvals.list(st)]})
+        elif path == "/api/flow/next":
+            from . import flow
+            h._json(200, flow.next_step(self.app, q.get("job") or None, self.approvals))
         elif path == "/api/approvals/events":
             self._sse(h)
         elif path.startswith("/api/approvals/"):
@@ -174,6 +179,12 @@ class Router:
         agent = agent_name(h)
         if path == "/api/approvals":
             self._create(h, agent, body)
+        elif path == "/api/approvals/preview":
+            b = body if isinstance(body, dict) else {}
+            try:
+                h._json(200, self.approvals.dry_run(self.app, b.get("action"), b.get("params")))
+            except ApprovalError as exc:
+                h._json(409, {"error": str(exc)})
         elif path.startswith("/api/approvals/") and path.endswith(("/approve", "/deny")):
             aid, _, verb = path[len("/api/approvals/"):].rpartition("/")
             self._decide(h, agent, aid, verb, body if isinstance(body, dict) else {})
@@ -249,13 +260,13 @@ class Router:
     def status(self) -> dict:
         app = self.app
         tw = app.twin.state()
-        job = app.jobs.status()
+        job = app.job_status() if hasattr(app, "job_status") else app.jobs.status()  # with the Cut page's gates
         pend = self.approvals.list(PENDING)
         return {"t": time.time(), "machine": {k: tw.get(k) for k in (
                     "state", "connected", "homed", "mpos", "wpos", "work_zero", "busy", "motion", "last_motion",
                     "tripped", "alarm", "feed_override", "status_age_s")},
                 "job": {k: job.get(k) for k in ("loaded", "id", "dfm_ok", "air_mm", "running", "progress",
-                                                "air_done", "check")},
+                                                "air_done", "check", "gates")},
                 "suite": {k: app.ex.state.get(k) for k in ("running", "suite", "test", "msg")},
                 "prompt": app.prompt, "state_hash": state_hash(app),
                 "approvals": {"pending": len(pend), "ids": [a.id for a in pend]},

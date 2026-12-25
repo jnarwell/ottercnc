@@ -1,9 +1,10 @@
 // The job's right panel. Top: Studio's own decision cards (questions the plan or the setup needs
 // answered; each button does the thing). Below, only when the AI assistant is on: the guide, a
-// conversation with the user's OWN assistant connected over MCP (Studio runs no model). It shows
-// the assistant's messages and question cards, the actions it took (every request it made), and
-// approval cards for anything that would move the machine. What the person types here reaches the
-// assistant through its studio_guide_read tool.
+// feed of the user's OWN assistant connected over MCP (Studio runs no model). It shows the
+// assistant's messages and question cards, what it did (in the activity line's words, never a
+// route), and approval cards for anything that would move the machine. There is no free-text box:
+// the person talks to the assistant where it runs (the Terminal, Claude Desktop), so one place to
+// type is one place an answer comes from. A question card's buttons reach it through studio_guide_read.
 import { h, icon, $ } from '../core/dom.js';
 import { button } from '../ui/components.js';
 
@@ -11,7 +12,7 @@ const POLL_MS = 1500;
 
 export function createGuide(app, curName) {
   const cards = new Map(); // key -> {key, title, text, kind, actions:[{label, run, kind}]}
-  let entries = [], last = 0, timer = 0, job = null, agents = [], err = null, draft = '';
+  let entries = [], last = 0, timer = 0, job = null, agents = [], err = null;
   const on = () => !!(app.settings().assistant || {}).enabled;
 
   async function poll() {
@@ -28,7 +29,7 @@ export function createGuide(app, curName) {
   async function send(text, answerTo = null) {
     if (!text.trim()) return;
     const r = await app.post(`/api/guide/${job}/post`, answerTo ? { text, answer_to: answerTo } : { text });
-    if (r.ok) { draft = ''; poll(); } else { err = r.error; paint(); }
+    if (r.ok) poll(); else { err = r.error; paint(); }
   }
 
   function card(c) { cards.set(c.key, c); paint(); }
@@ -48,7 +49,7 @@ export function createGuide(app, curName) {
       button('Review and approve…', { kind: 'primary', icon: 'approve', onClick: e => app.shell.openApproval(p, e && e.currentTarget) }))));
   }
   function entryEl(e) {
-    if (e.kind === 'action') return h('div', { class: 'gentry action' }, icon('agent', 12), h('span', { class: 'mono' }, e.text));
+    if (e.kind === 'action') return h('div', { class: 'gentry action' }, icon('agent', 12), h('span', {}, e.text));
     const answered = e.kind === 'question' && entries.some(x => x.answer_to === e.id);
     return h('div', { class: `gentry ${e.from}${e.kind === 'question' ? ' question' : ''}` },
       h('div', { class: 'who' }, e.from === 'user' ? 'You' : e.agent || 'Assistant'),
@@ -64,29 +65,14 @@ export function createGuide(app, curName) {
       : [h('span', { class: 'dot' }), 'No assistant connected. ', h('button', { class: 'linkbtn', type: 'button', onclick: () => app.openAssistant() }, 'How to connect')];
   }
 
-  // One text box for the life of the pane: repaints move it, never replace it, so typing keeps
-  // focus, caret and selection while messages and status refresh around it.
-  let box = null;
-  function composer() {
-    if (!box) {
-      box = h('textarea', { class: 'gin', rows: '2', placeholder: 'Write to your assistant…', 'aria-label': 'Message to your assistant' });
-      box.addEventListener('input', () => { draft = box.value; });
-      box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(box.value); } });
-    }
-    if (box.value !== draft) box.value = draft;
-    return box;
-  }
-
   function paint() {
-    const had = box && document.activeElement === box ? [box.selectionStart, box.selectionEnd] : null;
     if (!job || app.getState().ws !== `job:${job}`) return;
     const host = $('inspector');
     const parts = [decisionCards()];
     if (on()) {
-      const input = composer();
       const list = h('div', { class: 'glist scroll' }, entries.length ? entries.map(entryEl) : h('div', { class: 'empty' }, 'Your assistant\'s messages, questions and actions on this job appear here.'), ...approvals());
       parts.push(h('div', { class: 'guide' }, h('div', { class: 'panehead' }, 'Assistant'), h('div', { class: 'gagents note' }, ...agentLine()),
-        err ? h('div', { class: 'note bad' }, err) : null, list, h('div', { class: 'gsend' }, input, button('Send', { icon: 'send', kind: 'primary', onClick: () => send(input.value) }))));
+        err ? h('div', { class: 'note bad' }, err) : null, list));
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
     }
     // no "Plan this job with Claude" card and no job summary: the assistant has one door (Settings),
@@ -96,7 +82,6 @@ export function createGuide(app, curName) {
     const empty = !host.children.length;
     const frame = $('body');   // the app's panel grid (#body), as ui/layout.js toggles it
     if (frame && frame.classList.contains('no-inspector') !== empty) { frame.classList.toggle('no-inspector', empty); window.dispatchEvent(new Event('resize')); }
-    if (had && box.isConnected) { box.focus({ preventScroll: true }); box.setSelectionRange(had[0], had[1]); }
   }
 
   return {

@@ -905,12 +905,31 @@ class JobRunner:
             out["heightmap"] = self.heightmap_preview()
             self._check_cache = (key, out)
             return out
-        for mode in ("real", "air", "real_comp"):
+        out.update(self._check_modes(segs, self.svc.work_zero, region, cmm, rates, ("real", "air", "real_comp")))
+        if self.heightmap is not None:
+            out["heightmap"] = self.heightmap_preview()
+        self._check_cache = (key, out)
+        return out
+
+    def check_at(self, zero: dict) -> dict | None:
+        """The same check as check_summary, for the loaded job at another work zero ({X, Y, Z} MPos):
+        what setting that zero would do to the air and real cut. None when no job or no box yet."""
+        if self.job is None or any(zero.get(a) is None for a in "XYZ"):
+            return None
+        try:
+            region, rates, segs = self._region(), self._view_rates(), self._job_segs()
+        except (SafetyAbort, JobRefused):
+            return None
+        return self._check_modes(segs, zero, region, None, rates, ("real", "air"))
+
+    def _check_modes(self, segs, zero, region, cmm, rates, modes) -> dict:
+        out: dict = {}
+        for mode in modes:
             if mode == "real_comp" and cmm is None:
                 out[mode] = {"ok": False, "error": "no compensation file"}
                 continue
             try:
-                p = translate(segs, self.svc.work_zero, None,
+                p = translate(segs, zero, None,
                               self.air_mm if mode == "air" else None, list(self.job.pauses),
                               dict(cmm) if mode == "real_comp" else None, rates)
                 bad = [a for i, a in enumerate("XYZ")
@@ -923,9 +942,6 @@ class JobRunner:
                              "lines": len(p.lines), "clamped": p.clamped}
             except SafetyAbort as exc:
                 out[mode] = {"ok": False, "error": str(exc)}
-        if self.heightmap is not None:
-            out["heightmap"] = self.heightmap_preview()
-        self._check_cache = (key, out)
         return out
 
     # ---- run

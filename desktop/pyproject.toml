@@ -22,6 +22,8 @@ dependencies = [
     "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'",
     "pyobjc-framework-WebKit>=11; sys_platform == 'darwin'",
     "pywebview>=5.4",
+    # the Terminal pane's PTY on Windows (ConPTY); macOS and Linux use the standard library's pty
+    "pywinpty>=2.0.14; sys_platform == 'win32'",
     "pywebview[qt]>=5.4; sys_platform == 'linux'",
 ]
 

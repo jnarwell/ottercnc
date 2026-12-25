@@ -417,6 +417,8 @@ export function machinesView(app) {
     update(s, ch) { if (s.ws === W && ch.includes('settings')) paintList(); },
     startTest, state: st, showTools,
     select(id) { st.machine = id; st.view = 'programme'; planShown.delete(id); load(); },
+    current: () => st.machine,
+    dockTabs: () => (app.terminal ? [app.terminal.tab()] : []),   // the person's Claude Code is here too
     paletteItems: () => (st.catalog ? st.catalog.tests.map(t => ({ label: `Learn: ${t.title}`, sub: `${t.minutes} min · ${t.measures.length} values`, icon: 'learn', run: () => startTest(t.id) })) : []),
   };
 }

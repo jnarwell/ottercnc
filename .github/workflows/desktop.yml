@@ -172,6 +172,11 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/pyproject.toml | head -1)
           build=$(git rev-list --count HEAD)
           tag="v${version}+${build}"
-          gh release create "$tag" out/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-            --title "OtterCNC ${version} early build ${build}" --latest \
-            --notes "Early build from $(echo ${{ github.sha }} | cut -c1-7)."
+          # a rerun after a platform failed (e.g. no macOS arm64 runner) adds its file to the same release
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$tag" out/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$tag" out/* --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+              --title "OtterCNC ${version} early build ${build}" --latest \
+              --notes "Early build from $(echo ${{ github.sha }} | cut -c1-7)."
+          fi

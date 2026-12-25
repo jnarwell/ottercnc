@@ -312,6 +312,9 @@ def test_agent_drafts_and_talks_in_guide(server):
     code, ui = req(port, "GET", "/api/guide/job-bracket")
     kinds = {(e["from"], e["kind"]) for e in ui["entries"]}
     assert ("agent", "question") in kinds and ("studio", "action") in kinds and ("user", "message") in kinds
+    acts = [e["text"] for e in ui["entries"] if e["kind"] == "action"]
+    assert acts and not any("/api/" in t or t.startswith(("GET ", "POST ", "PUT ")) for t in acts), acts  # words, never a route
+    assert "Drafting the part" in acts and all(a != b for a, b in zip(acts, acts[1:])), acts  # a repeat is one line
     code, ag = _agent(port, "GET", f"/api/guide/job-bracket?since={q['id']}")
     assert [e["text"] for e in ag["entries"]] == ["Holes up"]
     code, e = req(port, "POST", "/api/guide/job-bracket/post", {"text": "x", "kind": "question"})

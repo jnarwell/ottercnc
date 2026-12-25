@@ -118,6 +118,9 @@
 .apvcard { width: 380px; padding: var(--sp-3); display: grid; gap: var(--sp-2); }
 .apvcard .ah { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
 .apvcard .asum { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-body); }
+.apvcard .arisk summary { cursor: pointer; list-style: none; }
+.apvcard .arisk summary::-webkit-details-marker { display: none; }
+.apvcard .arisk[open] summary { margin-bottom: var(--sp-1); }
 .apvcard .achk { display: grid; gap: var(--sp-1); }
 
 /* ---------------------------------------------------------------- CAM workspaces */
@@ -313,3 +316,28 @@
 .eqtile[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, var(--bg-2)); box-shadow: inset 0 0 0 2px var(--accent); }
 .eqtile:focus-visible { outline: 3px solid rgba(0, 122, 255, .55); outline-offset: 2px; }
 .eqtile:disabled { opacity: .6; cursor: default; }
+
+/* Terminal dock pane (ws/terminal.js): one line of controls over the screen; xterm draws inside */
+.termpane { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.termbar { gap: var(--sp-2); font-size: var(--fs-label); }
+.termbar .dot { margin-right: 0; }
+.termbar .termstate { color: var(--text); font-weight: 600; white-space: nowrap; }
+.termbar .note { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.termscreen { flex: 1; min-height: 0; padding: var(--sp-1) var(--sp-2); background: var(--bg-2); overflow: hidden; }
+.termscreen .xterm { height: 100%; }
+.termscreen .xterm .xterm-viewport { background: var(--bg-2) !important; }
+
+/* The assistant's corner tag (ui/agentfollow.js): one line in the title bar, the Follow toggle at its end */
+.agenttag { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h); max-width: 460px; padding: 0 2px 0 var(--sp-3);
+  border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--accent-bg); color: var(--text); font-size: var(--fs-label); }
+.agenttag[hidden] { display: none; }
+.agenttag .agdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
+.agenttag.refused { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--bg-2)); }
+.agenttag.refused .agdot { background: var(--warn); }
+.agenttag .agtext { min-width: 0; flex: 1; border: 0; background: none; padding: 0; color: inherit; font: inherit; font-weight: 600; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.agenttag .agtext:hover { text-decoration: underline; }
+.agenttag .agfollow { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h-sm); padding: 0 var(--sp-2);
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--bg-2); color: var(--text-2); font: inherit; cursor: pointer; }
+.agenttag .agfollow[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.termbar .dot.warn { background: var(--warn); } .termbar .dot.bad { background: var(--err); }

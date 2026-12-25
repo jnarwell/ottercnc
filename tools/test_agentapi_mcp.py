@@ -66,7 +66,7 @@ def test_mcp_lists_tools_and_reads(sim_server):
             assert not {"studio_learn", "studio_intent"} & set(tools)  # no untyped passthroughs (audit 1, C10)
             rm = tools["studio_request_motion"].input_schema
             assert rm["properties"]["action"]["enum"][0] == "home" and "MotionParams" in rm["$defs"]
-            assert "human" in tools["studio_request_motion"].description.lower()
+            assert "a person must approve" in tools["studio_request_motion"].description.lower()
             assert tools["studio_status"].annotations.read_only_hint is True
             r = await c.call_tool("studio_status", {})
             st = json.loads(_text(r))

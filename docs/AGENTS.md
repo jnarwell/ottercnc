@@ -15,6 +15,36 @@ or `uv run python gserve.py --sim --port 8796` (a simulated machine, safe to pra
 port works). The CLI and MCP server print which server they talk to on stderr, and warn when
 it is 8765, the live machine; the MCP server also says so in its instructions.
 
+## Claude Code inside OtterCNC (the Terminal pane)
+
+The bottom dock has a Terminal: a real shell on the server's PTY (pty on macOS/Linux, pywinpty
+ConPTY on Windows), shown with xterm.js, opened only by the page itself (its session cookie and
+same Origin; agents get 403). Its bar has one primary button:
+
+- **Install Claude Code** types Anthropic's official installer into the shell, visibly:
+  `curl -fsSL https://claude.ai/install.sh | bash` (macOS, Linux) or
+  `irm https://claude.ai/install.ps1 | iex` (Windows PowerShell), from
+  https://code.claude.com/docs/en/setup.
+- **Run Claude Code** (once `claude` is found on PATH, `~/.local/bin` included) writes
+  `<data>/assistant/.mcp.json` (the OtterCNC MCP server with the pairing token, owner-only) and
+  a `CLAUDE.md` briefing, turns assistant access on, and types `cd <that folder> && claude`.
+  Claude Code asks the person to approve the project's MCP server (https://code.claude.com/docs/en/mcp).
+
+The person signs in through Claude Code's own flow with their own subscription. OtterCNC never
+reads, stores or forwards Claude credentials, and never types anything into the terminal but
+those two button commands (refused while a program is running in it).
+
+## The page follows the agent
+
+Every agent request is announced in `/api/status` under `agent` (`seq`, the last `events`, and
+`active` while an agent acted in the last 30 s): who, the MCP tool (the MCP server sends
+`X-Studio-Tool: <tool>` on each request it makes), a target (`job`/`step`/`feature`, `control`
+with a planned move's path, `machine`, `approval`) and a short text. The title bar shows
+"Claude is working: <what>" with a **Follow** toggle (default on, saved as
+`assistant.follow` in settings). With Follow on, the page goes to what the agent acts on; with
+it off, the tag still says what it does and a click jumps there. Approval cards always come to
+the front. Following waits while the person is typing in a field.
+
 ## One-command setup
 
 Replace `<repo>` with the absolute path of this repository.
@@ -59,14 +89,20 @@ Tools (read-only ones are annotated `readOnlyHint`):
 
 | Tool | Does | Moves? |
 |---|---|---|
-| `studio_status` | machine, job + pre-check, suite, pending approvals | no |
+| `studio_next_step` | for the open job and the connected machine: the step it is on, what is done, what blocks the next step, what only the person can do, and the one tool to call next with its arguments and risks (agentapi/flow.py, from the same rules as the page: tools/flowrules.py) | no |
+| `studio_preview_action` | dry run of any gated action: the card's title, summary, checklist and risks, or the refusal, without creating a card | no |
+| `studio_status` | machine, job + pre-check and cut gates, suite, pending approvals | no |
 | `studio_machines`, `studio_machine_model`, `studio_capabilities` | machine definition, fitted profile and caps, what is gated | no |
 | `studio_positions`, `studio_fixtures` | saved positions; stock, usable area, estimated clamps | no |
 | `studio_set_work_zero` | work zero here or at a given MPos | no (invalidates pending approvals) |
 | `studio_jobs`, `studio_load_job`, `studio_set_air_offset`, `studio_job_check`, `studio_job_path` | jobs and their pre-check / toolpath | no |
 | `studio_demos`, `studio_plan_move`, `studio_plan_demo` | plans with path, time, bbox, refusals | no |
 | `studio_simulate_job`, `studio_simulation` | dry-run a job on a fresh simulated machine | no |
-| `studio_request_motion` | **creates an approval request** (home, unlock, jog, move, demo, job.run, job.continue, motion.resume) | only after a person approves |
+| `studio_request_motion` | **creates an approval request** (home, unlock, jog, move, demo, job.run, job.continue, motion.resume, motion.feed) | only after a person approves |
+| `studio_request_change` | **creates an approval request** for a change that moves no axis: restore the last work zero, add or remove a keep-out zone, change the machine's configuration | only after a person approves |
+| `studio_connect`, `studio_unload_job`, `studio_positions_edit`, `studio_stops` | connect (disconnecting stays the person's), unload the program, save or delete a named position, the recorded stops | no |
+| `studio_plan_job`, `studio_write_program`, `studio_plan_details` | the Plan step's Plan it (setup 1, Fastest / Balanced / Safest, recorded in the job), the Setup step's program writing and loading, a plan's details | no |
+| `studio_get_more` | Machines > Get more from this machine | no |
 | `studio_approval_status`, `studio_list_approvals` | the decision, result or error (long-poll with `wait_s`) | no |
 | `studio_hold`, `studio_stop` | feed hold; STOP (always allowed: the safe direction) | stops |
 | `studio_camera_snapshot`, `studio_sound` | the camera frame (image), mic features and spectrum | no |
@@ -89,11 +125,14 @@ Resources: `studio://machine/profile` (machines + fitted model) and
 1. The agent calls `studio_request_motion(action="job.run", params={"mode": "air"})`
    (or `request-run job --mode air` in the CLI). Studio checks it immediately with the same
    checks as the UI; a refusal comes back at once with the reason.
-2. A card appears in Studio: title, summary, plan preview, the kernel checklist and who
-   asked. It is bound to the exact params, the machine state (homed, work zero, loaded job,
+2. A card appears in Studio: title, summary, plan preview, the kernel checklist, the risks
+   (agentapi/consequences.py: each from the check that found it, such as unhomed, near a
+   travel limit or keep-out zone, below the stock top, tool or zero not recorded in the
+   job's setup, no air cut yet) and who asked. It is bound to the exact params, the machine state (homed, work zero, loaded job,
    position) and the planned path, and expires after 2 minutes.
-3. The person approves or denies. A real cut also needs them to confirm the router is on
-   and the stock clamped. If anything changed since the request, the approval turns
+3. The person approves or denies. A real cut is refused until this job's air cut ran at this
+   zero (the same gate as the Cut page), and needs them to confirm the router is on and the
+   stock clamped. If anything changed since the request, the approval turns
    `stale` and nothing runs: ask again.
 4. On approval the server runs it through the existing service / job runner, with every
    safety check (policy, homed box, front keep-out, watchdog, pre-check). The agent sees

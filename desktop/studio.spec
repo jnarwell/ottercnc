@@ -64,6 +64,14 @@ for pkg in ("build123d", "nanocct", "ocpsvg", "ocp_gordon", "lib3mf"):
     datas += d
     step_bins += b
     step_hidden += h
+# the Terminal pane (tools/studioapi/terminal.py): the standard library's PTY on macOS and Linux,
+# pywinpty (ConPTY, with its native winpty/conpty DLLs) on Windows
+term_bins, term_hidden = [], ["fcntl", "termios", "pwd", "pty"] if not WIN else []
+if WIN:
+    d, b, h = collect_all("winpty")
+    datas += d
+    term_bins += b
+    term_hidden += h + ["winpty"]
 excludes = ["pytest", "_pytest", "tkinter", "matplotlib"]
 excludes += ["webview"] if MAC else ["objc", "AppKit", "Foundation", "WebKit", "PyObjCTools"]
 excludes += [] if WIN else ["clr", "clr_loader", "pythonnet"]
@@ -72,8 +80,8 @@ excludes += ["PyQt6", "qtpy"] if (MAC or WIN) else ["webview.platforms.gtk", "we
 a = Analysis(
     [str(DESK / "studio_main.py")],
     pathex=[str(TOOLS), str(DESK)],
-    hiddenimports=sorted(set(modules)) + shell + ["serial.tools.list_ports"] + step_hidden,
-    binaries=step_bins,
+    hiddenimports=sorted(set(modules)) + shell + ["serial.tools.list_ports"] + step_hidden + term_hidden,
+    binaries=step_bins + term_bins,
     datas=datas,
     excludes=excludes,
     noarchive=False,

@@ -348,7 +348,8 @@ export function controlWorkspace(app) {
   function update(s, ch) {
     if (ch.includes('twin') && s.twin) run.endPlanIfDone(s.twin);
     const ap = s.approvalPreview;
-    if (ap && ap.id && (ch.includes('approvals') || ch.includes('twin'))) {
+    if (ap && ap.until && Date.now() > ap.until) set({ approvalPreview: null });   // an assistant's plan, shown a while
+    else if (ap && ap.id && !ap.until && (ch.includes('approvals') || ch.includes('twin'))) {
       const pending = ((s.approvals || {}).items || []).some(x => x.id === ap.id && x.status === 'pending');
       const moving = !!((s.twin && s.twin.motion && s.twin.motion.kind !== 'jog') || (s.jobStatus || {}).running);
       if (!pending && !moving && Date.now() - (sigs.apSeen || (sigs.apSeen = Date.now())) > 3000) { sigs.apSeen = 0; set({ approvalPreview: null }); }

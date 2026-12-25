@@ -291,6 +291,24 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
     return sk, fs, stock
 
 
+def blank_doc(title: str = "New job", machine: str | None = None, material: str | None = None) -> dict:
+    """A new job's document, as the page's + makes it (studio/js/ws/doc.js newDoc and newSetup; a test
+    holds the two equal). For an assistant that starts a job (POST /api/jobs/<job>/draft {new: true})."""
+    m = machine or "shapeoko-4xl"
+    setup = {"id": _uid("s"), "name": "Setup 1", "machine": m, "op": "milling",
+             "stock": {"mode": "fixed", "x": 120, "y": 60, "z": 12, "material": material or "6061", "sides": 2,
+                       "top": 1, "bottom": 0},
+             "wcs": {"orientation": "stock", "origin": "top-front-left", "probe": [0, 0, 0]},
+             "fixtures": [], "keepouts": [], "stack": {"version": 1, "under": "auto"},
+             "heights": {"clearance": 5, "retract": 2}, "linking": {"ramp": "helix", "lead": "arc", "retract": "minimum"},
+             "post": {"program": "1001", "comment": "", "wcs": "G54", "post": "grbl-shapeoko", "folder": "jobs/"},
+             "tools": ["102", "201", "112"], "features": []}
+    return {"version": 1, "name": title, "units": "mm", "machine": m, "setups": [setup],
+            "design": {"sketches": [], "regions": [], "history": []},
+            "job": {"material": material, "quantity": 1, "priority": "balanced", "part": None, "plan": None, "setup": {},
+                    "cut": None, "check": None, "stale": [], "log": []}}
+
+
 def apply(doc: dict, spec: dict, floor_mm: float | None = None) -> dict:
     """A new document with the draft as its part (replace, default) or added to it."""
     sk, fs, stock = build(spec, floor_mm)

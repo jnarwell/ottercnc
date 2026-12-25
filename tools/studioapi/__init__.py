@@ -7,6 +7,9 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/assistant                          switch, pairing token, connected assistants, how to connect
   POST /api/studio/launch                      a one-time link that signs another window in (person only)
   POST /api/assistant/token                    a new pairing token (the old one stops working)
+  GET  /api/terminal, POST /api/terminal/{start,restart,run}, GET /api/terminal/ws
+                                               the terminal for the person's own Claude Code (terminal.py;
+                                               the person only: never an agent or another program)
   GET  /api/desktop                            inside the app? and which machine it runs (simulator or usb)
   POST /api/assistant/install                  add OtterCNC to Claude Desktop's MCP servers (person only)
   POST /api/desktop/machine {machine}          ask the app to restart on the other machine (person only)
@@ -34,6 +37,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/guide/<job>[?since=&wait=]         the job's guide entries
   POST /api/guide/<job>/post {text, kind?, options?, answer_to?}
   POST /api/jobs/<job>/draft {draft, base_rev?}       agent-drafted part into the job document
+  GET  /api/jobs/<job>/spec[?priority=]               setup 1 as the planner's job_spec (as the Plan step builds it)
   GET  /api/tester                             build, intake answers, sharing + consent, install id
   POST /api/tester/intake {field: value}       first-run intake answers (tester.py)
   POST /api/tester/sharing {on}                the person's data-sharing choice (records consent)
@@ -61,7 +65,7 @@ UNIDENTIFIED = "unidentified local process"
 STEP_MISSING = ("This copy of OtterCNC runs from source without STEP support (the downloaded app has it): "
                 "use a DXF, SVG or STL here.")
 GATED_READS = ("/api/agent", "/api/assistant", "/api/approvals", "/api/studio/settings", "/api/guide", "/api/tester",
-               "/api/setup")
+               "/api/setup", "/api/terminal")
 TOKEN_HEADER = "X-Studio-Token"
 LAUNCH_PARAM = "launch"
 MAX_LAUNCH_TOKENS = 16
@@ -84,6 +88,8 @@ class Router:
         from intent import camdocs
         from .guide import Guide
         self.guide = Guide(lambda: camdocs.root_for(app))
+        from .activity import Activity
+        self.activity = Activity()   # what the assistant is doing now: GET /api/status carries it to the page
         # The person's credential: a per-launch secret held as an HttpOnly SameSite=Strict cookie.
         # It is never handed to a plain GET of a page. The app's own window (or the browser tab it
         # opens) loads launch_url(), whose one-time token is exchanged for the cookie and then
@@ -157,8 +163,9 @@ class Router:
     def mroot(self) -> Path | None:
         return getattr(self.app, "machines_root", None)
 
-    def gate(self, h, method: str, raw_path: str) -> bool:
-        """True (and answered) when an agent request must be refused: assistant off, or no token."""
+    def gate(self, h, method: str, raw_path: str, body=None) -> bool:
+        """True (and answered) when an agent request must be refused: assistant off, or no token.
+        A request let through is announced to the page (activity.py) with the tool that sent it."""
         agent = _agent(h)
         path = raw_path.partition("?")[0]
         if not agent and self._unidentified(h, method, path):
@@ -184,7 +191,9 @@ class Router:
         for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
             if path.startswith(pre):
                 hint = path[len(pre):].split("/")[0] or None
-        self.guide.record_action(agent, method, path, hint)
+        from .activity import TOOL_HEADER
+        h._agent_ev = self.activity.record(agent, method, raw_path, body, h.headers.get(TOOL_HEADER))
+        self.guide.record_action(agent, method, path, hint, self.activity.text(h._agent_ev))
         return False
 
     def get(self, h, path: str, query: str) -> bool:
@@ -209,6 +218,16 @@ class Router:
             h._json(200, {**S.public(S.load(app)), "default_machine": S.default_machine(app)})
         elif path == "/api/assistant":
             h._json(200, self.assistant(h))
+        elif path in ("/api/terminal", "/api/terminal/ws"):
+            if _agent(h):
+                return self._human(h, "the terminal is the person's: an assistant or another program never opens it")
+            if path == "/api/terminal":
+                h._json(200, self.terminals(h).status())
+            elif not self._same_origin(h):
+                h._json(403, {"error": "the terminal opens only from OtterCNC's own page"})
+            else:
+                from .terminal import serve_ws
+                serve_ws(h, self.terminals(h))
         elif path == "/api/desktop":
             d = getattr(app, "desktop", None)
             h._json(200, {"desktop": bool(d), "machine": d["machine"] if d else None})
@@ -290,6 +309,8 @@ class Router:
                 h._json(200, tester_plan.for_machine(app, P.check_id(path[len("/api/tester/plan/"):]), st["goals"], self.mroot))
             except P.ProfileError as exc:
                 h._json(404, {"error": str(exc)})
+        elif path.startswith("/api/jobs/") and path.endswith("/spec"):
+            h._json(*self.job_spec(path[len("/api/jobs/"):-len("/spec")], q))
         elif path.startswith("/api/guide/"):
             job = path[len("/api/guide/"):].strip("/")
             from .guide import GuideError
@@ -320,6 +341,19 @@ class Router:
                 return self._human(h, "only the person's own window opens another window")
             port = h.server.server_address[1] if getattr(h, "server", None) else 0
             h._json(200, {"url": self.launch_url(f"http://localhost:{port}")})
+        elif path in ("/api/terminal/start", "/api/terminal/restart", "/api/terminal/run"):
+            if agent:
+                return self._human(h, "the terminal is the person's: an assistant or another program never types in it")
+            from .terminal import TerminalError
+            t = self.terminals(h)
+            try:
+                if path == "/api/terminal/run":
+                    h._json(200, t.run(str(b.get("what") or "")))
+                else:
+                    t.start(restart=path.endswith("restart"))
+                    h._json(200, t.status())
+            except TerminalError as exc:
+                h._json(409, {"error": str(exc)})
         elif path == "/api/assistant/token":
             if agent:
                 return self._human(h, "only a person makes a new pairing token")
@@ -463,6 +497,33 @@ class Router:
     def _human(h, why: str) -> bool:
         h._json(403, {"error": why, "human_only": True})
         return True
+
+    # ------------------------------------------------------------ the terminal
+    def terminals(self, h):
+        """The app's terminal; its Run button connects Claude Code to this server (turning access on)."""
+        t = getattr(self, "_terminals", None)
+        if t is None:
+            from .terminal import Terminals
+            port = h.server.server_address[1] if getattr(h, "server", None) else None
+
+            def launch() -> dict:
+                S.update(self.app, {"assistant": {"enabled": True}})   # Run is the person connecting their assistant
+                a = S.ensure_token(self.app)["assistant"]
+                return mcp_launch(f"http://localhost:{port}" if port else None,
+                                  a.get("token") if a["require_token"] else None)
+            t = self._terminals = Terminals(launch)
+        return t
+
+    def close_terminal(self) -> None:
+        t = getattr(self, "_terminals", None)
+        if t is not None:
+            t.close()
+
+    @staticmethod
+    def _same_origin(h) -> bool:
+        """A WebSocket carries no CORS: the page's own origin, or refused (another site in a browser)."""
+        origin, host = h.headers.get("Origin") or "", h.headers.get("Host") or ""
+        return bool(host) and origin in (f"http://{host}",)
 
     # ------------------------------------------------------------ actions
     def assistant(self, h) -> dict:
@@ -744,14 +805,26 @@ class Router:
         from intent import camdocs
         from .draft import DraftError, apply
         root = camdocs.root_for(self.app)
+        created = False
         try:
             env = camdocs.get(root, job)
+        except KeyError as exc:
+            if b.get("new") is not True:
+                return 404, {"error": f"no job document {job!r}: pass new: true to start one ({str(exc).strip(chr(39))})"}
+            from .draft import blank_doc
+            env = {"rev": 0, "doc": blank_doc(str(b.get("title") or job), S.default_machine(self.app),
+                                              S.load(self.app).get("material"))}
+            created = True
         except (FileNotFoundError, camdocs.DocError) as exc:
             return 404, {"error": f"no job document {job!r} ({exc})"}
         base = b.get("base_rev", env["rev"])
         try:
             doc = self.with_fixtures(apply(env["doc"], b.get("draft"), self.machine_floor(env["doc"])))
             r = camdocs.put(root, job, doc, base_rev=base, by=agent or "studio")
+            if created:  # the person sees the new job as a tab, as one they made with +
+                tabs = list(S.load(self.app).get("open_jobs") or [])
+                if job not in tabs:
+                    S.update(self.app, {"open_jobs": tabs + [job]})
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
         except (DraftError, camdocs.DocError) as exc:
@@ -774,6 +847,54 @@ class Router:
         tolerances as they are now; a one-setup job comes back unchanged."""
         from intent import fixture as FX
         return FX.design(doc, self.machine_kind(doc), self.machine_floor(doc))[0]
+
+    # what toJobSpec (studio/js/ws/doc.js) has that the server's setup_spec does not translate: a job
+    # with any of these is planned on the page, not here (a plan that ignored them would not be the same plan)
+    SPEC_UNSUPPORTED = (("keepouts", "keep-out areas drawn on the setup"), ("stack", "what is under and around the stock"))
+
+    def job_spec(self, job: str, q: dict) -> tuple[int, dict]:
+        """GET /api/jobs/<job>/spec[?priority=fastest|balanced|accurate]: setup 1 of the job as the planner's
+        job_spec, as the Plan step builds it (intent.fixture.setup_spec, held equal to the page's toJobSpec by
+        studio/test/fixture.test.mjs), with the shop's tools that suit the material (toollib.for_material, the
+        page's forMaterial). {spec, skipped, tools} or 409 with why it must be planned on the page."""
+        from intent import camdocs, fixture as FX, toollib as TL
+        root = camdocs.root_for(self.app)
+        try:
+            env = camdocs.get(root, job)
+        except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
+            return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
+        doc = env["doc"]
+        setup = doc["setups"][0]
+        material = (doc.get("job") or {}).get("material") or setup.get("stock", {}).get("material")
+        if not material:
+            return 409, {"error": "the job has no stock material yet: set it first (draft.material)"}
+        for key, words in self.SPEC_UNSUPPORTED:
+            v = setup.get(key)
+            if v and not (key == "stack" and isinstance(v, dict) and v.get("under") == "auto"):  # 'auto' goes as is
+                return 409, {"error": f"this setup records {words}, which only the page translates for the planner: "
+                                      f"ask the person to press Plan it on the job's Plan step"}
+        skipped = [{"id": f["id"], "name": f.get("name"), "why": f"{f['kind']}: not a feature kind this server plans"}
+                   for f in setup.get("features") or [] if not f.get("suppressed") and f.get("kind") not in FX._SOLVER]
+        if skipped:
+            return 409, {"error": "some features are planned only on the page: " + ", ".join(str(x["name"] or x["id"]) for x in skipped),
+                         "skipped": skipped}
+        if float((setup.get("stock") or {}).get("bottom") or 0) > 0:
+            return 409, {"error": "the setup leaves stock under the part, which only the page sends: plan it on the page"}
+        if any(f.get("pins") for f in setup.get("features") or []):
+            return 409, {"error": "a feature has pinned choices, which only the page sends: plan it on the page"}
+        lib = TL.load(TL.path_for(self.app))
+        tools = TL.for_material(lib, material)
+        if not tools:
+            return 409, {"error": f"nothing in the tool library can cut {material}: add a cutter (studio_tool_library)"}
+        alt = str(q.get("priority") or (doc.get("job") or {}).get("priority") or "balanced")
+        api = {"fastest": "time", "balanced": "balanced", "accurate": "accuracy"}.get(alt)
+        if api is None:
+            return 400, {"error": "priority: fastest, balanced or accurate"}
+        setup = {**setup, "stock": {**setup["stock"], "material": material}}
+        spec = FX.setup_spec(setup, tools, setup.get("machine") or S.default_machine(self.app))
+        for f in spec["features"]:
+            f["intent"]["priority"] = api
+        return 200, {"name": job, "rev": env["rev"], "priority": alt, "spec": spec, "tools": tools, "skipped": []}
 
     def fixtures(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
         """POST /api/jobs/<job>/fixtures: design the workholding of every setup after the first again."""

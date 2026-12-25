@@ -92,5 +92,13 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
     if (which === 'dock') renderDock();
   }
 
-  return { load, toggle, setDockTabs, showTab, get dockTab() { return cur; }, refreshDock: renderDock, flags: () => flags };
+  /** the dock at least this tall (the Terminal in a job's short step dock); kept for this tab kind */
+  function ensureDock(px) {
+    if (sizes.dock >= px) return;
+    sizes = { ...sizes, dock: clamp(px, ...LIMITS.dock) };
+    apply();
+    save();
+  }
+
+  return { load, toggle, setDockTabs, showTab, ensureDock, get dockTab() { return cur; }, refreshDock: renderDock, flags: () => flags };
 }

@@ -350,6 +350,7 @@ export function jobView(app) {
 
   // ---------------------------------------------------------------- bottom: step boxes
   function paintSteps(doc, sel) {
+    if (app.layout.dockTab && app.layout.dockTab !== 'steps') return;   // the Terminal is in the dock now
     const s = stepStates(doc);
     const WORD = { done: 'done', needs: 'needs you', stale: 'redo: something changed', todo: 'later' };
     const boxes = STEPS.map(([k, label], i) => {
@@ -395,7 +396,19 @@ export function jobView(app) {
       log: [...(d.job.log || []), { step: 'cut', text: what, at: new Date().toISOString() }].slice(-200) } }));
   }
 
-  let pullT = 0, pulling = false;
+  let pullT = 0, pulling = false, pendingFollow = null;
+  /** go to the step (and feature) the assistant works on in this job, once the job is loaded */
+  function applyFollow() {
+    const f = pendingFollow;
+    const c = cache.get(cur);
+    if (!f || f.name !== cur || !c || !app.getState().doc) return;
+    pendingFollow = null;
+    if (f.step && steps[f.step] && c.step !== f.step) select(f.step);
+    if (f.feature && (f.step || c.step) === 'part' && steps.part.select) {
+      if (c.step !== 'part') select('part');
+      steps.part.select(f.feature);
+    }
+  }
   return {
     id: 'job', browserTitle: '', view: 'center',
     async enter(id) {
@@ -407,6 +420,7 @@ export function jobView(app) {
       app.set({ doc: c.doc });
       app.markDirty(name, c.doc !== c.saved);
       guide.enter(name);
+      applyFollow();
       clearInterval(pullT);
       pullT = setInterval(() => { if (pulling) return; pulling = true; serial(name, () => pull(name)).finally(() => { pulling = false; }); }, 3000);
       paint();
@@ -424,7 +438,7 @@ export function jobView(app) {
       app.scene.setGhost && app.scene.setGhost(null);
       app.player.clear();
     },
-    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }],
+    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }, ...(app.terminal ? [app.terminal.tab()] : [])],
     update(s, ch) {
       if (!cur || s.ws !== `job:${cur}`) return;
       if (ch.includes('doc')) {
@@ -446,6 +460,12 @@ export function jobView(app) {
     drawing() { const c = cache.get(cur); return c && steps[c.step].drawing ? steps[c.step].drawing() : {}; },
     refresh: () => paint(),
     create, save, openDialog, untouched,
+    follow(name, { step = null, feature = null } = {}) {
+      pendingFollow = { name, step, feature };
+      applyFollow();
+      // the assistant just changed the job on the server: fetch it now, not at the next 3 s pull
+      if (cur === name && !pulling) { pulling = true; serial(name, () => pull(name)).finally(() => { pulling = false; }); }
+    },
     planResults: () => { steps.plan.reload(); return steps.plan.results(); },
     dirty: () => { const c = cache.get(cur); return !!(c && app.getState().doc && app.getState().doc !== c.saved); },
     // the tab follows the name field while editing (B12); discarding takes back the saved name too

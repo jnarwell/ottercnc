@@ -79,7 +79,10 @@ POST /api/jog/hold   (X-Studio-Agent: claude-test)
 |---|---|---|
 | GET | `/api/agent/status` | compact status for agents: machine, job + pre-check, suite, prompt, `state_hash`, pending approvals, last log lines |
 | GET | `/api/twin/state` | the fast state (in-memory only; the twin polls it ~10 Hz) |
-| GET | `/api/status` | the full page status: service, camera, dial, gauge, prompt, suite, calibration, job, audio |
+| GET | `/api/status` | the full page status: service, camera, dial, gauge, prompt, suite, calibration, job, audio, and `agent` (what agents just did; docs/AGENTS.md "The page follows the agent") |
+| GET | `/api/terminal` | the Terminal pane: shell running, busy, Claude Code installed, the install command (page only) |
+| GET | `/api/terminal/ws` | WebSocket to the shell's PTY (page session and same Origin only; binary in/out, `{"t":"resize","rows","cols"}`) |
+| POST | `/api/terminal/start`, `/restart`, `/run` `{"what":"install"\|"claude"}` | start or restart the shell; type the official installer or `claude` in OtterCNC's folder (page only; 409 while a program runs) |
 | GET | `/api/agent` | what agents can do here: gated actions + params, which routes need approval, human-only routes, installed namespaces |
 | GET | `/api/approvals/events` | Server-Sent Events: the pending approvals on every change (see §8) |
 

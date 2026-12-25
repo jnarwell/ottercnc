@@ -30,6 +30,8 @@ import { openFirstRun, openAddMachine, openConfigure } from './views/firstrun.js
 import { openGetMore } from './views/getmore.js';
 import { openAssistant } from './views/assistant.js';
 import { openSettings } from './views/settings.js';
+import { createTerminal } from './ws/terminal.js';
+import { installAgentFollow } from './ui/agentfollow.js';
 import { installSetup } from './ui/setup.js';
 import * as T from './tabmodel.js';
 import { plainError } from './core/humane.js';
@@ -37,7 +39,7 @@ import { plainError } from './core/humane.js';
 const POLL_MS = 66, STATUS_MS = 250, FIXTURES_MS = 3000, APPROVALS_MS = 2000;
 const FALLBACK_TRAVEL = { X: 865, Y: 456, Z: 95 };
 const DEFAULT_SETTINGS = { version: 1, first_run_done: false, goals: [], machines: [], active_machine: null, equipment: [], tools: [],
-  assistant: { enabled: false, require_token: true, token: null }, recent_jobs: [], open_jobs: [] };
+  assistant: { enabled: false, require_token: true, token: null, follow: true }, recent_jobs: [], open_jobs: [] };
 
 export async function start({ mock }) {
   hydrate();
@@ -125,6 +127,9 @@ export async function start({ mock }) {
     track(name, detail) { if (!mock) post('/api/tester/event', detail ? { name, detail } : { name }).catch(() => {}); },
     tabAt: i => { const t = getState().tabs.tabs[i]; if (t) setTab(t.id); },
   };
+  app.terminal = createTerminal(app);   // one terminal for the app, in the Control and job docks
+  /** show the Terminal pane (in this tab's dock) and put the cursor in it */
+  app.openTerminal = () => { if (!app.workspace(getState().ws).dockTabs) setTab('control'); app.layout.showTab('terminal'); requestAnimationFrame(() => app.terminal.focus()); };
   app.undo = createUndo({ get: () => getState().doc, put: d => set({ doc: d }) });
   app.editDoc = (label, fn, opt) => app.undo.apply(label, fn, opt);
   app.dirty = () => views.job.dirty();
@@ -263,6 +268,7 @@ export async function start({ mock }) {
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
     { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', key: 'Ctrl+,', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
+    { id: 'studio.view.terminal', label: 'Terminal', icon: 'terminal', key: 'Ctrl+`', tip: 'The terminal for your own Claude Code', run: () => app.openTerminal() },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -448,6 +454,7 @@ export async function start({ mock }) {
   refreshPositions();
   get('/api/demos').then(r => { if (r.ok) set({ demos: normDemos(r.data) }); });
   app.track('app_open');
+  installAgentFollow(app);   // the corner tag: what the assistant is doing; Follow takes the page there
   installSetup(app);   // app.setup: the open setup page, readable and drivable by an agent
   // ?setupdemo=1 (development): every page type of the setup assistant, on the Simulator
   const setupDemo = new URLSearchParams(location.search).get('setupdemo');

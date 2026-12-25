@@ -8,6 +8,7 @@ dependencies = [
     "numpy>=2.5.5",
     "opencv-python-headless>=5.1.0.95",
     "pyserial>=3.5",
+    "pywinpty>=2.0.14; sys_platform == 'win32'",  # the Terminal pane on Windows (studioapi/terminal.py)
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
     "shapely>=2.2.0",

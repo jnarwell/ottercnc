@@ -119,9 +119,18 @@ export function createShell(app) {
     const pend = a && a.items ? a.items.filter(x => x.status === 'pending') : [];
     const ids = pend.map(x => x.id).join(',');
     if (ids === shownIds) return;
-    if (pend.length && pend.some(p => !shownIds.includes(p.id))) toast(`${pend[0].requested_by || 'An agent'} asks: ${pend[0].title}`, 'warn', { title: 'Approval requested' });
+    const fresh = pend.find(p => !shownIds.split(',').includes(p.id));
+    if (fresh) toast(`${fresh.requested_by || 'An agent'} asks: ${fresh.title}`, 'warn', { title: 'Approval requested' });
     shownIds = ids;
     approvalHost.replaceChildren(...(pend.length ? [approvalButton(pend)] : []));
+    // an approval card always comes to the front, Follow on or off; it takes no focus, so typing goes on
+    if (fresh && !app.mock) {
+      const b = approvalHost.querySelector('.apv');
+      const keep = document.activeElement;
+      openPop(approvalCard(fresh), b, { align: 'right' });
+      if (keep && keep !== document.activeElement && keep.isConnected) keep.focus();
+      if (app.following && app.following()) showRequested(fresh, { go: true });
+    }
   }
   function approvalButton(pend) {
     const b = h('button', { class: 'apv', type: 'button', 'data-tip': 'Agent motion waiting for a person' }, icon('approve', 16), h('span', {}, `Approval requested${pend.length > 1 ? ` (${pend.length})` : ''}`));
@@ -195,6 +204,11 @@ export function createShell(app) {
       h('div', { class: 'ah' }, icon('agent', 18), h('div', {}, h('b', {}, pretty(a.title)), h('div', { class: 'muted' }, `${a.requested_by || 'agent'}${a.reason ? ` · ${a.reason}` : ''} · expires in ${Math.round(a.expires_in_s || 0)} s`))),
       facts.length ? h('div', { class: 'note mono' }, facts.join(' · ')) : null,
       h('ul', { class: 'asum' }, (a.summary || []).map(x => h('li', {}, pretty(x)))),
+      // what it could break, from the live checks (tools/agentapi/consequences.py): the assistant was told the same
+      // one line each; the reason (what the assistant was told) opens under it
+      (a.risks || []).filter(r => r.level !== 'info').map(r => r.short && r.short !== r.text
+        ? h('details', { class: 'note warn arisk', 'data-risk': r.check }, h('summary', {}, `⚠ ${pretty(r.short)}`), h('div', { class: 'muted' }, pretty(r.text)))
+        : h('div', { class: 'note warn', 'data-risk': r.check }, `⚠ ${pretty(r.text)}`)),
       a.checklist && a.checklist.length ? h('div', { class: 'achk' }, a.checklist.map(c => h('div', { class: `note ${c.ok === true ? 'ok' : c.ok === false ? 'bad' : ''}` }, `${c.ok === true ? '✓' : c.ok === false ? '✕' : '○'} ${pretty(c.label || c.text || c.name || c.id || '')}`))) : null,
       pathNote,
       h('button', { class: 'btn ghost', type: 'button', onclick: () => { showRequested(a, { go: true }); document.getElementById('layer').replaceChildren(); } }, icon('eye', 14), 'Show it in Control'),
@@ -233,5 +247,5 @@ export function createShell(app) {
     if (document.getElementById('app').classList.contains('no-status') !== empty) document.getElementById('app').classList.toggle('no-status', empty);
   }
 
-  return { openApproval: (a, anchor) => openPop(approvalCard(a), anchor || $('approvalHost'), { align: 'right' }), paintMachines, paintTabs, paintDocs: () => paintTabs(getState()), paintChip, showRefusal, paintApprovals, paintStatus };
+  return { showRequested, openApproval: (a, anchor) => openPop(approvalCard(a), anchor || $('approvalHost'), { align: 'right' }), paintMachines, paintTabs, paintDocs: () => paintTabs(getState()), paintChip, showRefusal, paintApprovals, paintStatus };
 }

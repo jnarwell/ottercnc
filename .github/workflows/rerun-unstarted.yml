@@ -1,0 +1,53 @@
+# GitHub sometimes cancels a build job that no runner picked up ("The job was not acquired by
+# Runner of type hosted even after multiple attempts"): the macOS arm64 job on builds 23, 24 and
+# the 2026-12-25 terminal check. The release then ships without that platform's file, and Apple
+# Silicon Macs get no update until someone reruns it by hand.
+#
+# When the desktop run on main finishes, this reruns its failed and cancelled jobs, but only when:
+#   - a build job was cancelled before any runner took it (no runner name, no step ran), so a
+#     cancellation by a newer push (concurrency) or a real failure is never retried here;
+#   - no build job failed for real (a rerun would fail the same way);
+#   - the run is still main's newest commit (a newer push has its own run);
+#   - it is the first or second attempt (at most two automatic reruns).
+# The rerun's release job adds the late file to the same release (desktop.yml: upload when the tag exists).
+name: rerun-unstarted
+
+on:
+  workflow_run:
+    workflows: [desktop]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Rerun when a build was never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100")
+          unstarted=$(echo "$jobs" | jq '[.jobs[] | select((.name | startswith("build")) and .conclusion == "cancelled"
+                                           and ((.runner_name // "") == "") and ((.steps | length) == 0))] | length')
+          failed=$(echo "$jobs" | jq '[.jobs[] | select((.name | startswith("build")) and .conclusion == "failure")] | length')
+          head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          echo "unstarted builds: $unstarted, failed builds: $failed, run sha ${SHA:0:7}, main ${head:0:7}"
+          if [ "$unstarted" -gt 0 ] && [ "$failed" -eq 0 ] && [ "$head" = "$SHA" ]; then
+            gh run rerun "$RUN" --failed --repo "$REPO"
+            echo "rerun started (attempt $((ATTEMPT + 1)))"
+          else
+            echo "nothing to rerun"
+          fi

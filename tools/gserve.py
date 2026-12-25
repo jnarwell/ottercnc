@@ -496,7 +496,16 @@ class App:
                 "cal": {"settle_s": self.ex.cal.settle_s, "n_frames": self.ex.cal.n_frames,
                         "noise_div": self.ex.cal.noise_div, "um_per_div": round(self.ex.cal.um_per_div, 3),
                         "gain_source": self.ex.cal.gain_source},
-                "job": self.jobs.status(), "audio": self.audio_status()}
+                "job": self.job_status(st), "audio": self.audio_status()}
+
+    def job_status(self, bench: dict | None = None) -> dict:
+        """jobrun's status plus the cut gates (flowrules.cut_gates): which gate blocks the air cut and
+        the real cut now, decided here so the page and an assistant read the same answer."""
+        import flowrules
+        job = self.jobs.status()
+        if job.get("loaded"):
+            job["gates"] = flowrules.cut_gates(bench if bench is not None else self.svc.status(), job)
+        return job
 
     def overlay(self, img, scale: float) -> None:
         self.meter.overlay(img, scale)
@@ -603,9 +612,14 @@ def make_handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; "
-                             "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+                             "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+                             "connect-src 'self' ws://localhost:* ws://127.0.0.1:*")
             self.end_headers()
             self.wfile.write(body)
+            ev = getattr(self, "_agent_ev", None)
+            if ev is not None:   # an assistant's request: its line on the page says ok or refused
+                self._agent_ev = None
+                studio.activity.finish(ev, code, getattr(self, "_agent_reply", None))
 
         def _send_page(self, code: int, html: str) -> None:
             self._send(code, html.encode(), "text/html; charset=utf-8")
@@ -621,6 +635,7 @@ def make_handler(app: App):
             self._send(200, body, "text/html; charset=utf-8")
 
         def _json(self, code: int, obj) -> None:
+            self._agent_reply = obj
             self._send(code, json.dumps(obj, default=str).encode(), "application/json")
 
         def _host_ok(self) -> bool:
@@ -700,8 +715,8 @@ def make_handler(app: App):
                 self._page((HERE / "jog.html").read_bytes())
             elif path == "/api/health":  # liveness only (desktop app smoke test, launchers): no machine state
                 self._json(200, {"ok": True, "app": "studio", "port": self.server.server_address[1]})
-            elif path == "/api/status":
-                self._json(200, app.status())
+            elif path == "/api/status":   # with what the assistant is doing now (studioapi/activity.py)
+                self._json(200, {**app.status(), "agent": studio.activity.snapshot()})
             elif path == "/api/suites":
                 from urllib.parse import parse_qs
                 setup = parse_qs(query).get("setup", [DEFAULT_SETUP])[0]
@@ -805,7 +820,7 @@ def make_handler(app: App):
             body = self._body_json(8_000_000)
             if body is None:
                 return
-            if studio.gate(self, "PUT", self.path):
+            if studio.gate(self, "PUT", self.path, body):
                 return
             if not agent_router.put(self, self.path, body):
                 self._json(404, {"error": "not found"})
@@ -840,7 +855,7 @@ def make_handler(app: App):
             except json.JSONDecodeError:
                 self._json(400, {"error": "bad json"})
                 return
-            if studio.gate(self, "POST", self.path) or studio.post(self, self.path, body):
+            if studio.gate(self, "POST", self.path, body) or studio.post(self, self.path, body):
                 return
             if agent_router.post(self, self.path, body):
                 return
@@ -1066,6 +1081,8 @@ def close(app: App, svc) -> None:
         from agentapi.client import clear_discovery
         clear_discovery(ROOT)
     app.ex.stop()
+    if getattr(app, "studioapi", None) is not None:
+        app.studioapi.close_terminal()   # the shell and whatever runs in it (Claude Code) end with the app
     if getattr(svc, "remote", False):
         svc.close()  # detach only: portd keeps the port (and stops anything still moving)
     elif svc.link:

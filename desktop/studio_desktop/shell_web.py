@@ -68,7 +68,7 @@ class WebShell:
     # ------------------------------------------------------------------ core.Shell
     def run_js(self, call: JsCall, done=None) -> None:
         def work():
-            res, err = self.eval_js(call)
+            res, err = self.eval_js(call, call.timeout or JS_TIMEOUT_S)
             if err is not None and done is None:
                 print(f"desktop: page call failed: {err} ({call.body[:60]})", file=sys.stderr, flush=True)
             if done is not None:

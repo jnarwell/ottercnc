@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 
-from .approvals import Action, Preview, digest, register_action
+from .approvals import Action, ApprovalError, Preview, digest, machine_state, register_action
 
 REAL_CONFIRM = "Confirm the router is ON at speed and the plate is clamped (real cut)."
 
@@ -234,6 +234,11 @@ def _job_preview(app, params: dict) -> Preview:
     if real and a["gov"]:
         summary.append("acoustic feed governor on")
     status = jobs.status()
+    air_ok = bool(status.get("air_done") or (status.get("carried") or {}).get("air_done"))
+    if real and not air_ok:
+        # the same gate the page's real cut has (jobrun require_gates): air cut first, this job, this zero
+        raise ActionRefused("air cut first: there is no air cut of this program at this work zero yet (a STOP, "
+                            "re-arm, re-home or zero change since resets it)")
     detail = {"job_id": a["job_id"], "mode": a["mode"], "lines": len(plan.lines), "est_s": round(plan.est_s),
               "path": job_path_preview(plan), "bbox": {"lo": list(plan.lo), "hi": list(plan.hi)},
               "lo": list(plan.lo), "hi": list(plan.hi), "region": region.why, "comp": dict(plan.comp),
@@ -241,8 +246,6 @@ def _job_preview(app, params: dict) -> Preview:
               "air_done": status.get("air_done"), "gov": a["gov"],
               "max_feed": max((st.feed for st in plan.steps if st.kind == "move"), default=0),
               "spindle": real}
-    if real and not status.get("air_done"):
-        summary.append("note: no air cut of this job at this zero yet")
     return Preview(f"{'REAL CUT' if real else 'Air cut'}: {a['job_id']}", tuple(summary), detail,
                    digest([a, plan.lines]), needs_confirm=real, confirm_text=REAL_CONFIRM if real else None)
 
@@ -335,3 +338,198 @@ register_action(Action("motion.resume", "Resume a held job or move.", _resume_pr
 register_action(Action("workzero.set", "Set work zero at the current position or a given MPos. No motion, but every "
                        "later cut is placed from it, so a person approves it.", _wz_preview, _wz_execute,
                        {"axes": "xy|z|xyz", "mpos": "[x, y, z] machine mm, optional (default: where the machine is)"}))
+
+
+# ---------------------------------------------------------------- work zero restore, feed override
+def _restore_args(params: dict) -> str:
+    axes = str(params.get("axes", "xyz")).upper()
+    if axes not in ("XY", "Z", "XYZ"):
+        raise ActionRefused("axes: 'xy', 'z' or 'xyz'")
+    return axes
+
+
+def _restore_preview(app, params: dict) -> Preview:
+    axes = _restore_args(params)
+    _busy_guard(app)
+    if app.jobs.running():
+        raise ActionRefused("something is running")
+    kept = app.twin.last_work_zero()
+    if kept is None or any(not isinstance(kept.get(a), (int, float)) for a in axes):
+        raise ActionRefused(f"no saved work zero for {axes}")
+    cur = {a: app.svc.work_zero.get(a) for a in "XYZ"}
+    new = {a: (round(float(kept[a]), 3) if a in axes else cur[a]) for a in "XYZ"}
+    when = time.strftime("%H:%M:%S", time.localtime(kept.get("t", 0)))
+    return Preview(f"Restore work zero ({axes.lower()}) from {when}",
+                   (f"now: {cur}", f"after: {new}", "no motion; every later cut is placed from this zero"),
+                   {"axes": axes, "before": cur, "after": new, "saved_at": kept.get("t")},
+                   digest(["wzrestore", axes, new, cur]))
+
+
+def _restore_execute(app, params: dict, body: dict) -> dict:
+    return {"work_zero": app.twin.restore_work_zero({"axes": _restore_args(params)})}
+
+
+def _feed_state(app, params: dict) -> dict:
+    """A feed change binds to the run it changes (its job, running, the requested override), not to
+    MPos: the machine moves while the card waits."""
+    st = machine_state(app)
+    return {k: st[k] for k in ("connected", "homed", "tripped", "alarm", "job")} | {
+        "running": bool(app.jobs.running()), "feed_req": app.jobs.feed_req}
+
+
+def _feed_pct(params: dict) -> int:
+    try:
+        pct = int(round(float(params["pct"])))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ActionRefused("pct: the feed override in percent") from exc
+    return pct
+
+
+def _feed_preview(app, params: dict) -> Preview:
+    pct = _feed_pct(params)
+    if not app.jobs.running():
+        raise ActionRefused("nothing running")
+    why = app.jobs.override_refusal(pct)
+    if why is not None:
+        raise ActionRefused(why)
+    cur = app.jobs.feed_req
+    return Preview(f"Feed override {cur}% -> {pct}%", (f"the running program's feed goes from {cur}% to {pct}%",),
+                   {"pct": pct, "from_pct": cur}, digest(["feed", pct, cur]))
+
+
+def _feed_execute(app, params: dict, body: dict) -> dict:
+    return app.twin.feed({"pct": _feed_pct(params)})
+
+
+register_action(Action("workzero.restore", "Put the last saved work zero back (after a STOP reset and a re-home). "
+                       "No motion, but every later cut is placed from it.", _restore_preview, _restore_execute,
+                       {"axes": "xy|z|xyz (default xyz)"}))
+register_action(Action("motion.feed", "Change the running program's feed override (percent).", _feed_preview,
+                       _feed_execute, {"pct": "10..the run's maximum"}, state=_feed_state))
+
+
+# ---------------------------------------------------------------- machine safety configuration (a person's
+# settings in OtterCNC: keep-out zones and the machine's configuration). Through an approval only.
+def _machine_id(app, params: dict) -> str:
+    mid = params.get("machine_id")
+    if not mid:
+        from studioapi import settings as SS
+        mid = SS.default_machine(app)
+    if not mid or not isinstance(mid, str):
+        raise ActionRefused("no machine: pass machine_id")
+    return mid
+
+
+def _settings_state(app, params: dict) -> dict:
+    """Configuration changes bind to the machine's rules and configuration, and are refused while
+    anything runs; they need neither homing nor a connection."""
+    import machine_rules as MR
+    from studioapi import settings as SS
+    from studioapi import configure as CF
+    mid = _machine_id(app, params)
+    root = getattr(app.studioapi, "mroot", None) if getattr(app, "studioapi", None) else None
+    try:
+        conf = CF.load(mid, root)
+    except Exception:  # noqa: BLE001
+        conf = None
+    return {"machine": mid, "rules": MR.resolve(SS.machine_entry_rules(app, mid)).public(), "configuration": conf,
+            "running": bool(app.jobs.running() or app.ex.state.get("running")),
+            "tripped": app.svc.wd.tripped if app.svc.wd else None}
+
+
+def _settings_ready(action: str, state: dict) -> None:
+    if state.get("running"):
+        raise ApprovalError("a program or test is running: change the machine's settings after it ends")
+
+
+def _studio(app):
+    r = getattr(app, "studioapi", None)
+    if r is None:
+        raise ActionRefused("this server has no Studio routes")
+    return r
+
+
+def _keepout_body(params: dict) -> dict:
+    return {k: params[k] for k in ("name", "why", "x", "y", "z") if params.get(k) is not None}
+
+
+def _keepout_set_preview(app, params: dict) -> Preview:
+    import machine_rules as MR
+    from studioapi import settings as SS
+    mid = _machine_id(app, params)
+    cur = SS.machine_entry_rules(app, mid)
+    try:
+        nxt = MR.with_zone(cur, _keepout_body(params))
+    except MR.RulesError as exc:
+        raise ActionRefused(str(exc)) from None
+    zone = next(z for z in nxt["keep_out"] if z["name"] == params.get("name"))
+    replaces = any(z["name"] == zone["name"] for z in (cur or {}).get("keep_out", []))
+    return Preview(f"{'Replace' if replaces else 'Add'} keep-out zone '{zone['name']}' on {mid}",
+                   (f"X {zone.get('x') or 'all'}, Y {zone.get('y') or 'all'}, Z {zone.get('z') or 'all'} (machine mm)",
+                    "moves and cuts that cross it are refused"),
+                   {"machine_id": mid, "zone": zone, "replaces": replaces}, digest(["keepout", mid, zone, cur]))
+
+
+def _keepout_set_execute(app, params: dict, body: dict) -> dict:
+    mid = _machine_id(app, params)
+    return _studio(app).edit_rules(f"{mid}/keep-out", _keepout_body(params))
+
+
+def _keepout_remove_preview(app, params: dict) -> Preview:
+    from studioapi import settings as SS
+    mid = _machine_id(app, params)
+    name = params.get("name")
+    cur = SS.machine_entry_rules(app, mid) or {}
+    zone = next((z for z in cur.get("keep_out", []) if z["name"] == name), None)
+    if zone is None:
+        raise ActionRefused(f"no keep-out zone named {name!r} on {mid}")
+    return Preview(f"Remove keep-out zone '{name}' from {mid}", (f"X {zone.get('x') or 'all'}, Y {zone.get('y') or 'all'}, "
+                                                              f"Z {zone.get('z') or 'all'} opens to motion",),
+                   {"machine_id": mid, "zone": zone}, digest(["keepout-rm", mid, zone]))
+
+
+def _keepout_remove_execute(app, params: dict, body: dict) -> dict:
+    from urllib.parse import quote
+    mid = _machine_id(app, params)
+    return _studio(app).edit_rules(f"{mid}/keep-out/{quote(str(params['name']), safe='')}/remove", {})
+
+
+def _configure_preview(app, params: dict) -> Preview:
+    from studioapi import configure as CF
+    mid = _machine_id(app, params)
+    key = params.get("key")
+    if not isinstance(key, str) or not key:
+        raise ActionRefused("key: the model's library key (studio_machine_page shows the configurable model)")
+    config = params.get("config") or {}
+    if not isinstance(config, dict):
+        raise ActionRefused("config: {axis: option}")
+    try:
+        _data, res, new, kept, prof = CF.plan_apply(mid, key, config, _studio(app).mroot)
+    except Exception as exc:  # noqa: BLE001 - ConfigError, ProfileError: the refusal
+        raise ActionRefused(str(exc)) from None
+    changes = [{"key": k, "before": prof["params"][k]["value"], "after": p["value"]} for k, p in sorted(new.items())]
+    lines = [f"{c['key']}: {c['before']} -> {c['after']}" for c in changes] or ["no profile value changes"]
+    if kept:
+        lines.append(f"kept (measured on this machine): {', '.join(kept)}")
+    return Preview(f"Change {mid}'s configuration", tuple(lines),
+                   {"machine_id": mid, "key": key, "config": res["choice"], "changes": changes, "kept": kept},
+                   digest(["configure", mid, key, res["choice"], changes]))
+
+
+def _configure_execute(app, params: dict, body: dict) -> dict:
+    mid = _machine_id(app, params)
+    return _studio(app).configure_machine(mid, {"key": params.get("key"), "config": params.get("config") or {}})
+
+
+register_action(Action("keepout.set", "Add a keep-out zone to the machine, or replace the one of that name.",
+                       _keepout_set_preview, _keepout_set_execute,
+                       {"machine_id": "optional (default: the machine Control drives)", "name": "zone name",
+                        "why": "what it protects", "x": "[lo, hi] machine mm or null", "y": "[lo, hi] or null",
+                        "z": "[lo, hi] or null"}, state=_settings_state, ready=_settings_ready))
+register_action(Action("keepout.remove", "Remove a keep-out zone from the machine.", _keepout_remove_preview,
+                       _keepout_remove_execute, {"machine_id": "optional", "name": "zone name"},
+                       state=_settings_state, ready=_settings_ready))
+register_action(Action("machine.configure", "Change the machine's configuration (size, spindle, add-ons): its travel "
+                       "and spindle limits follow.", _configure_preview, _configure_execute,
+                       {"machine_id": "optional", "key": "library model key", "config": "{axis: option}"},
+                       state=_settings_state, ready=_settings_ready))

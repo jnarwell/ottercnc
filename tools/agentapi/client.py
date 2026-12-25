@@ -5,8 +5,10 @@ goes through approvals, never directly.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import threading
 import urllib.error
 from pathlib import Path
 import urllib.parse
@@ -15,6 +17,7 @@ from dataclasses import dataclass
 
 DEFAULT_URL = os.environ.get("STUDIO_URL", "http://localhost:8765")
 AGENT_HEADER = "X-Studio-Agent"
+TOOL_HEADER = "X-Studio-Tool"   # the MCP tool a request belongs to (studioapi/activity.py shows it)
 TIMEOUT_S = 30.0
 HEARTBEAT_S = 15.0  # the MCP server checks in this often while its client runs (studioapi.guide)
 
@@ -121,9 +124,22 @@ class Client:
         self.agent = (agent or os.environ.get("STUDIO_AGENT") or "agent")[:80]
         self.timeout = timeout
         self.token = os.environ.get("STUDIO_TOKEN") or ""  # Studio's pairing token (Settings > AI assistant)
+        self._tool = threading.local()
 
     def _tok(self) -> dict:
-        return {"X-Studio-Token": self.token} if self.token else {}
+        h = {"X-Studio-Token": self.token} if self.token else {}
+        tool = getattr(self._tool, "name", None)
+        return {**h, TOOL_HEADER: tool} if tool else h
+
+    @contextlib.contextmanager
+    def tool_scope(self, name: str):
+        """Requests made inside carry the tool's name (per thread: the heartbeat thread has none)."""
+        prev = getattr(self._tool, "name", None)
+        self._tool.name = name
+        try:
+            yield
+        finally:
+            self._tool.name = prev
 
     def _rediscover(self) -> bool:
         if self.data_root is None:

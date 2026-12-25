@@ -1,5 +1,5 @@
 // Control dock panes: Preview (the player), Console (server log and the MDI line), Camera (the
-// server's annotated frame, with Reconnect). Nothing here touches a device: the server owns it.
+// server's annotated frame, with Reconnect), Terminal (ws/terminal.js: the person's own Claude Code). Nothing here touches a device: the server owns it.
 import { h, icon } from '../core/dom.js';
 import { playerView } from '../ui/player.js';
 import { segmented } from '../ui/components.js';
@@ -81,8 +81,9 @@ export function createPanes(app, tools = null) {
   return {
     dockTabs: () => [
       { id: 'preview', label: 'Preview', icon: 'simulate', render: host => host.append(playerView(app.player, { empty: 'Nothing to preview' })) },
-      { id: 'console', label: 'Console', icon: 'terminal', render: consolePane },
+      { id: 'console', label: 'Console', icon: 'history', render: consolePane },
       { id: 'camera', label: 'Camera', icon: 'camera', render: cameraPane },
+      ...(app.terminal ? [app.terminal.tab()] : []),
     ],
     update() {
       const pane = document.querySelector('#dockBody .dockpane');

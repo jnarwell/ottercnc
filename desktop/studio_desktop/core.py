@@ -56,9 +56,13 @@ def restart_refused_text(why: list[str]) -> str:
             "paused and the machine is still. Finish or stop the job first.")
 
 
+UPDATE_RECHECK_S = 6 * 3600.0  # while the app is open, the feed is asked again this often
+
+
 class JsCall(NamedTuple):
     body: str  # an async function body; `await` allowed; names in args are in scope
     args: dict
+    timeout: float | None = None  # seconds a shell that polls for the answer waits (None: its default)
 
 
 def js_expr(call: JsCall) -> str:
@@ -242,9 +246,25 @@ class Controller:
         else:
             update.clear_downloads(self.root)  # an update installed last time leaves its file behind
             if self.settings.update_check:
-                threading.Thread(target=self.check_for_update, name="update-check", daemon=True).start()
+                threading.Thread(target=self.update_loop, name="update-check", daemon=True).start()
 
     # ---- updates (update.py, install.py, updater.py; settings.json "update_check", default on)
+    def update_loop(self, every_s: float = UPDATE_RECHECK_S) -> None:
+        """At launch, then every few hours while the app stays open (people leave it running for
+        days). A later check offers only a build newer than the last one offered, so an update the
+        person dismissed does not come back until there is a newer one."""
+        offered = 0
+        while not self.quitting:
+            if self.settings.update_check and self.updater.state in ("none", "offer", "error"):
+                cur = about.version_info()
+                found, _err = update.fetch(cur, None)
+                if found is not None and found.build > offered:
+                    offered = found.build
+                    self.updater.offer(found)
+            t_end = time.time() + every_s
+            while not self.quitting and time.time() < t_end:
+                time.sleep(min(30.0, max(0.0, t_end - time.time())))
+
     def check_for_update(self, url: str | None = None, manual: bool = False) -> update.Update | None:
         """One GET of the release feed; a newer build puts the update chip in the page. From
         the menu (manual), "up to date" and failures are said in a dialog too."""
@@ -390,10 +410,32 @@ class Controller:
                 lambda res, err: (seen.update(status=res, err=err), done.set()))
             done.wait(15)
             assert str(seen.get("status")) == "200", f"the window has no person session: {seen}"
-            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}")
+            term = self.smoke_terminal()
+            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}, terminal {term}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))
         self.shell.on_ui(self.shell.request_quit)
+
+    def smoke_terminal(self) -> str:
+        """The Terminal pane's path from the window: its WebSocket (CSP connect-src, the page's
+        session) to a shell on the frozen server's PTY (pywinpty's ConPTY on Windows), a command typed,
+        its output read back. Proves the bundle carries what the terminal needs on this OS."""
+        line = 'echo ("OTTER" + 6*7)' if sys.platform == "win32" else "echo OTTER$((6*7))"
+        js = ("const ws = new WebSocket(`ws://${location.host}/api/terminal/ws`); ws.binaryType = 'arraybuffer';"
+              "let out = ''; const dec = new TextDecoder();"
+              "const r = await new Promise(res => {"
+              " const t = setTimeout(() => res('timeout: ' + out.slice(-300)), 30000);"
+              f" ws.onopen = () => setTimeout(() => ws.send(new TextEncoder().encode({json.dumps(line + chr(13))})), 1500);"
+              " ws.onmessage = e => { if (typeof e.data === 'string') { out += e.data; return; }"
+              "   out += dec.decode(e.data, {stream: true}); if (out.includes('OTTER42')) { clearTimeout(t); res('ok'); } };"
+              " ws.onerror = () => { clearTimeout(t); res('websocket error'); }; });"
+              "ws.close(); return r;")
+        seen: dict = {}
+        done = threading.Event()
+        self.shell.on_ui(self.shell.run_js, JsCall(js, {}, 40.0), lambda res, err: (seen.update(r=res, err=err), done.set()))
+        done.wait(45)
+        assert str(seen.get("r")) == "ok", f"the terminal did not run a command: {seen}"
+        return "ok"
 
     def smoke_result(self, ok: bool, msg: str) -> None:
         self.exit_code = 0 if ok else 1

@@ -27,13 +27,16 @@ from . import schemas as S
 
 from .client import DEFAULT_URL, Client, Reply, StudioError, target_note
 
-APPROVAL_NOTE = ("SAFETY: this does NOT move the machine. It creates an approval request that a person must "
-                 "approve in OtterCNC (it expires after ~2 minutes and is bound to the exact parameters and the "
-                 "machine state: homed, work zero, loaded job, position). Use studio_approval_status to wait "
-                 "for the decision. All of OtterCNC's safety checks run again at execution.")
+APPROVAL_NOTE = ("This does not move the machine by itself. It creates an approval request that a person must "
+                 "approve in OtterCNC (it expires after about 2 minutes and is bound to the exact parameters and the "
+                 "machine state: homed, work zero, loaded program, position). Tell the person what you asked for and "
+                 "why, then wait with studio_approval_status. All of OtterCNC's safety checks run again when it runs.")
 INSTRUCTIONS = (
     "OtterCNC drives the person's CNC machine: studio_machines and studio_status say which "
-    "machine it is and how it is connected. You can read everything, plan moves, "
+    "machine it is and how it is connected. Start with studio_next_step and call it again after every step: "
+    "it gives the order a person must follow (part, plan, setup, home, work zero, air cut, real cut, check), "
+    "what blocks the next step, and the tool to call. Before any approval, studio_preview_action says what "
+    "it could break: tell the person. You can read everything, plan moves, "
     "check and simulate jobs freely. Anything that moves the machine or cuts goes through a human approval: "
     "call studio_request_motion, tell the user what you asked for, then wait with studio_approval_status. "
     "Never claim a cut or move happened until its approval status is 'executed'. Real cuts additionally "
@@ -77,43 +80,53 @@ def build(client: Client) -> MCPServer:
     # ------------------------------------------------------------ status / machine
     @mcp.tool(annotations=READ)
     def studio_status() -> dict:
-        """Current machine state (connected, homed, MPos/WPos, motion, watchdog), the loaded job and its
-        pre-check, the running suite, and pending approvals. Read-only."""
+        """Use it to see the machine and job right now: connected, homed, alarm, watchdog trip, MPos and WPos, what
+        is moving, the loaded program and its pre-check, a running test, and approvals waiting for the
+        person. Call it to follow a run after an approval executes. Needs nothing first. Read-only."""
         return call(client.get, "/api/agent/status")
 
     @mcp.tool(annotations=READ)
     def studio_machines() -> list:
-        """Machines this server controls: travel, home corner, keep-out zones, connected/homed. Read-only."""
+        """Use it to learn which machines this server drives: travel, home corner, keep-out zones, connected and
+        homed. Needs nothing first. Read-only."""
         return call(client.get, "/api/machines")
 
     @mcp.tool(annotations=READ)
     def studio_machine_model() -> dict:
-        """The machine profile: per-axis steps/mm, max rate, acceleration, travel, measured lost motion and
-        repeatability, plus the server's motion caps (jog, plan feeds, plan TTL). Read-only."""
+        """Use it before planning moves or feeds by hand: the machine's profile (steps per mm, max rate,
+        acceleration, travel, measured lost motion and repeatability) and the server's motion caps (jog
+        step, plan feeds, how long a plan stays valid). Read-only."""
         return call(client.get, "/api/machine/model")
 
     @mcp.tool(annotations=READ)
     def studio_capabilities() -> dict:
-        """What this server offers agents: gated actions and their params, which HTTP routes need approval,
-        which are human-only, and whether the learn/intent namespaces are installed. Read-only."""
+        """Use it to see what this server lets an assistant do: the gated actions and their parameters, which
+        routes need a person's approval, which are the person's only, and which optional parts (learn,
+        intent) are installed. Read-only."""
         return call(client.get, "/api/agent")
 
     # ------------------------------------------------------------ positions / fixtures / work zero
     @mcp.tool(annotations=READ)
     def studio_positions() -> list:
-        """Saved positions (name, MPos, note). Read-only."""
+        """Use it to read the saved positions (name, MPos, note), for example before asking to move to one.
+        Read-only."""
         return call(client.get, "/api/positions")
 
     @mcp.tool(annotations=READ)
     def studio_fixtures() -> dict:
-        """Stock at work zero, usable area, and camera-estimated clamps with warnings. Read-only."""
+        """Use it before a cut to see the stock placed at work zero, the usable area, and the clamps the camera
+        estimates, with warnings where the program passes over one. The clamps are estimates: the person
+        checks them. Read-only."""
         return call(client.get, "/api/fixtures")
 
     @mcp.tool(annotations=PLAN)
     def studio_set_work_zero(axes: str, mpos: list[float] | None = None, reason: str = "") -> dict:
-        """Ask to set work zero on 'xy', 'z' or 'xyz' at the current position (machine Idle and still) or
-        at a given MPos [x, y, z] (homed only). No motion, but every later cut is placed from it, so this
-        creates an approval card a person approves in OtterCNC; wait on it with studio_approval_status."""
+        """Use it after the person has jogged the tool to the stock's front-left top corner (studio_next_step says
+        when). Asks for work zero on 'xy', 'z' or 'xyz' at the current position (machine idle and still)
+        or at a given MPos [x, y, z] (homed only). Needs the machine homed. It moves nothing, but every
+        later cut is placed from it: a wrong zero cuts in the wrong place or plunges into the stock or
+        the vise, and the air cut done at the old zero stops counting. So it creates an approval card
+        the person approves; the reply carries the card's risks. Wait with studio_approval_status."""
         params: dict = {"axes": axes}
         if mpos is not None:
             params["mpos"] = mpos
@@ -122,59 +135,68 @@ def build(client: Client) -> MCPServer:
     # ------------------------------------------------------------ jobs
     @mcp.tool(annotations=READ)
     def studio_jobs() -> list:
-        """Jobs on disk (id, DFM verdict). Read-only."""
+        """Use it to list the programs on disk (id, DFM verdict) before loading one. Read-only."""
         return call(client.get, "/api/jobs")
 
     @mcp.tool(annotations=PLAN)
     def studio_load_job(job_id: str) -> dict:
-        """Load a job by id (from studio_jobs) for checking, simulating and (with approval) running. No motion."""
+        """Use it to load a program by id (from studio_jobs or studio_write_program) so it can be checked,
+        simulated and, with approval, run. Refused while something runs. No motion, but the next air or
+        real cut runs whatever is loaded, and an air cut done for another program does not count for
+        this one."""
         return call(client.post, "/api/job/load", {"id": job_id})["job"]
 
     @mcp.tool(annotations=PLAN)
     def studio_set_air_offset(mm: float) -> dict:
-        """Air-cut height above the work (1..50 mm) for air runs of the loaded job. No motion."""
+        """Use it to choose how high above the work the air cut runs (1 to 50 mm) for the loaded program. No
+        motion. Too low and a wrong Z zero touches the stock during the air cut; it also resets the air
+        cut gate."""
         return call(client.post, "/api/job/air", {"mm": mm})["job"]
 
     @mcp.tool(annotations=READ)
     def studio_job_check() -> dict:
-        """The loaded job's pre-check for 'air', 'real' and 'real_comp': ok/error, bounding box in MPos,
-        estimated seconds, line count. Needs a job loaded and work zero set. Read-only."""
+        """Use it to see whether the loaded program fits this machine at this work zero: the pre-check for 'air',
+        'real' and 'real_comp' (ok or the error), the bounding box in MPos, estimated seconds and line
+        count. Needs a program loaded and work zero set. Read-only."""
         st = call(client.get, "/api/agent/status")
         return {"job": st["job"].get("id"), "check": st["job"].get("check")}
 
     @mcp.tool(annotations=READ)
     def studio_job_path(mode: str = "real") -> dict:
-        """The loaded job's toolpath in machine coordinates (decimated to <= 50k points), with feeds and
-        estimated time; mode 'real' or 'air'. Read-only."""
+        """Use it to inspect the loaded program's toolpath in machine coordinates (at most 50k points) with feeds
+        and estimated time; mode 'real' or 'air'. Needs work zero set. Read-only."""
         return call(client.get, "/api/job/path", mode=mode)
 
     # ------------------------------------------------------------ planning / simulation
     @mcp.tool(annotations=READ)
     def studio_demos() -> list:
-        """Demo motions that can be planned (square, circle, visit-positions, trace-job ...). Read-only."""
+        """Use it to list the demo motions that can be planned (square, circle, visit positions, trace the job).
+        Read-only."""
         return call(client.get, "/api/demos")
 
     @mcp.tool(annotations=PLAN)
     def studio_plan_move(x: float | None = None, y: float | None = None, z: float | None = None,
                          frame: str = "machine", feed: float | None = None, safe_z: float | None = None) -> dict:
-        """Plan (do not run) a move to a target: Z up to travel height, XY across, Z down; checked against
-        the homed box and the machine's keep-out zones. Returns the path, time, bbox, refusals and clamp warnings.
-        To execute, pass the same arguments to studio_request_motion(action='move')."""
+        """Use it before asking for a move: plans (does not run) Z up to travel height, XY across, Z down to the
+        target, checked against the homed box and keep-out zones. Returns the path, time, bbox, refusals
+        and clamp warnings. Needs the machine homed for a real plan. To run it, pass the same arguments
+        to studio_request_motion(action='move'). Nothing moves."""
         body = _move_body(x, y, z, frame, feed, safe_z)
         return call(client.post, "/api/move/plan", body)
 
     @mcp.tool(annotations=PLAN)
     def studio_plan_demo(demo_id: str, params: dict[str, float | int | str | bool] | None = None) -> dict:
-        """Plan (do not run) a demo from studio_demos. To execute, use
-        studio_request_motion(action='demo', params={'id': demo_id, 'params': {...}})."""
+        """Use it before asking for a demo: plans (does not run) a demo from studio_demos. To run it,
+        studio_request_motion(action='demo', params={'id': demo_id, 'params': {...}}). Nothing moves."""
         return call(client.post, "/api/demo/plan", {"id": demo_id, "params": params or {}})
 
     @mcp.tool(annotations=PLAN)
     def studio_simulate_job(job_id: str | None = None, mode: str = "air", speed: float = 10.0,
                             max_lines: int | None = None) -> dict:
-        """Dry-run a job on a fresh simulated machine (no hardware, no approval): runs the real job runner,
-        policy and watchdog against the simulator. Returns a simulation record; poll studio_simulation
-        until state is 'done'. speed = times wall clock (0.5..50). job_id defaults to the loaded job."""
+        """Use it to dry-run a program on a fresh simulated machine before asking for a cut: the real job runner,
+        policy and watchdog against the simulator, no hardware and no approval. job_id defaults to the
+        loaded program; speed is times wall clock (0.5 to 50). Poll studio_simulation until it is done.
+        It proves the program runs, not that the stock, zero or tool on the real machine are right."""
         body: dict = {"mode": mode, "speed": speed}
         if job_id:
             body["job_id"] = job_id
@@ -184,17 +206,22 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def studio_simulation(sim_id: str) -> dict:
-        """One simulation's state and result (time, lines, starvation, errors). Read-only."""
+        """Use it to read one simulation's state and result (time, lines, starvation, errors). Read-only."""
         return call(client.get, f"/api/simulate/{sim_id}")
 
     # ------------------------------------------------------------ approvals (motion)
     @mcp.tool(annotations=GATED, description=(
-        "Ask a person to approve a motion. action (enum) and its params: 'home' | 'unlock' (none) | "
-        "'jog' {axis, dist, feed?} | 'move' {target:{x,y,z}, frame?, feed?, safe_z?} | 'demo' {id, params?} | "
-        "'job.run' {mode:'air'|'real', comp?, gov?, gov_db?, job_id?} | 'job.continue' | 'motion.resume' (none). "
-        "Refused at once while the watchdog is tripped, in alarm, or (except home/unlock) unhomed. "
-        "OtterCNC checks it now (refusals come back immediately) and shows the human a card with the plan "
-        "preview (job cards include the toolpath). wait_s > 0 waits up to that long for the decision. "
+        "Use it for anything that moves the machine or cuts, in the order studio_next_step gives (home, then work "
+        "zero, then the air cut, then the real cut). action and its params: 'home' | 'unlock' (none) | 'jog' "
+        "{axis, dist, feed?} | 'move' {target:{x,y,z}, frame?, feed?, safe_z?} | 'demo' {id, params?} | 'job.run' "
+        "{mode:'air'|'real', comp?, gov?, gov_db?, job_id?} | 'job.continue' | 'motion.resume' (none) | "
+        "'motion.feed' {pct} (the running program's feed override). Needs: connected; homed for anything but home "
+        "and unlock; for job.run a loaded program and work zero; for a real cut an air cut of this program at this "
+        "zero first. Run studio_preview_action first: it says whether the request would be refused and what it "
+        "could break (an unhomed machine has no travel limits or keep-out zones, a wrong Z zero plunges the cutter "
+        "into the stock or the vise, a real cut with the router off breaks the cutter). Refused at once while the "
+        "watchdog is tripped or in alarm. The card the person sees shows the plan, the toolpath for a program, and "
+        "the same risks (returned here as 'risks'). wait_s > 0 waits up to that long for the decision. "
         + APPROVAL_NOTE))
     def studio_request_motion(action: S.MotionAction, params: S.MotionParams | None = None,
                               reason: str | None = None,
@@ -210,35 +237,40 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def studio_approval_status(approval_id: str, wait_s: float = 0.0) -> dict:
-        """An approval card: status pending | executing | executed | denied | expired | stale | failed, the
-        result or error. wait_s > 0 long-polls (max 600 s) until it leaves pending. Read-only."""
+        """Use it after every request: an approval card's status (pending, executing, executed, denied, expired,
+        stale, failed), its result or error. wait_s > 0 waits up to that long (max 600 s) for the
+        person's decision. Never say a move or cut happened until this says 'executed'. A 'stale' card
+        means the machine changed since you asked: ask again. Read-only."""
         if wait_s > 0:
             return call(client.wait_approval, approval_id, min(float(wait_s), 600.0))
         return call(client.get, f"/api/approvals/{approval_id}")
 
     @mcp.tool(annotations=READ)
     def studio_list_approvals(status: str | None = None) -> dict:
-        """Approval cards, newest first; status filters (e.g. 'pending'). Read-only."""
+        """Use it to see the approval cards, newest first; status filters (for example 'pending'). Read-only."""
         return call(client.get, "/api/approvals", status=status)
 
     # ------------------------------------------------------------ stop (always allowed: the safe direction)
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True))
     def studio_hold() -> dict:
-        """Feed hold on the running job or move (decelerates and pauses; position kept). Always allowed.
-        Resuming needs approval (studio_request_motion action='motion.resume')."""
+        """Use it when a run or move should pause now: feed hold (it slows to a stop and keeps position). Always
+        allowed. Resuming needs the person's approval (studio_request_motion action='motion.resume').
+        Holding mid-cut leaves the cutter in the stock: say so to the person."""
         return call(client.post, "/api/motion/hold", {})
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True))
     def studio_stop(reason: str = "agent") -> dict:
-        """STOP: feed hold + soft reset; ends any job, move or suite. Position is lost (home again before
-        cutting). Always allowed. Use when something looks wrong."""
+        """Use it when something looks wrong: STOP, a feed hold then a soft reset that ends any program, move or
+        test. Always allowed. Position may be lost, so the machine is homed again (and work zero
+        restored) before the next cut."""
         r = call(client.post, "/api/stop", {"source": f"agent {client.agent}: {reason}"[:120]})
         return {k: r.get(k) for k in ("connected", "state", "busy", "tripped", "log")}
 
     # ------------------------------------------------------------ sensing / evidence
     @mcp.tool(annotations=READ)
     def studio_camera_snapshot() -> Image:
-        """The machine camera's current frame (half size, with the dial overlay), as the page shows it."""
+        """Use it to look at the machine: the camera's current frame (half size, with the dial overlay), as the
+        page shows it. Read-only."""
         try:
             code, data, ctype = client.get_bytes("/api/live.jpg")
         except StudioError as exc:
@@ -249,51 +281,56 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def studio_sound() -> dict:
-        """Microphone health, live acoustic features and the feed governor's state, plus the latest
-        spectrum when there is one. Read-only."""
+        """Use it to hear the cut: microphone health, live acoustic features, the feed governor's state and the
+        latest spectrum. Read-only."""
         st = call(client.get, "/api/audio/status")
         r = client.get("/api/audio/spectrum")
         return {"status": st, "spectrum": r.data if r.ok else None}
 
     @mcp.tool(annotations=READ)
     def studio_sessions(limit: int = 20) -> dict:
-        """Recorded sessions (one per Connect: serial log of every byte, notes), newest first. Read-only."""
+        """Use it to find recorded sessions (one per Connect, with every byte sent and the notes), newest first.
+        Read-only."""
         return call(client.get, "/api/sessions", limit=limit)
 
     @mcp.tool(annotations=READ)
     def studio_session_events(session_id: str, tail: int = 200) -> dict:
-        """The last `tail` events (<= 2000) of a session's serial log. Read-only."""
+        """Use it to read the last `tail` events (at most 2000) of a session's serial log, for example after a
+        stop. Read-only."""
         return call(client.get, f"/api/sessions/{session_id}/events", tail=tail)
 
     @mcp.tool(annotations=READ)
     def studio_recordings(limit: int = 20) -> dict:
-        """Recorder health and the recorded frame folders, newest first. Read-only."""
+        """Use it to see recorder health and the recorded frame folders, newest first. Read-only."""
         return call(client.get, "/api/recordings", limit=limit)
 
     # ------------------------------------------------------------ tools, CAM documents
     @mcp.tool(annotations=READ)
     def studio_tools() -> dict:
-        """Tools: the shop's library first (in_library: true, with count, coating, stick-out, measured values),
-        then catalog tools OtterCNC has cutting data for but the shop does not own (in_library: false). Key, label,
-        kind, diameter, flutes, V angle, chip chart and which feature kinds each can cut. Read-only."""
+        """Use it to see the cutters: the shop's library first (in_library true, with count, coating, stick-out,
+        measured values), then catalog cutters OtterCNC has cutting data for that the shop does not own.
+        Plans use only the library. Read-only."""
         return call(client.get, "/api/tools")
 
     @mcp.tool(annotations=READ)
     def studio_cam_docs() -> dict:
-        """Saved CAM documents (name, rev, saved, saved_by, setups, features). Read-only."""
+        """Use it to list the job documents (name, rev, saved, saved_by, setups, features); a job's name is what
+        the job tools take. Read-only."""
         return call(client.get, "/api/cam/docs")
 
     @mcp.tool(annotations=READ)
     def studio_cam_doc_get(name: Annotated[str, Field(pattern=S.DOC_NAME)]) -> dict:
-        """One CAM document: {schema, name, rev, saved, saved_by, doc}. Read-only."""
+        """Use it to read one job document: {schema, name, rev, saved, saved_by, doc}, including the job's plan,
+        setup and cut records. Read-only."""
         return call(client.get, f"/api/cam/docs/{name}")
 
     @mcp.tool(annotations=PLAN)
     def studio_cam_doc_put(name: Annotated[str, Field(pattern=S.DOC_NAME)], doc: S.CamDocument,
                            base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
-        """Save a CAM document (the same document the job's tab edits). base_rev = the rev you
-        read: if someone saved since, the save is refused (409) instead of overwriting their work. Returns the
-        new rev. No motion."""
+        """Use it only for what no other tool edits: saves a whole job document, the one the job's tab shows. Pass
+        base_rev, the rev you read: if the person saved since, it is refused (409) instead of
+        overwriting their work. No motion, but a wrong document plans and cuts the wrong part; prefer
+        studio_draft_part, studio_edit_feature and studio_plan_job."""
         body: dict = {"doc": doc.model_dump(exclude_none=True)}
         if base_rev is not None:
             body["base_rev"] = base_rev
@@ -305,8 +342,8 @@ def build(client: Client) -> MCPServer:
                           text: Annotated[str, Field(min_length=1, max_length=4000)],
                           options: Annotated[list[str] | None, Field(max_length=6)] = None,
                           question: bool = False) -> dict:
-        """Write in the job's guide pane in OtterCNC (the person sees it beside the part). question=true with
-        options shows a decision card with those buttons; read the answer with studio_guide_read. No motion."""
+        """Use it to talk to the person beside the part: writes in the job's guide pane. question=true with options
+        shows a decision card with those buttons; read the answer with studio_guide_read. No motion."""
         body: dict = {"text": text, "kind": "question" if question else "message"}
         if options:
             body["options"] = options
@@ -316,31 +353,39 @@ def build(client: Client) -> MCPServer:
     def studio_guide_read(job: Annotated[str, Field(pattern=S.DOC_NAME)],
                           since: Annotated[int, Field(ge=0)] = 0,
                           wait_s: Annotated[float, Field(ge=0, le=60)] = 0.0) -> dict:
-        """The person's replies and answers in the job's guide pane after entry id `since` (wait up to
-        wait_s seconds for one). Returns entries and `last` (pass it as since next time). Read-only."""
+        """Use it to read the person's answers to your question cards in the job's guide pane after entry id `since`
+        (waits up to wait_s for one). The pane has no free-text box: the person talks to you where you run (the
+        terminal, Claude Desktop). Returns entries and `last` (pass it as since next time). Read-only."""
         return call(client.get, f"/api/guide/{job}", timeout=wait_s + 10, since=since, wait=wait_s)
 
     @mcp.tool(annotations=PLAN)
     def studio_draft_part(job: Annotated[str, Field(pattern=S.DOC_NAME)], draft: S.DraftPart,
-                          base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
-        """Draft the job's part as 2.5D geometry (outline, holes, pockets, slots, text with depths). It becomes
-        the job's design and features in OtterCNC, marks the plan stale, and is noted in the guide pane. Holes
-        default to 'fit'; the person can change what matters per feature. No motion."""
+                          base_rev: Annotated[int | None, Field(ge=0)] = None, new: bool = False) -> dict:
+        """Use it to make or replace the job's part from a description or a STEP import: 2.5D outline, holes,
+        pockets, slots and text with depths, and the stock material. new=true starts a new job of that
+        name (as + in the tab row does; it opens as a tab for the person). It becomes the job's design and features, marks the plan stale and is noted in the
+        guide pane. Holes default to 'fit'; the person decides what matters per feature. No motion, but
+        replacing a planned part discards what was planned for it."""
         body: dict = {"draft": draft.model_dump(exclude_none=True)}
         if base_rev is not None:
             body["base_rev"] = base_rev
+        if new:
+            body["new"] = True
         return call(client.post, f"/api/jobs/{job}/draft", body)
 
     @mcp.tool(annotations=PLAN)
     def studio_edit_feature(job: Annotated[str, Field(pattern=S.DOC_NAME)], op: S.FeatureOp,
                             params: dict[str, Any] | None = None,
                             base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
-        """Edit one feature of the job's part, as the person does in the Part step (mm, front-left corner 0,0,
-        Z down from the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1]
-        or polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
-        {text, x, y, height, depth, style engrave|vcarve}. op=update {id, depth|name|x|y|dia|rect|polygon|a|b|
-        text|height|side}. op=mark {id, matters fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?,
-        ra_um?}. op=remove {id}. op=job {quantity?, deadline YYYY-MM-DD?, priority?}. Marks the plan stale
+        """Use it to change one feature as the person does in the Part step (mm, front-left corner 0,0, Z down from
+        the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1] or
+        polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
+        {text, x, y, height, depth, style engrave|vcarve}. op=update {id,
+        depth|name|x|y|dia|rect|polygon|a|b|text|height|side}. op=mark {id, matters
+        fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?, ra_um?}. op=remove {id}. op=job
+        {quantity?, deadline YYYY-MM-DD?, priority?}. op=outline {hold softjaws|vise|mine|blank} answers how
+        a part cut out through is held (the Plan step asks it). op=hold {setup, pick} picks how a later
+        setup is held. Marks the plan stale (it must be planned again)
         and notes the edit in the guide pane. No motion."""
         body: dict = {"op": op, **(params or {})}
         if base_rev is not None:
@@ -350,16 +395,20 @@ def build(client: Client) -> MCPServer:
     @mcp.tool(annotations=PLAN)
     def studio_tool_library(action: S.ToolAction = "list", key: str | None = None,
                             params: dict[str, Any] | None = None) -> dict:
-        """The shop's tool library (what is on the shelf; plans choose from it). list; add {name, kind
-        flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, angle_deg (vee/chamfer), coating,
-        tool_material, count, materials}; edit key {fields}; measure key {dia_mm?, stickout_mm?, runout_um?,
-        by}; remove key; check {tools: [keys], material?} -> the keys not in the library and the ones a plan
-        may use for that material. No motion."""
+        """Use it to read or change the shop's tool library (what is on the shelf; plans choose only from it).
+        list; add {name, kind flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, flute_len_mm,
+        angle_deg (vee/chamfer), coating, tool_material, count, materials}; edit key {fields}; measure
+        key {dia_mm?, stickout_mm?, runout_um?, by}; remove key; check {tools: [keys], material?};
+        shelf {add?: [catalog keys], remove?: [keys]} puts a known cutter on the shelf or takes it off
+        (Equipment on hand). No motion, but a wrong diameter or stick-out makes every plan with that cutter cut oversize,
+        undersize or too deep: record only what the person measured."""
         b = params or {}
         if action == "list":
             return call(client.get, "/api/tools")
         if action == "check":
             return call(client.post, "/api/tools/check", b)
+        if action == "shelf":
+            return call(client.post, "/api/tools/shelf", {k: b[k] for k in ("add", "remove") if k in b})
         if action == "add":
             return call(client.post, "/api/tools", {"tool": b})
         if not key:
@@ -372,44 +421,51 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def studio_materials() -> dict:
-        """The materials library: key (use it as the job's stock material), cutting constants (Kt, surface-
-        speed ceiling, chip scale, minimum chip), confidence and source. 'default' values are uncited starting
-        guesses with a wide margin. Read-only."""
+        """Use it to pick the job's stock material: the materials library with key (use it as the material),
+        cutting constants, confidence and source. 'default' values are uncited starting guesses with a
+        wide margin. Read-only."""
         return call(client.get, "/api/materials")
 
     from . import mcp_studio
     mcp_studio.register(mcp, client, call, READ, PLAN)
+    from . import mcp_flow
+    mcp_flow.register(mcp, client, call, READ, PLAN, GATED, ToolError,
+                      lambda route, body, wait_s: _task(client, route, body, wait_s), APPROVAL_NOTE)
 
     # ------------------------------------------------------------ intent: outcomes in, plans out
     @mcp.tool(annotations=PLAN)
     def studio_intent_optimize(job_spec: S.JobSpec, wait_s: Annotated[float, Field(ge=0, le=600)] = 60.0) -> dict:
-        """Sweep tool x dial x depth x stepover per feature: the chosen plan (by priority), the Pareto
-        frontier, and for each point the 'pins' that reproduce it (send them back as features[i].pin).
-        Runs as a task; waits up to wait_s, else returns the task to poll with studio_intent_task. No motion."""
+        """Use it to compare plans for a typed job spec: sweeps tool, dial, depth and stepover per feature, and
+        returns the chosen plan (by priority), the Pareto frontier, and the pins that reproduce each
+        point. Runs as a task (wait up to wait_s, else poll studio_intent_task). For the open job,
+        studio_plan_job is the one to use. No motion."""
         return _task(client, "optimize", {"job_spec": S.spec_json(job_spec)}, wait_s)
 
     @mcp.tool(annotations=PLAN)
     def studio_intent_solve(job_spec: S.JobSpec, wait_s: Annotated[float, Field(ge=0, le=600)] = 60.0) -> dict:
-        """Solve the job: toolpaths, per-segment feeds with the physics that bound each, predicted time and
-        error per feature, pin costs/refusals. Returns plan_id (give it to studio_intent_emit). Runs as a task
-        (progress, stage, eta_s); waits up to wait_s. No motion."""
+        """Use it to solve a typed job spec you built yourself: toolpaths, feeds with the physics that bound each,
+        predicted time and error per feature, refusals. Returns plan_id for studio_intent_emit. For the
+        open job use studio_plan_job, which builds the spec the way the Plan step does and records the
+        plan in the job. Runs as a task. No motion."""
         return _task(client, "solve", {"job_spec": S.spec_json(job_spec)}, wait_s)
 
     @mcp.tool(annotations=PLAN)
     def studio_intent_emit(plan: dict, name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")],
                            overwrite: bool = False,
                            wait_s: Annotated[float, Field(ge=0, le=600)] = 60.0) -> dict:
-        """Write the solved plan (the 'plan' object studio_intent_solve returned, unchanged: its plan_id is
-        checked, nothing is re-solved) as job folders the runner loads, each DFM-checked. An existing name
-        gets -2, -3... unless overwrite. On a --sim server the jobs go to the simulator's jobs folder. No motion:
-        running a job still needs studio_request_motion(action='job.run') and a person's approval."""
+        """Use it to write a solved plan (the plan object studio_intent_solve returned, unchanged; nothing is
+        re-solved) as program folders the runner loads, each DFM-checked. An existing name gets -2, -3
+        unless overwrite. For the open job use studio_write_program, which also loads it and records it
+        in the job. No motion: running still needs studio_request_motion(action='job.run') and the
+        person's approval."""
         return _task(client, "emit", {"plan": plan, "name": name, "overwrite": overwrite}, wait_s)
 
     @mcp.tool(annotations=READ)
     def studio_intent_task(task_id: str, wait_s: Annotated[float, Field(ge=0, le=600)] = 0.0,
                            cancel: bool = False) -> dict:
-        """A solve/optimize/emit or learn run task: {state running|done|failed|cancelled, progress 0..1 (real
-        work done), stage, eta_s, elapsed_s, result|error}. wait_s > 0 polls until it ends; cancel stops it."""
+        """Use it to follow a long task (solve, optimize, emit, a Learn run): state running, done, failed or
+        cancelled, progress 0 to 1, stage, eta_s, elapsed_s, result or error. wait_s > 0 polls until it
+        ends; cancel stops it. Read-only unless cancel."""
         if cancel:
             return call(client.post, f"/api/intent/tasks/{task_id}/cancel", {})
         return _poll(client, task_id, wait_s)
@@ -417,9 +473,9 @@ def build(client: Client) -> MCPServer:
     # ------------------------------------------------------------ learn your machine
     @mcp.tool(annotations=READ)
     def studio_learn_state(machine_id: str | None = None) -> dict:
-        """The learn programme for a machine: the profile (every parameter with value, confidence, source),
-        test status, recommendations, the session in progress and the live observations its machine checks
-        use. Read-only. machine_id: omit for the machine OtterCNC's Control drives."""
+        """Use it to see what OtterCNC knows about a machine and which test to run next: every profile value with
+        value, confidence and source, test status, recommendations, the session in progress and the live
+        observations its checks use. machine_id: leave out for the machine Control drives. Read-only."""
         machine_id = _machine(machine_id)
         out: dict = {}
         for key, path in (("profile", "profile"), ("programme", "state"), ("session", "session"),
@@ -439,11 +495,11 @@ def build(client: Client) -> MCPServer:
     @mcp.tool(annotations=PLAN)
     def studio_learn_session(action: S.LearnAction, machine_id: str | None = None,
                              test_id: str | None = None, reason: str = "") -> dict:
-        """Drive the learn wizard as far as an agent may: 'start' {test_id} a session; 'step' re-checks the
-        machine-checked setup steps from live observations (and runs the plan check once setup is done);
-        'run_sim' runs the test's suite on a --sim server (returns a task for studio_intent_task); 'abort'.
-        A PERSON must confirm equipment and physical setup steps, approve the real run, start it and accept
-        the profile change: those are refused to agents (403)."""
+        """Use it to help with a Learn test as far as an assistant may: 'start' {test_id} opens a session; 'step'
+        re-checks the machine-checked setup steps from live observations; 'run_sim' runs the test on a
+        simulator (returns a task); 'abort'. The person confirms equipment and physical setup steps,
+        approves and starts the real run, and accepts the profile change: those are refused to you
+        (403). A real test moves the machine against a gauge: never suggest skipping its setup steps."""
         base = f"/api/learn/{_machine(machine_id)}/session"
         if action == "start":
             if not test_id:
@@ -458,29 +514,27 @@ def build(client: Client) -> MCPServer:
     # ------------------------------------------------------------ the setup assistant (setup_relay.py)
     @mcp.tool(annotations=READ)
     def studio_setup_status() -> dict:
-        """Where the person is in a setup on screen (first run, add a machine, job setup, a Learn test):
-        flow, step, the page's title and line, its options (value, title) and what is selected, the field,
-        status (idle/running/waiting/done/met/error/stopped), error, live reading, what Continue needs
-        (continue_needs) and its label, and agent_may: for each verb, true or the reason it is the
-        person's. {open: false} when no setup is open. Read-only."""
+        """Use it when the person is in a setup on screen (first run, add a machine, job setup, a Learn test):
+        which flow and page, its options and selection, the field, status, error, live reading, what
+        Continue needs, and agent_may: for each verb, true or why it is the person's. {open: false} when
+        no setup is open. Read-only."""
         return call(client.get, "/api/setup/status")
 
     @mcp.tool(annotations=PLAN)
     def studio_setup_act(verb: S.SetupVerb, arg: str | float | None = None) -> dict:
-        """Do one thing on the person's open setup page, exactly as its button does: 'choose' {arg: option
-        value}, 'toggle' {arg: tile value}, 'field' {arg: the text to type}, 'next' (Continue), 'back',
-        'later' (the page's skip link, e.g. Skip this test), 'retry' (Try again), 'cancel', 'close', 'help',
-        'goTo' {arg: step id}. Returns the new status. SAFETY: the person, not an assistant, confirms every
-        page before the machine moves or cuts (bed clear, path clear, clamped, start the test), starts
-        motion, approves a run, saves a result and answers a running test's questions: those are refused
-        (403) with the reason; tell the person what to press. Read studio_setup_status first."""
+        """Use it to help the person through the setup page that is open, exactly as its buttons do: 'choose' {arg:
+        option value}, 'toggle' {arg: tile value}, 'field' {arg: text}, 'next' (Continue), 'back',
+        'later' (the page's skip link), 'retry', 'cancel', 'close', 'help', 'goTo' {arg: step id}. Read
+        studio_setup_status first. The person, not you, confirms every page before the machine moves or
+        cuts (bed clear, path clear, clamped, start the test), starts motion, approves a run, saves a
+        result and answers a running test: those are refused (403) with the reason, so tell the person
+        what to press."""
         return call(client.post, "/api/setup/act", {"verb": verb, "arg": arg}, timeout=15)
 
     @mcp.tool(annotations=READ)
     def studio_setup_help_requests(since: int = 0, wait_s: Annotated[float, Field(ge=0, le=30)] = 0.0) -> dict:
-        """The times the person pressed Get help on a setup page, newest last, each with the page as it was
-        (the same fields as studio_setup_status). since: the last id you saw; wait_s: wait up to this long
-        for a new one. Read-only."""
+        """Use it to see when the person pressed Get help on a setup page, newest last, each with the page as it
+        was. since: the last id you saw; wait_s: wait up to this long for a new one. Read-only."""
         return call(client.get, "/api/setup/help", timeout=wait_s + 10, since=since, wait=wait_s)
 
     # ------------------------------------------------------------ resources
@@ -495,7 +549,30 @@ def build(client: Client) -> MCPServer:
     def latest_status() -> str:
         return json.dumps(call(client.get, "/api/agent/status"), default=str)
 
+    name_tools(mcp, client)
     return mcp
+
+
+def name_tools(mcp: MCPServer, client: Client) -> int:
+    """Every request a tool makes carries the tool's name (X-Studio-Tool), so OtterCNC shows the person
+    what the assistant is doing as it does it (studioapi/activity.py). The function is wrapped after
+    registration: the schema was already read from the original. Returns how many were named."""
+    import functools
+    manager = getattr(mcp, "_tool_manager", None)
+    n = 0
+    for t in (manager.list_tools() if manager is not None else []):
+        fn = t.fn
+        if getattr(t, "is_async", False) or getattr(fn, "_studio_tool", None):
+            continue
+
+        def named(*a, _fn=fn, _name=t.name, **kw):
+            with client.tool_scope(_name):
+                return _fn(*a, **kw)
+        wrapped = functools.wraps(fn)(named)
+        wrapped._studio_tool = t.name
+        t.fn = wrapped
+        n += 1
+    return n
 
 
 def _move_body(x, y, z, frame, feed, safe_z) -> dict:

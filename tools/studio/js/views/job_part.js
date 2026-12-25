@@ -160,6 +160,7 @@ export function partStep(app, job) {
 
   return {
     view: 'center',
+    select,   // the assistant's feature, when the page follows it (ui/agentfollow.js)
     render() {
       const doc = job.doc();
       const fs = doc.setups[0].features;

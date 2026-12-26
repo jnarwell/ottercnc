@@ -148,6 +148,8 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
             g["cy"] = _num(b["y"], "y")
         if "dia" in b:
             g["dia"] = _num(b["dia"], "dia", 0, 500, True)
+            if out.get("recognised") and abs(g["dia"] - float(out["recognised"].get("size_mm") or 0)) > 0.02:
+                out.pop("recognised")   # a new size is no longer the clearance hole it was read as
     if "text" in g:
         if "x" in b:
             g["x"] = _num(b["x"], "x")
@@ -217,7 +219,10 @@ def _marked(f: dict, b: dict, floor_mm: float | None = None) -> dict:
         it["finish"] = b["finish"]
     if b.get("ra_um") is not None:
         it["ra_um"] = round(_num(b["ra_um"], "ra_um (surface roughness Ra, µm)", 0, 50, True), 3)
-    return {**f, "matters": m, "intent": it}
+    out = {**f, "matters": m, "intent": it}
+    if m != f.get("matters"):
+        out.pop("recognised", None)   # the person chose something else than the clearance hole it was read as
+    return out
 
 
 def _job(doc: dict, b: dict) -> dict:

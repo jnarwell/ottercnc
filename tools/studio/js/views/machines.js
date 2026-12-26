@@ -14,7 +14,7 @@ import { importWords } from '../ws/toollib.js';
 import { importFromUrl, exportBundle } from './machine_extra.js';
 import { haasCard } from './machine_haas.js';
 import { keyWords, plainNote, fmtVal, fmtPm } from '../core/humane.js';
-import { planView, planList } from './machines_plan.js';
+import { planView, planList, historyRows } from './machines_plan.js';
 import { openLearnTest, prettyKey as learnKey } from '../flows/learn.js';
 import { SHOP, shopFrom } from '../flows/firstrun.js';
 
@@ -178,9 +178,9 @@ export function machinesView(app) {
     if (!k || !pr.params[k]) {
       const pg = st.page;
       const hist = pg ? pg.history : [];
-      const same = r => JSON.stringify(r.before && r.before.value) === JSON.stringify(r.after && r.after.value);
-      host.replaceChildren(section('l-hist0', 'History', hist.length ? h('div', { class: 'histlist' }, hist.slice(0, 20).map(r => h('div', { class: 'hrow' },
-        h('small', { class: 'muted' }, String(r.ts || r.date || '').slice(0, 10)), h('span', {}, r.key ? (same(r) ? `${prettyKey(r.key)}: ${fmtVal(r.after && r.after.value)}, no change` : `${prettyKey(r.key)}: ${fmtVal(r.before && r.before.value)} → ${fmtVal(r.after && r.after.value)}`) : (r.evidence && r.evidence.event) === 'created' ? 'Profile created' : (r.evidence && r.evidence.event) === 'example' ? 'Started from the stock profile' : (r.evidence && r.evidence.event) || 'Changed'))))
+      const rows = historyRows(hist, { name: prettyKey, val: fmtVal });
+      host.replaceChildren(section('l-hist0', 'History', rows.length ? h('div', { class: 'histlist' }, rows.slice(0, 20).map(r => h('div', { class: 'hrow' },
+        h('small', { class: 'muted' }, r.date), h('span', r.tip ? { 'data-tip': r.tip } : {}, r.text))))
         : h('div', { class: 'empty' }, 'Nothing changed yet. A test you accept appears here.')));
       return;
     }

@@ -9,7 +9,7 @@ import { toast } from '../ui/overlay.js';
 import * as C from '../core/commands.js';
 import { runTask } from '../ws/tasks.js';
 import { stockFrame } from '../ws/doc.js';
-import { fmtTol, sizeText, lenText } from '../ws/units.js';
+import { fmtTol, sizeText, lenText, inchText } from '../ws/units.js';
 import { SETUP_ITEMS, HAAS_SETUP_ITEMS, setupProgress, checkRows, ownProgram, reachProblems, checkBlocked, toolsInOrder, toolUses, toolWords, cutPlan, programStale, pauseWords, stepStates } from './flow_logic.js';
 import { lenStepper } from './part_edit.js';
 import { playerView } from '../ui/player.js';
@@ -21,7 +21,7 @@ import { STACK_VERSION, stackOf, stackWords, stackBoxes } from '../ws/stack.js';
 import { openJobSetup } from '../flows/job_setup.js';
 import { createStopCard, stopNext } from './job_stop.js';
 
-const fmtLenU = (mm, u) => (u === 'in' ? (mm / 25.4).toFixed(4) : fmt(mm, 2));
+const fmtLenU = (mm, u) => (u === 'in' ? inchText(mm / 25.4) : fmt(mm, 2));
 
 export function setupStep(app, job) {
   let emitting = null, zeroSig = null, haasCtl = null;
@@ -69,6 +69,7 @@ export function setupStep(app, job) {
     const r = await box.ctl.promise;
     emitting = null;
     if (!r.ok) { postErr = r.error; job.paint(); return false; }
+    if (r.data && r.data.note) toast(r.data.note, 'warn');   // a passive refinement since planning: written as planned
     // one program per tool, in the plan's cutting order: Cut runs every one, with a tool change between
     const progs = (r.data && r.data.programs) || ((r.data && r.data.job_ids) || []).map(x => ({ id: x }));
     const id = progs.length ? progs[0].id : null;

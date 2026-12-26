@@ -229,7 +229,24 @@ export function draftFromMesh(mesh, { step = false } = {}) {
   return { draft: { thickness: th, outline: { polygon: hl.map(p => [r4(p[0] - x0), r4(p[1] - y0)]) } },
     notes: [stlNote(step)] };
 }
+/** the name a job takes from the part imported into it, or null to keep its name: only a job still
+ *  called by its default ("Job 3") is renamed, from the STEP product name the server read, else the
+ *  file name without its extension ("haas_bracket.step" -> "haas bracket") */
+export function jobNameFrom(current, partName, fileName) {
+  if (!/^job \d+$/i.test(String(current || '').trim())) return null;
+  const stem = String(fileName || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ');
+  const n = String(partName || stem).replace(/\s+/g, ' ').trim().slice(0, 80);
+  return n || null;
+}
+
 export function stlNote(step) {
   return step ? 'an STL is a mesh, so only its outline and thickness came in: import the STEP file to get its holes and pockets'
     : 'an STL is a mesh, so only its outline and thickness came in: import a DXF or SVG of the top face to get its holes and pockets';
+}
+
+/** what an imported hole was taken for ("M6 clearance, normal fit, ISO 273"), so the person can change it */
+export function recognisedText(f) {
+  const r = f && f.recognised;
+  if (!r || !r.label) return '';
+  return `Read as ${r.label}${r.standard ? ` (${r.standard})` : ''}. Change what matters below if it is a fit.`;
 }

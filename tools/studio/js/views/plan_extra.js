@@ -2,10 +2,10 @@
 // time-vs-error Pareto front and the rule that picked the winner) and the stock-removal preview
 // (the plan carved into a heightfield of the stock, shown on the twin).
 import { h, icon } from '../core/dom.js';
-import { searchSummary, whyChosen, frontierChart, assemblyLine, directionLine } from './search_logic.js';
+import { searchSummary, whyChosen, frontierChart, assemblyLine, directionLine, speedLine } from './search_logic.js';
 import { removalFromPlan } from '../ws/removal.js';
 import { TOOLS } from '../ws/doc.js';
-import { fmtTol } from '../ws/units.js';
+import { fmtTol, mmInText } from '../ws/units.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 function s(tag, attrs, text) {
@@ -24,7 +24,7 @@ function chart(f) {
   for (const t of c.yTicks) root.append(s('text', { x: c.pad - 4, y: t.y + 3, 'text-anchor': 'end' }, t.label));
   root.append(s('text', { x: (c.w + c.pad) / 2, y: c.h - 4, 'text-anchor': 'middle' }, 'cutting time'));
   if (f.tolerance_mm) {
-    root.append(s('line', { x1: c.pad, y1: c.tolY, x2: c.w - 6, y2: c.tolY, class: 'tl' }), s('text', { x: c.w - 8, y: c.tolY - 3, 'text-anchor': 'end', class: 'tlt' }, `tolerance ±${f.tolerance_mm} mm`));
+    root.append(s('line', { x1: c.pad, y1: c.tolY, x2: c.w - 6, y2: c.tolY, class: 'tl' }), s('text', { x: c.w - 8, y: c.tolY - 3, 'text-anchor': 'end', class: 'tlt' }, `tolerance ±${fmtTol(f.tolerance_mm)}`));
   }
   root.append(s('polyline', { points: c.edge.map(p => `${p.x},${p.y}`).join(' '), class: 'fl2' }));
   for (const p of c.points) {
@@ -48,10 +48,11 @@ export function searchView(res, doc) {
     body.append(h('div', { class: 'sfeat' }, chart(f),
       h('div', {}, h('h4', {}, `${f.name}: ${f.tried.toLocaleString('en')} tried, ${f.feasible.toLocaleString('en')} feasible, ${(f.frontier || []).length} on the time / error / tool-wear front`),
         h('p', { class: 'why' }, whyChosen(f)),
+        speedLine(f) ? h('div', { class: 'axes', 'data-speed': f.speed.capped_by, 'data-tip': f.speed.vc_source }, speedLine(f)) : null,
         directionLine(f) ? h('div', { class: 'axes', 'data-tip': directionLine(f).tip }, directionLine(f).text) : null,
         assemblyLine(f) ? h('div', { class: 'axes', 'data-tip': ((f.assembly || {})[f.chosen && f.chosen.tool] || {}).compliance_source || '' }, assemblyLine(f)) : null,
         h('div', { class: 'axes' }, 'Dots: plans no other beats on time, error and tool wear together. Line: the time-vs-error edge. Blue: chosen.'),
-        h('div', { class: 'axes' }, `Searched: tools ${(a.tools || []).map(t => (/^\d+$/.test(String(t)) ? `T${t}` : t)).join(', ') || 'none'} · ${a.dials || 0} spindle speeds · ${a.step_downs || 0} step-downs · ${a.engagements || 0} step-overs · ${(a.strategies || []).join(', ')}`))));
+        h('div', { class: 'axes' }, `Searched: tools ${(a.tools || []).map(t => (/^\d+$/.test(String(t)) ? `T${t}` : t)).join(', ') || 'none'} · ${a.dials || 0} spindle speeds · ${a.step_downs || 0} step-downs · ${a.engagements || 0} step-overs · ${mmInText((a.strategies || []).join(', '))}`))));
   }
   d.append(body);
   return d;

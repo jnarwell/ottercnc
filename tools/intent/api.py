@@ -39,14 +39,29 @@ def _fingerprint(profile: P.Profile) -> str:
     return hashlib.sha256(json.dumps(profile.to_dict(), sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _last_change(machine: str, root: Path | None) -> str:
-    """The newest profile history line, in words (", by passive spindle-load fit at 14:02: cut_force_k_n_per_mm2"):
-    a refused write says what moved, so a person knows why to plan again. Never fails the refusal."""
+def profile_moved(plan: dict, prof: P.Profile) -> list[str] | None:
+    """None when the profile still answers what the plan read; else the keys that moved ([] when
+    the plan predates profile_reads and only the whole-profile hash can say it moved)."""
+    reads = plan.get("profile_reads")
+    if reads is None or not isinstance(plan.get("profile_uses"), dict):
+        return None if plan.get("profile_fingerprint") == _fingerprint(prof) else []
+    now = P.uses(prof, [tuple(r) for r in reads])
+    was = plan["profile_uses"]
+    moved = sorted(k for k in set(now) | set(was) if now.get(k) != was.get(k))
+    return moved or None
+
+
+def _last_change(machine: str, root: Path | None, keys: list[str] | None = None) -> str:
+    """The newest profile history line about a key that moved, in words (", by passive spindle-load
+    fit at 14:02: cut_force_k_n_per_mm2"): a refused write says what moved, so a person knows why to
+    plan again. Never fails the refusal."""
     try:
         from learn import profile as LP
         rows = LP.read_history(machine, root)
     except Exception:  # noqa: BLE001 - only decorates a refusal
         return ""
+    if keys:
+        rows = [r for r in rows if r.get("key") in keys] or [{"key": keys[0]}]
     if not rows:
         return ""
     r = rows[-1]
@@ -54,6 +69,30 @@ def _last_change(machine: str, root: Path | None) -> str:
     at = str(r.get("ts") or "")[11:16]
     key = _key_words(r.get("key"))
     return f" ({ev}{' at ' + at if at else ''}{': ' + key if key else ''})"
+
+
+def _passive_note(machine: str, root: Path | None, keys: list[str] | None) -> str | None:
+    """When every key that moved since the plan was solved was last changed by a passive fit (the
+    machine watched itself cut; learn/haas_passive.py), the plan still writes: the program is the one
+    the person reviewed, and this says a newer value is waiting. A deliberate change (a test, a
+    setting, a limit) returns None and the write is refused. Haas path: a planned job could not post
+    while the Haas cut another one."""
+    if not keys:
+        return None
+    try:
+        from learn import profile as LP
+        rows = LP.read_history(machine, root)
+    except Exception:  # noqa: BLE001 - unknown history: refuse as before
+        return None
+    last = {}
+    for r in rows:
+        if r.get("key") in keys:
+            last[r["key"]] = r
+    if set(last) != set(keys) or not all(str((r.get("evidence") or {}).get("event") or "").startswith("passive")
+                                         for r in last.values()):
+        return None
+    words = ", ".join(sorted({_key_words(k) or k for k in keys}))
+    return f"Written with the values you planned with; OtterCNC has since refined {words} from watching the machine cut. Plan again to use it."
 
 
 # a profile key in a machinist's words (the same words as studio/js/views/flow_logic.js PARAM_WORDS)
@@ -98,9 +137,21 @@ def stack_get(machine: str, y, root: Path | None = None) -> dict:
             "default": STK.to_dict(STK.default_for(kind, {"y": yy})), "rules": STK.RULES}
 
 
-def _plan_dict(plan: S.Plan, job_spec: dict) -> dict:
+def _solve(s, prof, progress=None) -> tuple[S.Plan, list]:
+    """The plan, and the profile reads it rests on (intent.profile.reading)."""
+    with P.reading() as reads:
+        plan = S.solve(s, prof, progress)
+    return plan, P.reads_list(reads)
+
+
+def _plan_dict(plan: S.Plan, job_spec: dict, reads: list | None = None) -> dict:
+    uses = P.uses(plan.profile, reads) if reads is not None else None
     return {
-        "job_spec": SP.to_dict(plan.spec), "machine": plan.profile.id, "profile_fingerprint": _fingerprint(plan.profile),
+        "job_spec": SP.to_dict(plan.spec), "machine": plan.profile.id,
+        # what the plan read from the profile, and a hash per key of the values it read: emit refuses
+        # only when one of those moved, never for a write the plan did not read (haas path gap 1)
+        "profile_fingerprint": P.uses_fingerprint(uses) if uses is not None else _fingerprint(plan.profile),
+        **({"profile_reads": reads, "profile_uses": uses} if uses is not None else {}),
         "ok": plan.ok, "errors": plan.errors, "warnings": plan.warnings, "no_plan": plan.no_plan,
         "choices": {fid: fx.get("chosen") for fid, fx in plan.features.items()},
         "features": plan.features,
@@ -135,7 +186,8 @@ def _search(report: dict) -> dict:
                     "priority": fx["priority"], "tolerance_mm": fx["tolerance_mm"],
                     "stickout_hint": fx.get("stickout_hint"),
                     "tolerance_hint": fx.get("tolerance_hint"), "assembly": fx.get("assembly"),
-                    "cut_direction": fx.get("cut_direction"), "open_theses": fx.get("open_theses")}
+                    "cut_direction": fx.get("cut_direction"), "open_theses": fx.get("open_theses"),
+                    "speed": fx.get("speed")}
     return out
 
 
@@ -143,8 +195,8 @@ def solve(job_spec: dict, root: Path | None = None, progress=None, library: list
     """library: the shop's tool library (intent.toollib); tools the plan chose that are not in it
     come back as "not_in_library" (the person must buy, borrow or swap them)."""
     s, prof = _load(job_spec, root)
-    plan = S.solve(s, prof, progress)
-    d = json.loads(json.dumps(_plan_dict(plan, job_spec), default=_plain))  # what the client will hold
+    plan, reads = _solve(s, prof, progress)
+    d = json.loads(json.dumps(_plan_dict(plan, job_spec, reads), default=_plain))  # what the client will hold
     if library is not None:
         from intent import toollib as TL
         used = [c["tool"] for c in d["choices"].values() if c] + [j["tool"] for j in d["jobs"]]
@@ -170,8 +222,9 @@ def _stable(plan: dict) -> str:
 def _resolve_again(plan: dict, s, prof, progress=None) -> S.Plan:
     """A plan this server no longer holds (Studio restarted, A10): solve its spec again against
     the same profile and use it only if it is the same plan the person reviewed."""
-    again = S.solve(s, prof, progress)
-    d = json.loads(json.dumps(_plan_dict(again, plan["job_spec"]), default=_plain))
+    again, reads = _solve(s, prof, progress)
+    d = json.loads(json.dumps(_plan_dict(again, plan["job_spec"], reads if "profile_reads" in plan else None),
+                              default=_plain))
     if _stable(d) != _stable(plan):
         raise E.EmitRefused("this plan cannot be rebuilt exactly as it was reviewed (the planner changed): "
                             "solve again")
@@ -217,8 +270,10 @@ def emit(plan: dict, out_dir: str | Path, root: Path | None = None, progress=Non
     if not isinstance(plan, dict) or "job_spec" not in plan:
         raise E.EmitRefused("plan must be the dict solve() returned")
     s, prof = _load(plan["job_spec"], root)
-    if plan.get("profile_fingerprint") != _fingerprint(prof):
-        raise E.EmitRefused(f"the machine profile changed since this plan was solved{_last_change(s.machine, root)}: "
+    moved = profile_moved(plan, prof)
+    note = _passive_note(s.machine, root, moved)
+    if moved is not None and note is None:
+        raise E.EmitRefused(f"the machine profile changed since this plan was solved{_last_change(s.machine, root, moved)}: "
                             "plan again so the program uses the new values")
     pid = plan.get("plan_id")
     if not pid:
@@ -230,7 +285,7 @@ def emit(plan: dict, out_dir: str | Path, root: Path | None = None, progress=Non
     if held is None:
         held = _resolve_again(plan, s, prof, progress)
     metas = E.emit(held, Path(out_dir), progress)
-    return [{k: v for k, v in m.items() if k != "intent"} for m in metas]
+    return [{**{k: v for k, v in m.items() if k != "intent"}, **({"profile_note": note} if note else {})} for m in metas]
 
 
 # ---- HTTP hand-off (agentapi.routes delegates /api/intent/* here) ------------------------------
@@ -276,7 +331,8 @@ def _post(app, b: dict, root: Path | None, progress=None) -> dict:
                 for m in metas]
     (out / "programs.json").write_text(json.dumps({"order": [Path(m["dir"]).name for m in metas]}, indent=1))
     return {"jobs": metas, "dir": str(out), "name": out.name, "renamed": out.name != name,
-            "job_ids": _simjobs.job_ids(app, out), "programs": programs, "sim": _simjobs.is_sim(app)}
+            "job_ids": _simjobs.job_ids(app, out), "programs": programs, "sim": _simjobs.is_sim(app),
+            **({"note": metas[0]["profile_note"]} if metas and metas[0].get("profile_note") else {})}
 
 
 def _library(app, machine: str | None = None) -> list[dict] | None:

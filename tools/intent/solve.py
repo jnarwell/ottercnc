@@ -32,7 +32,7 @@ from cam import ops as camops
 from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, TOOLS, Tool
 from intent import compensate, model as M, optimize
 from intent.engage import Heightmap
-from intent.profile import Profile, learn_test
+from intent.profile import Profile, learn_test, not_reading
 from intent.spec import Feature, JobSpec
 
 LIFT_BACK_MM = 1.0       # length of path retraced while lifting out of a cut
@@ -226,18 +226,23 @@ def _axis_cap(a, b, feed: float, m: M.Machine) -> tuple[float, bool]:
 
 
 def _conf(keys: list[str], p: Profile, extra: str | None = None) -> str:
-    cs = [p.confidence(k) for k in keys if p.has(k)]
+    """The label a prediction carries (measured / estimated / default): words, not a number the program
+    is made from, so these reads do not make a written plan stale (intent.profile not_reading)."""
+    with not_reading():
+        cs = [p.confidence(k) for k in keys if p.has(k)]
     if extra:
         cs.append(extra)
     return max(cs, key=lambda c: CONF_ORDER[c]) if cs else "default"
 
 
 def _suggest(keys: list[str], p: Profile, tool_key: str) -> list[str]:
+    """Which Learn test would firm a prediction up: advice, not read for the program (see _conf)."""
     out = []
-    for k in keys:
-        if p.has(k) and p.confidence(k) != "measured":
-            sub = tool_key if k in ("cut_force_k_n_per_mm2", "chatter_onset_ap_mm", "deflection_tool_mm_per_n") else None
-            out.append(f"{k} is {p.confidence(k)}: run {learn_test(k, sub)}")
+    with not_reading():
+        for k in keys:
+            if p.has(k) and p.confidence(k) != "measured":
+                sub = tool_key if k in ("cut_force_k_n_per_mm2", "chatter_onset_ap_mm", "deflection_tool_mm_per_n") else None
+                out.append(f"{k} is {p.confidence(k)}: run {learn_test(k, sub)}")
     return out
 
 
@@ -663,7 +668,8 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     errors += s_err
     warnings += prep.warnings + s_warn
     if jobs:
-        warnings += _default_warnings(profile, m.continuous)
+        with not_reading():   # words only: a measurement landing later does not make the program stale
+            warnings += _default_warnings(profile, m.continuous)
     stack_info = {**STK.explain(prep.stack, profile.kind), "lines": prep.lines, "loose": prep.loose}
     return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan, stack_info)
 

@@ -1,5 +1,6 @@
 // Settings: units, theme, the AI assistant and the setup answers (their only place outside the
-// command palette), what the 3D view shows, then data sharing (the switch, the data notice, the anonymous install id) and "What we sent":
+// command palette), updates (in the desktop app only: this build, Check now, the same switch as the
+// menu's "Check for Updates at Launch"), what the 3D view shows, then data sharing (the switch, the data notice, the anonymous install id) and "What we sent":
 // every batch the app posted to ottercnc.org, with its time and the events in it, plus what is still
 // waiting (GET /api/tester/sent). Reading only; the switch is the one control that changes anything.
 import { h, icon } from '../core/dom.js';
@@ -17,6 +18,7 @@ const kinds = evs => Object.entries(evs.reduce((m, e) => ({ ...m, [e.kind]: (m[e
 export function openSettings(app) {
   const tester = testerState(app);
   let sent = null, open = null;
+  let upd = null, checking = false, said = null;   // upd: GET /api/desktop/updates (null in a browser)
   const box = h('div', { class: 'modal wide settings', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' });
   const scrim = h('div', { class: 'scrim' }, box);
   const close = () => { scrim.remove(); document.removeEventListener('keydown', onKey, true); };
@@ -26,9 +28,44 @@ export function openSettings(app) {
   app.track('settings_open');
 
   async function load() {
-    const [, r] = await Promise.all([tester.load(), app.get('/api/tester/sent')]);
+    const [, r, d] = await Promise.all([tester.load(), app.get('/api/tester/sent'), app.get('/api/desktop')]);
     sent = r.ok ? r.data : { error: r.error };
+    if (d.ok && d.data.updates) { const u = await app.get('/api/desktop/updates'); upd = u.ok ? u.data : null; }
     paint();
+  }
+  async function checkNow() {
+    checking = true; said = null; paint();
+    const r = await app.post('/api/desktop/updates/check', {});
+    checking = false;
+    said = r.ok ? r.data : { result: 'error', text: r.error };
+    const u = await app.get('/api/desktop/updates');
+    if (u.ok) upd = u.data;
+    paint();
+  }
+  async function setAuto(on) {
+    const r = await app.post('/api/desktop/updates/auto', { on });
+    if (r.ok) upd = r.data;
+    paint();
+  }
+  function saidText() {
+    if (checking) return 'Checking ottercnc.org…';
+    if (said && said.result === 'offer') return `Update to ${said.version} offered: the update notice installs it.`;
+    if (said && said.result === 'current') return 'Up to date.';
+    if (said) return said.text || '';
+    if (upd && upd.offered && (upd.state === 'offer' || upd.state === 'error')) return `Update to ${upd.offered} offered.`;
+    return '';
+  }
+  function updates() {
+    if (!upd) return [];
+    const line = saidText();
+    return [
+      h('h3', { class: 'subh' }, 'Updates'),
+      h('div', { class: 'row between' }, h('span', { class: 'note' }, upd.text),
+        button(checking ? 'Checking…' : 'Check now', { onClick: checkNow, disabled: checking ? 'Checking for updates' : '' })),
+      h('div', { class: 'row between' }, checkbox('Check automatically', !!upd.check, setAuto,
+        { tip: 'At launch and every 6 hours while OtterCNC is open. The same switch as Check for Updates at Launch in the menu.' })),
+      line ? h('div', { class: `note${said && said.result === 'error' ? ' bad' : ''}`, role: 'status' }, line) : null,
+    ];
   }
   function batchRow(b, i) {
     const evs = (b.body && b.body.events) || [];
@@ -64,6 +101,7 @@ export function openSettings(app) {
           button('AI assistant…', { onClick: () => { close(); C.run('studio.help.assistant'); } })),
         h('div', { class: 'row between' }, h('span', { class: 'note' }, 'Your setup answers'),
           button('First-time setup…', { onClick: () => { close(); C.run('studio.help.firstrun'); } })),
+        ...updates(),
         h('h3', { class: 'subh' }, '3D view shows'),
         h('div', { class: 'layerset' }, LAYERS.map(([k, label]) => checkbox(label, app.scene.layers[k] !== false, v => {
           app.scene.setLayers({ [k]: v });

@@ -5,8 +5,8 @@
 import { h, icon } from '../core/dom.js';
 import { button, field } from '../ui/components.js';
 import { toast, menu, modal } from '../ui/overlay.js';
-import { parseSVG, parseDXF } from '../ws/importers.js';
-import { draftFromPolys, draftFromMesh, parseSTL, MATTERS } from './part_import.js';
+import { MATTERS, jobNameFrom } from './part_import.js';
+import { draftFromDrawing, draftFromSTL, looksInches, meshSize } from './file_draft.js';
 import { MATERIALS, outline } from '../ws/doc.js';
 import { addMenu, featureInspector, lenStepper } from './part_edit.js';
 import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
@@ -38,18 +38,18 @@ export function partStep(app, job) {
     busyBy.set(mine, `Reading ${f.name}…`); job.paint();
     const left = () => jobKey() !== mine;
     try {
-      let draft = null, notes = [];
+      let draft = null, notes = [], partName = null;
       if (ext === 'step' || ext === 'stp') {
         if (!(app.getState().caps || {}).step_import) throw new Error(stepWhy(app));
         const b64 = await toB64(f);
         const r = await app.post('/api/studio/import/step', { name: f.name, data_b64: b64 });
         if (!r.ok) throw new Error(r.error);
         draft = r.data.draft;
+        partName = r.data.part_name || null;
         if ((r.data.setups || []).length > 1) notes.push(`${r.data.setups.length} setups: a 3-axis machine cuts it from ${r.data.setups.length} sides, each held by a fixture OtterCNC designs`);
         if (r.data.skipped.length) notes.push(`Not 2.5D, left out: ${r.data.skipped.join(', ')}`);
       } else if (ext === 'dxf' || ext === 'svg') {
         const text = await f.text();
-        const polys = ext === 'dxf' ? parseDXF(text) : parseSVG(text);
         // a DXF or SVG has no thickness: ask for it, starting from this job's plate thickness (m3)
         const fm = form();
         let t = fm.thickness;
@@ -58,25 +58,25 @@ export function partStep(app, job) {
             field('Thickness', lenStepper(app, { value: t, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { t = v; } }))) });
         if (!ok) return;
         fm.thickness = t; fm.touched = true;
-        ({ draft, notes } = draftFromPolys(polys, t));
+        ({ draft, notes } = draftFromDrawing(ext, text, t));
       } else if (ext === 'stl') {
-        const mesh = parseSTL(await f.arrayBuffer());
-        ({ draft, notes } = draftFromMesh(mesh, { step: !!(app.getState().caps || {}).step_import }));
+        const buf = await f.arrayBuffer(), step = !!(app.getState().caps || {}).step_import;
+        ({ draft, notes } = draftFromSTL(buf, { step }));
         // an STL has no units: a part under an inch on every side was most likely drawn in inches (n7)
-        const [bx, by] = draft.outline.polygon.reduce(([a, b], p) => [Math.max(a, p[0]), Math.max(b, p[1])], [0, 0]);
-        if (Math.max(bx, by, draft.thickness) < 25.4) {
+        if (looksInches(draft)) {
           const inch = await modal({ title: `${f.name}: inches or mm?`, ok: 'Inches', cancel: 'Millimetres', icon: 'import',
-            body: h('p', {}, `An STL file has no units. Read as mm this part is ${sizeText([bx, by, draft.thickness], 'mm', 2)}. Was it drawn in inches?`) });
-          if (inch) {
-            const k = 25.4;
-            draft = { ...draft, thickness: +(draft.thickness * k).toFixed(4), outline: { polygon: draft.outline.polygon.map(([x, y]) => [+(x * k).toFixed(4), +(y * k).toFixed(4)]) } };
-            notes.push('read in inches');
-          }
+            body: h('p', {}, `An STL file has no units. Read as mm this part is ${sizeText(meshSize(draft), 'mm', 2)}. Was it drawn in inches?`) });
+          if (inch) ({ draft, notes } = draftFromSTL(buf, { step, inches: true }));
         }
       } else throw new Error(`${f.name}: OtterCNC reads STEP, DXF, SVG and STL`);
       if (left()) { toast(`${f.name} was not added: its job was closed or left while the file was read. Open the job and import it again.`, 'warn', { title: 'Import' }); return; }
       draft = { ...draft, ...matSpec() };
-      if (await job.draft(draft, `imported ${f.name}`)) toast(`${f.name}: ${countWords(job.doc())}${notes.length ? ` · ${notes.join(' · ')}` : ''}`, 'ok', { title: 'Part' });
+      if (await job.draft(draft, `imported ${f.name}`)) {
+        // a job still called "Job 1" takes the part's name, so its tab and its program say what it is
+        const named = jobNameFrom(job.doc().name, partName, f.name);
+        if (named) { job.rename(named); await job.save(); }
+        toast(`${f.name}: ${countWords(job.doc())}${notes.length ? ` · ${notes.join(' · ')}` : ''}`, 'ok', { title: 'Part' });
+      }
     } catch (e) { if (!left()) toast(String(e.message || e), 'bad', { title: `Import · ${f.name}` }); } finally { busyBy.delete(mine); job.paint(); }
   }
   // the material the person picked, or none: a part never gets a material nobody chose

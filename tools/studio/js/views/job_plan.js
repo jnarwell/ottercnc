@@ -289,9 +289,9 @@ export function planStep(app, job) {
     return h('div', { class: 'planin' }, h('h3', {}, 'What the plan works from'),
       h('div', { class: 'pg' },
         h('div', { class: 'l' }, 'Machine'), h('div', { class: 'v' }, machineName(doc)),
-        h('div', { class: 'l' }, 'Material'), h('div', { class: 'v' }, `${matName}, a blank of ${fmt(st.x, 1)} × ${fmt(st.y, 1)} × ${fmt(st.z, 1)} mm`),
+        h('div', { class: 'l' }, 'Material'), h('div', { class: 'v' }, `${matName}, a blank of ${sizeText([st.x, st.y, st.z], app.units(), 1)}`),
         h('div', { class: 'l' }, 'Features'), h('div', { class: 'v' }, `${s0.features.length}: ${s0.features.slice(0, 6).map(f => f.name).join(', ')}${s0.features.length > 6 ? ' …' : ''}`),
-        h('div', { class: 'l' }, 'What matters'), h('div', { class: 'v' }, matters.length ? matters.map(f => `${f.name} ±${fmt(f.intent.tolerance_mm, 2)} mm`).join(', ') : 'nothing marked: every size is cosmetic'),
+        h('div', { class: 'l' }, 'What matters'), h('div', { class: 'v' }, matters.length ? matters.map(f => `${f.name} ±${fmtTol(f.intent.tolerance_mm)}`).join(', ') : 'nothing marked: every size is cosmetic'),
         h('div', { class: 'l' }, 'Priority'), h('div', { class: 'v' }, pri)));
   }
   function machineName(doc) { const m = (app.settings().machines || []).find(x => x.id === doc.machine); return m ? m.name : 'this machine'; }

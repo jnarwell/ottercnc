@@ -1,10 +1,11 @@
 // Machines > Tool library: the cutters on the shop's shelf (GET /api/tools, in_library rows),
 // with count, coating, stick-out and what was measured. Add, edit, measure and remove; plans
 // choose from these (Plan step), and a plan that uses anything else is flagged.
-import { h, fmt } from '../core/dom.js';
+import { h } from '../core/dom.js';
 import { button, stepper, picker, field, iconButton } from '../ui/components.js';
 import { toast, modal } from '../ui/overlay.js';
-import { KINDS, toolLabel, toolTag, fraction } from '../ws/toollib.js';
+import { KINDS, toolLabel, toolTag, fraction, diaText } from '../ws/toollib.js';
+import { lenText, lenStep, lenDigits, LEN_SCALE } from '../ws/units.js';
 import { MATERIALS, loadTools } from '../ws/doc.js';
 import { isHaas } from '../ws/control_haas.js';
 
@@ -40,14 +41,16 @@ export function toolLibrary(app, { paint, onBack }) {
     if (!st.rows) { load(); return h('div', { class: 'tlib' }, h('h2', {}, 'Tool library'), h('p', { class: 'lead' }, st.err || 'Loading the tool library…')); }
     const L = lib();
     const ctl = !!(st.meta && st.meta.from_control);
-    const dia = t => (ctl ? `${fmt(t.dia_mm, 3)} mm${/"/.test(fraction(t.dia_mm)) ? ` (${fraction(t.dia_mm)})` : ''}` : `${fraction(t.dia_mm)}`);
+    const u = app.units();   // every length here follows Settings > Units (haas path gap 3)
+    const len = (mm, d = 1) => (mm != null ? lenText(mm, u, d) : '-');
+    const dia = t => (ctl ? diaText(t.dia_mm, u) : fraction(t.dia_mm, u));
     const head = () => h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Flute length', 'Stick-out', 'Coating', 'Count', 'For'].map((x, i) => h('th', { class: i >= 2 && i <= 5 || i === 7 ? 'n' : '' }, x)));
     const row = t => {
       const meas = t.measured && t.measured.dia_mm;
       const tr = h('tr', { class: `${st.sel === t.key ? 'on' : ''}${t.in_library ? '' : ' cat'}`, 'data-tool': t.key },
         h('td', {}, h('b', {}, toolTag(t.key)), ` ${String(t.name).replace(new RegExp(`^#${t.key} `), '')}`), h('td', {}, KIND_WORD[t.kind] || t.kind),
-        h('td', { class: 'n mono' }, meas ? h('span', { 'data-tip': `nominal ${fmt(t.nominal_dia_mm, 3)} mm, measured ${t.measured.at.slice(0, 10)} by ${t.measured.by}` }, `${fmt(meas, 3)} mm`) : dia(t)),
-        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.flute_len_mm != null && t.kind !== 'vee' && t.kind !== 'chamfer' ? `${fmt(t.flute_len_mm, 1)} mm` : '-'), h('td', { class: 'n mono' }, t.stickout_mm != null ? `${fmt(t.stickout_mm, 1)} mm` : '-'),
+        h('td', { class: 'n mono' }, meas ? h('span', { 'data-tip': `nominal ${len(t.nominal_dia_mm, 3)}, measured ${t.measured.at.slice(0, 10)} by ${t.measured.by}` }, len(meas, 3)) : dia(t)),
+        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.flute_len_mm != null && t.kind !== 'vee' && t.kind !== 'chamfer' ? len(t.flute_len_mm) : '-'), h('td', { class: 'n mono' }, len(t.stickout_mm)),
         h('td', {}, t.coating || '-'), h('td', { class: `n${t.count === 0 ? ' bad' : ''}` }, t.count ?? '-'),
         h('td', {}, t.materials && t.materials.length ? `${t.materials.join(', ')} only` : t.in_library ? 'any material' : ''));
       tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); });
@@ -61,8 +64,8 @@ export function toolLibrary(app, { paint, onBack }) {
         h('table', { class: 'kvt ctl', style: { whiteSpace: 'nowrap' } }, h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Length offset', 'Stick-out', 'Coating'].map((x, i) => h('th', { class: i >= 2 && i <= 5 ? 'n' : '' }, x))),
           L.map(t => { const tr = h('tr', { class: st.sel === t.key ? 'on' : '', 'data-tool': t.key },
             h('td', {}, h('b', {}, t.key)), h('td', {}, KIND_WORD[t.kind] || t.kind), h('td', { class: 'n mono' }, dia(t)), h('td', { class: 'n' }, t.flutes),
-            h('td', { class: 'n mono' }, t.control && t.control.length_mm != null ? `${fmt(t.control.length_mm, 3)} mm` : '-'),
-            h('td', { class: 'n mono' }, `${fmt(t.stickout_mm, 1)} mm`), h('td', {}, t.coating === 'other' ? 'not set' : t.coating));
+            h('td', { class: 'n mono' }, t.control && t.control.length_mm != null ? len(t.control.length_mm, 3) : '-'),
+            h('td', { class: 'n mono' }, len(t.stickout_mm)), h('td', {}, t.coating === 'other' ? 'not set' : t.coating));
           tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); }); return tr; })));
     }
     return h('div', { class: 'tlib' },
@@ -98,7 +101,11 @@ export function toolLibrary(app, { paint, onBack }) {
     name.addEventListener('input', () => { v.name = name.value; });
     const key = t ? null : h('input', { class: 'tin', type: 'text', value: v.key || '', maxlength: '32', 'aria-label': 'Tool number', style: { width: '90px' } });
     if (key) key.addEventListener('input', () => { v.key = key.value; });
-    const num = (label, val, o) => stepper({ value: val, step: o.step || 0.1, min: o.min ?? 0.01, max: o.max || 200, unit: o.unit ?? 'mm', digits: o.digits ?? 3, label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
+    const u = app.units();
+    // a length (unit omitted) is typed in the shop's units and kept in mm; counts and angles as they are
+    const lenOpt = o => (o.unit === undefined ? { unit: u, unitScale: LEN_SCALE[u] || 1, step: lenStep(u, o.step || 0.1), digits: lenDigits(u, o.digits ?? 3) }
+      : { unit: o.unit, step: o.step || 0.1, digits: o.digits ?? 3 });
+    const num = (label, val, o) => stepper({ value: val, min: o.min ?? 0.01, max: o.max || 200, ...lenOpt(o), label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
     const kindP = picker({ items: KINDS.map(([k, l]) => ({ value: k, label: l })), value: v.kind, label: 'Kind', width: '150px', onChange: k => { if (k === 'drill' && v.kind !== 'drill' && v.angle_deg === 90) v.angle_deg = 118; v.kind = k; paint(); } });
     const coatP = picker({ items: (st.meta ? st.meta.coatings : ['uncoated']).map(c => ({ value: c, label: c })), value: v.coating, label: 'Coating', width: '120px', onChange: c => { v.coating = c; } });
     const matP = picker({ items: (st.meta ? st.meta.tool_materials : ['carbide']).map(c => ({ value: c, label: c })), value: v.tool_material, label: 'Tool material', width: '120px', onChange: c => { v.tool_material = c; } });
@@ -120,11 +127,11 @@ export function toolLibrary(app, { paint, onBack }) {
       h('div', { class: 'row between' }, h('b', {}, t ? toolLabel(t) : 'Add a tool'),
         t && t.control ? null : t ? iconButton({ icon: 'trash', label: 'Remove from the library', onClick: () => remove(t) }) : iconButton({ icon: 'close', label: 'Cancel', onClick: () => { st.form = null; paint(); } })),
       h('div', { class: 'row' }, key ? field('Number', key) : null, field('Name', name)),
-      h('div', { class: 'row wrap' }, field('Kind', kindP), t && t.control ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, `${fmt(t.dia_mm, 3)} mm`)) : field('Diameter', num('Diameter', v.dia_mm, { k: 'dia_mm', step: 0.1, max: 50 })), field('Flutes', num('Flutes', v.flutes, { k: 'flutes', step: 1, min: 1, max: 8, unit: '', digits: 0, width: '76px' }))),
-      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, step: 0.5, min: 0.5, max: 200, unit: 'mm', digits: 2, label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null,
+      h('div', { class: 'row wrap' }, field('Kind', kindP), t && t.control ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, diaText(t.dia_mm, u))) : field('Diameter', num('Diameter', v.dia_mm, { k: 'dia_mm', step: 0.1, max: 50 })), field('Flutes', num('Flutes', v.flutes, { k: 'flutes', step: 1, min: 1, max: 8, unit: '', digits: 0, width: '76px' }))),
+      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, min: 0.5, max: 200, ...lenOpt({ step: 0.5, digits: 2 }), label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null,
         point ? field('Point angle', num('Point angle', v.angle_deg, { k: 'angle_deg', step: 1, min: 60, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
       h('div', { class: 'row wrap' }, field('How many', num('How many', v.count, { k: 'count', step: 1, min: 0, max: 999, unit: '', digits: 0, width: '76px' }))),
-      bend ? h('small', { class: 'muted', 'data-tip': bend.source }, `Bend measured: ${(bend.value * 1000).toFixed(3)} µm/N at ${+Number(bend.stickout_mm).toFixed(1)} mm stick-out`) : null,
+      bend ? h('small', { class: 'muted', 'data-tip': bend.source }, `Bend measured: ${(bend.value * 1000).toFixed(3)} µm/N at ${lenText(bend.stickout_mm, u, 1)} stick-out`) : null,
       h('div', { class: 'row wrap' }, field('Coating', coatP), field('Tool material', matP), field('For', forP)),
       t && t.notes ? h('small', { class: 'muted' }, t.notes) : null,
       t ? h('small', { class: 'muted', 'data-tip': t.source }, 'Where these values come from') : null,
@@ -135,7 +142,10 @@ export function toolLibrary(app, { paint, onBack }) {
   function measureCard(t) {
     const m = {};
     const by = () => (app.settings() || {}).operator || localStorage.getItem('studio.operator') || 'studio';   // the app has one user (Settings)
-    const num = (label, k, o = {}) => field(label, stepper({ value: null, allowEmpty: true, step: o.step || 0.001, min: 0, max: o.max || 50, unit: o.unit || 'mm', digits: o.digits ?? 4, label, width: '110px', onChange: x => { m[k] = x; } }));
+    const u = app.units();
+    const lenOpt = o => (o.unit ? { unit: o.unit, step: o.step || 0.001, digits: o.digits ?? 4 }
+      : { unit: u, unitScale: LEN_SCALE[u] || 1, step: lenStep(u, o.step || 0.001), digits: lenDigits(u, o.digits ?? 4) });
+    const num = (label, k, o = {}) => field(label, stepper({ value: null, allowEmpty: true, min: 0, max: o.max || 50, ...lenOpt(o), label, width: '110px', onChange: x => { m[k] = x; } }));
     const last = t.measured;
     return h('div', { class: 'card tform' }, h('b', {}, 'Measure it'),
       h('small', { class: 'muted' }, 'Plans use the measured diameter.'),
@@ -144,7 +154,7 @@ export function toolLibrary(app, { paint, onBack }) {
         if (m.dia_mm == null && m.stickout_mm == null && m.runout_um == null) { toast('Type at least one measured value', 'warn', { title: 'Measure' }); return; }
         await done(await app.post(`/api/tools/${t.key}/measure${q()}`, { ...m, by: by() }), `Recorded on ${toolTag(t.key)}`);
       } })),
-      last ? h('small', { class: 'muted' }, `Last: ${[last.dia_mm != null ? `Ø ${last.dia_mm} mm` : null, last.stickout_mm != null ? `stick-out ${last.stickout_mm} mm` : null, last.runout_um != null ? `runout ${last.runout_um} µm` : null].filter(Boolean).join(', ')} · ${String(last.at).slice(0, 16).replace('T', ' ')} · ${last.by}`) : null);
+      last ? h('small', { class: 'muted' }, `Last: ${[last.dia_mm != null ? `Ø ${lenText(last.dia_mm, u, 3)}` : null, last.stickout_mm != null ? `stick-out ${lenText(last.stickout_mm, u, 2)}` : null, last.runout_um != null ? `runout ${last.runout_um} µm` : null].filter(Boolean).join(', ')} · ${String(last.at).slice(0, 16).replace('T', ' ')} · ${last.by}`) : null);
   }
 
   /** the same tool under the next free number: a second holder or a longer stick-out of a cutter

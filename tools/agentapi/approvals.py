@@ -64,6 +64,14 @@ class Preview:
     # what it can break (consequences.risks): computed at request time from the live checks, shown
     # on the card and in the dry run; not part of the binding (the state hash and fingerprint are)
     risks: tuple = ()
+    # the person's ticks on the card, each its own: ((key, text), ...); approve needs every key true in its
+    # body. Empty: the one `confirm` tick (needs_confirm / confirm_text), as before
+    confirms: tuple = ()
+
+    def ticks(self) -> tuple:
+        if self.confirms:
+            return tuple(self.confirms)
+        return (("confirm", self.confirm_text or "this action needs confirm: true"),) if self.needs_confirm else ()
 
 
 @dataclass(frozen=True)
@@ -196,6 +204,8 @@ class Approval:
         ok None = not applicable to this action."""
         st, p = self.state, self.preview
         moves = self.action not in ("unlock",)
+        if "connected" not in st:   # bound to something other than this server's machine (a Haas save): no motion rows
+            return [{"id": k, "label": f"{t} (you confirm)", "ok": False} for k, t in p.ticks()]
         return [
             {"id": "connected", "label": "Machine connected", "ok": bool(st.get("connected"))},
             {"id": "homed", "label": "Homed (box and keep-out zones enforced)",
@@ -204,7 +214,7 @@ class Approval:
             {"id": "keep_out", "label": "Path inside the allowed region", "ok": True if moves else None},
             {"id": "router", "label": "Router ON at speed, stock clamped (you confirm)",
              "ok": None if not p.needs_confirm else False},
-        ]
+        ] + [{"id": k, "label": f"{t} (you confirm)", "ok": False} for k, t in p.ticks() if k != "confirm"]
 
     def card(self, now: float | None = None) -> dict:
         """The JSON the UI renders as an approval card (and the agent polls)."""
@@ -217,6 +227,7 @@ class Approval:
             "requested_by": self.requested_by, "reason": self.reason,
             "params": self.params, "preview": p.detail,
             "needs_confirm": p.needs_confirm, "confirm_text": p.confirm_text,
+            "confirms": [{"key": k, "text": t} for k, t in p.ticks()],
             "checklist": self.checklist(),
             "risks": list(p.risks),
             "created_at": self.created_at, "expires_at": self.expires_at,
@@ -376,8 +387,9 @@ class ApprovalStore:
                 raise NotFound(f"no approval {aid!r}")
             if a.status != PENDING:
                 raise ApprovalError(f"approval is {a.status}, not pending")
-            if a.preview.needs_confirm and body.get("confirm") is not True:
-                raise ApprovalError(a.preview.confirm_text or "this action needs confirm: true")
+            for k, t in a.preview.ticks():
+                if body.get(k) is not True:
+                    raise ApprovalError(f"{t} (tick it: {k}: true)")
             who = _clean_text(by, MAX_WHO) or "human"
             a = self._put(replace(a, status=APPROVED, decided_by=who, decided_at=self.clock()))
         if not self._exec_lock.acquire(blocking=False):

@@ -33,6 +33,8 @@ STEP_MM = 0.025
 FEED = 30.0  # mm/min for the small steps
 MOVE_FEED = 120.0  # clearance and X moves
 CONTACT_N = 0.3  # above the free reading
+MIN_RISE_N_PER_MM = 5.0  # contact fit: the force must rise at least this fast going in (the loop is ~75 N/mm)
+FIT_REACH_MM = 0.1  # contact fit: its zero no further short of the first loaded point than this
 SEARCH_MAX_N = 2.0  # axis search stops each touch here (5 N pushed the gauge around)
 JUMP_N = 10.0
 MAX_PAST_MM = 2.0
@@ -72,6 +74,24 @@ DARK_LOW_N = 5.0
 BLIND_MAX = 8
 BLIND_CAP_FRAC = 0.95
 DARK_PAST_MM = 0.05
+
+
+def contact_from(pts: list[tuple[float, float]], free: float) -> float:
+    """Contact (rel, along the push) from the first loaded points (u, force), u falling as the pin goes
+    in: the zero of a line fit f - free = k*u + c. The fit is used only when the force really rises
+    in (k at least MIN_RISE_N_PER_MM) and its zero lands between the first loaded point and FIT_REACH_MM
+    short of it; otherwise one step short of the first loaded point. A flat run of readings (the pin
+    not moving, e.g. while the drive takes up its play) gives k ~ -1e-16 and a zero 1e15 mm away
+    (2026-12-25 manual build: the back-off then ran 5.6 mm away from the gauge)."""
+    first = float(pts[0][0] + STEP_MM)
+    if len(pts) < 2:
+        return first
+    y, f = np.array(pts).T
+    k, c = np.polyfit(y, f - free, 1)  # f - free = k*y + c, zero at y0 = -c/k
+    if not k <= -MIN_RISE_N_PER_MM:
+        return first
+    y0 = float(-c / k)
+    return y0 if pts[0][0] <= y0 <= pts[0][0] + FIT_REACH_MM else first
 
 
 class GaugeAbort(RuntimeError):
@@ -244,13 +264,7 @@ class GaugeTest:
                     break
         if not pts:
             raise GaugeAbort("no contact within 1.5 mm")
-        if len(pts) >= 2:
-            y, f = np.array(pts).T
-            k, c = np.polyfit(y, f - free, 1)  # f - free = k*y + c, zero at y0 = -c/k
-            y0 = float(-c / k) if k < 0 else float(pts[0][0] + STEP_MM)
-        else:
-            y0 = float(pts[0][0] + STEP_MM)
-        return y0
+        return contact_from(pts, free)
 
     def _axis_search(self, free: float) -> dict:
         res, guess = [], None
@@ -405,13 +419,19 @@ class GaugeTest:
                 if f2 <= f - DROP_N:
                     way = d
                     break
-                self._side(-d, s0)  # back where it was
+                # back where it was; the force there now, not before the step: stepping back unloads
+                # along the loop's hysteresis, so the old reading would make the other side look like a drop
+                f = self._side(-d, s0)
             if way is None:
                 break  # neither side lets go: seated
             rounds += 1
             path.append((round(self.pos[self.side] - s0, 4), round(u_start - self._u(), 4)))
             while f2 > free + ZERO_N:  # downhill until it lets go
+                prev = f2
                 f2 = self._side(way, s0)
+                if f2 > prev + DROP_N:  # rising again: past the bottom of the seat, so one step back and stop
+                    f2 = self._side(-way, s0)
+                    break
             f = self._engage(free, u_limit)
         seat_side, seat_in = self.pos[self.side] - s0, u_start - self._u()
         out = {"seat_side_mm": round(seat_side, 4), "seat_in_mm": round(seat_in, 4), "rounds": rounds,

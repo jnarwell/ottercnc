@@ -30,6 +30,7 @@ MAX_RECENT = 10
 MACHINE_LABELS = {"simulator": "Simulator", "usb": "USB machine"}  # any Grbl, grblHAL or FluidNC over USB
 OPEN_TYPES = ["svg", "dxf", "nc", "gcode", "ngc", "tap", "studio"]
 SMOKE_TIMEOUT_S = 90.0
+PICK_FOLDER_WAIT_S = 600.0  # the folder chooser waits for the person (a server thread holds the request)
 BRIDGE_JS = Path(__file__).with_name("bridge.js")
 WEBSITE = "https://ottercnc.org"
 
@@ -78,6 +79,7 @@ class Shell(Protocol):
     def show_html(self, html: str) -> None: ...
     def alert(self, title: str, text: str) -> None: ...
     def request_quit(self) -> None: ...                     # the normal quit path (asks if busy)
+    def pick_folder(self, start: str, done) -> None: ...    # the system folder chooser; done(path | None)
 
 
 def _html(s: str) -> str:
@@ -180,6 +182,7 @@ class Controller:
     exit_code: int = 0
     last_storage: str | None = None
     update_quit: bool = False  # this quit is "Update now": install, then start the new build
+    _update_loop_started: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -214,9 +217,26 @@ class Controller:
         self.relaunch_after_quit = True
         return True
 
+    def pick_folder(self, start: str = "", timeout_s: float = PICK_FOLDER_WAIT_S) -> str | None:
+        """The system's folder chooser, from a server thread: the shell shows it on the UI thread and
+        this waits for the answer (None: cancelled, or no answer in timeout_s)."""
+        got: dict = {}
+        done = threading.Event()
+
+        def answer(path) -> None:
+            got["path"] = str(path) if path else None
+            done.set()
+        self.shell.on_ui(self.shell.pick_folder, start, answer)
+        done.wait(timeout_s)
+        return got.get("path")
+
     def set_update_check(self, on: bool) -> None:
+        """The one switch behind the menu's "Check for Updates at Launch" and Settings > Updates
+        "Check automatically". Turned on while the app runs, the checks start now, not at the next launch."""
         self.settings = self.settings.with_(update_check=bool(on))
         self.settings.save(self.root)
+        if on and self.embedded is not None and not self.opts.get("smoke"):
+            self.start_update_loop()
 
     # ---- server
     def start_server(self) -> None:
@@ -239,16 +259,26 @@ class Controller:
         self.embedded = emb
         # the page's setup wizard can ask for the other machine (the shell confirms, then relaunches)
         emb.app.desktop = {"machine": self.settings.machine,
-                           "switch": lambda m: self.shell.on_ui(self.shell.switch_to, m)}
+                           "switch": lambda m: self.shell.on_ui(self.shell.switch_to, m),
+                           "pick_folder": self.pick_folder,
+                           "updates": self.update_info, "check_updates": self.check_now,
+                           "set_update_check": self.set_update_check}
         self.shell.on_ui(self.shell.show_page, emb.launch_url())
         if self.opts.get("smoke"):
             threading.Thread(target=self.smoke, name="studio-smoke", daemon=True).start()
         else:
             update.clear_downloads(self.root)  # an update installed last time leaves its file behind
             if self.settings.update_check:
-                threading.Thread(target=self.update_loop, name="update-check", daemon=True).start()
+                self.start_update_loop()
 
     # ---- updates (update.py, install.py, updater.py; settings.json "update_check", default on)
+    def start_update_loop(self) -> None:
+        with self._lock:
+            if self._update_loop_started:
+                return
+            self._update_loop_started = True
+        threading.Thread(target=self.update_loop, name="update-check", daemon=True).start()
+
     def update_loop(self, every_s: float = UPDATE_RECHECK_S) -> None:
         """At launch, then every few hours while the app stays open (people leave it running for
         days). A later check offers only a build newer than the last one offered, so an update the
@@ -265,24 +295,46 @@ class Controller:
             while not self.quitting and time.time() < t_end:
                 time.sleep(min(30.0, max(0.0, t_end - time.time())))
 
-    def check_for_update(self, url: str | None = None, manual: bool = False) -> update.Update | None:
-        """One GET of the release feed; a newer build puts the update chip in the page. From
-        the menu (manual), "up to date" and failures are said in a dialog too."""
+    def _check(self, url: str | None, manual: bool) -> tuple[update.Update | None, dict]:
+        """One GET of the release feed; a newer build puts the update chip in the page (shown again
+        after × when the person asked). The answer: result offer | current | error | source."""
         cur = about.version_info()
         found, err = update.fetch(cur, url)
         if found is not None:
             self.updater.offer(found, force=manual)
-        elif manual:
-            if err is not None:
-                self.shell.on_ui(self.shell.alert, "Couldn't check for updates",
-                                 f"ottercnc.org did not answer ({err}). Try again when online.")
-            elif not update._VERSION.match(str(cur.get("version"))):
-                self.shell.on_ui(self.shell.alert, "Run from source",
-                                 "This copy of OtterCNC runs from source: update it with git.")
-            else:
-                self.shell.on_ui(self.shell.alert, "OtterCNC is up to date",
-                                 f"Version {cur.get('version')} (build {cur.get('build', '?')}) is the newest.")
+            return found, {"result": "offer", "version": self.updater.label() or found.version}
+        if err is not None:
+            return None, {"result": "error", "title": "Couldn't check for updates",
+                          "text": f"ottercnc.org did not answer ({err}). Try again when online."}
+        if not update._VERSION.match(str(cur.get("version"))):
+            return None, {"result": "source", "title": "Run from source",
+                          "text": "This copy of OtterCNC runs from source: update it with git."}
+        return None, {"result": "current", "title": "OtterCNC is up to date",
+                      "text": f"Version {cur.get('version')} (build {cur.get('build', '?')}) is the newest."}
+
+    def check_for_update(self, url: str | None = None, manual: bool = False) -> update.Update | None:
+        """From the menu (manual), "up to date" and failures are said in a dialog too."""
+        found, said = self._check(url, manual)
+        if found is None and manual:
+            self.shell.on_ui(self.shell.alert, said["title"], said["text"])
         return found
+
+    def update_info(self) -> dict:
+        """Settings > Updates: this build, the switch, and what the update notice is doing."""
+        v = about.version_info()
+        return {"version": str(v.get("version")), "build": v.get("build"), "text": about.version_text(v),
+                "check": bool(self.settings.update_check), "state": self.updater.state,
+                "offered": self.updater.label()}
+
+    def check_now(self, url: str | None = None) -> dict:
+        """Settings > Updates > Check now: the menu's check, answered in the page instead of a dialog.
+        While an update downloads or waits, nothing is asked again."""
+        if self.updater.state not in ("none", "offer", "error"):
+            return {"result": "updating", "version": self.updater.label(),
+                    "text": f"Updating to {self.updater.label()}: the update notice says how far."}
+        _found, said = self._check(url, True)
+        said.pop("title", None)
+        return said
 
     def update_blockers(self) -> list[str]:
         """Asked of the server right before installing or restarting."""

@@ -118,3 +118,28 @@ def test_idle_sampling_slows_after_ten_minutes(tmp_path):
     # 1 a second until 10 min idle, then 1 a minute
     assert len([t for t in kept if t <= R.IDLE_DEEP_AFTER_S]) >= 580
     assert len([t for t in kept if t > R.IDLE_DEEP_AFTER_S + 60]) <= 50
+
+
+def test_health_says_recording_only_while_frames_are_kept(tmp_path):
+    """The status bar's REC reads health()["recording"]: off before any frame, on once frames are
+    written, off when they stop arriving for longer than the idle sampling's gap, off when stopped."""
+    import numpy as np
+    import recorder as R
+    rec = Recorder(tmp_path / "rec", lambda: {}, lambda: {"active": True})
+    assert rec.health()["recording"] is False
+
+    class F:
+        idx, t = 1, time.time()
+        gray = np.zeros((16, 16), "uint8")
+    rec.on_frame(F())
+    for _ in range(50):
+        if rec.written:
+            break
+        time.sleep(0.05)
+    assert rec.health()["recording"] is True
+    assert rec.recording(now=time.monotonic() + R.RECORDING_FRESH_S + 1) is False  # frames stopped coming
+    rec.images_paused = True
+    assert rec.recording() is False  # disk nearly full: rows only, no images
+    rec.images_paused = False
+    rec.stop()
+    assert rec.health()["recording"] is False

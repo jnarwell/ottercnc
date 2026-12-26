@@ -205,6 +205,8 @@ def start(app, tasks, mid: str, mode: str, root: Path | None, agent: str | None)
         return tasks.start("learn-run", lambda rep: _read_settings(app, mid, mode, root, rep), {**meta, "planned_s": 2.0})
     if kind == "gauge":
         return _start_gauge(app, tasks, mid, mode, root, t, meta)
+    if kind == "probe":
+        return _start_probe(app, tasks, mid, mode, root, t, meta)
     if kind == "job":
         if mode != "real":
             raise RunRefused(f"{t.title} writes a job to cut on the machine: the simulator has no plate to measure", 409)
@@ -403,6 +405,82 @@ def _gauge_work(app, mid: str, mode: str, root, report) -> dict:
         return {"ok": ok, "mode": mode, "run": info, "session": PG.record_run(mid, mode, info, root)}
     PG.record_run(mid, mode, info, root)
     sess = PG.submit(mid, {"summary": summ}, root, source=f"learn:{folder}")
+    return {"ok": sess["phase"] == "review", "mode": mode, "run": {**info, "error": sess.get("error")}, "session": sess}
+
+
+PROBE_PLANNED_S = {"probe-repeatability": 90.0, "tool-length-sensor": 120.0, "surface-map": 240.0}
+
+
+def _start_probe(app, tasks, mid: str, mode: str, root, t, meta: dict):
+    """surface-map / probe-repeatability / tool-length-sensor: the probe routine (probetest.ProbeRun)
+    through the controller's probe input, where one is wired (service.probe_why); the result goes to
+    the session like any recording."""
+    from service import probe_why
+    why = probe_why()
+    if why:
+        raise RunRefused(why, 409)
+    st = app.svc.status()
+    if st.get("tripped"):
+        raise RunRefused(f"the watchdog is tripped ({st['tripped']}): re-arm at the machine first")
+    if not st.get("homed"):
+        raise RunRefused("the machine is not homed: home it first")
+    th = getattr(app, "_suite_thread", None)
+    if (th is not None and th.is_alive()) or app.jobs.running():
+        raise RunRefused("a test or a job is running")
+    planned = PROBE_PLANNED_S.get(t.id, 120.0)
+    return tasks.start("learn-run", lambda rep: _probe_work(app, mid, mode, root, t, rep, planned),
+                       {**meta, "planned_s": planned, "moves": True})
+
+
+def _probe_work(app, mid: str, mode: str, root, t, report, planned: float) -> dict:
+    from probetest import ProbeRun
+    bench = getattr(app, "sim_bench", None)
+    if bench is not None:
+        bench.reset_person()
+    run = ProbeRun(app.svc, app.runs, t.id, ask=app.ask)
+    out: dict = {}
+    if mode == "sim":
+        mp = (app.svc.status() or {}).get("mpos")
+        out["start_mpos"] = [round(float(v), 3) for v in mp] if mp else None
+
+    def body() -> None:
+        app.ex.abort.clear()  # a stop before this run must not end its prompts at once
+        app.ex.state.update(suite=f"learn-{mode}", results=[], running=True, test=t.id)
+        try:
+            out["summary"] = run.run()
+        finally:
+            app.ex.state.update(running=False, test=None)
+    th = threading.Thread(target=body, daemon=True, name=f"learn-probe-{mid}")
+    app._suite_thread = th
+    th.start()
+    t0 = time.monotonic()
+    try:
+        while th.is_alive():
+            prompt = getattr(app, "prompt", None)
+            stage = run.state.get("msg") or "starting"
+            if prompt and prompt.get("text"):
+                stage += f" - waiting for you: {prompt['text'][:80]}"
+            frac = float(run.state.get("frac") or 0.0)
+            report(min(max(frac, 0.0), 0.99), stage, max(planned - (time.monotonic() - t0), 0.0))
+            time.sleep(POLL_S)
+    except BaseException:
+        halt(app)  # cancelled: the same stop as STOP
+        th.join(10.0)
+        raise
+    th.join()
+    report(0.999, "reading the result", 0.0)
+    summ = out.get("summary") or {}
+    ok = bool(summ.get("ok"))
+    folder = run.folder
+    info = {"ok": ok, "run_dir": str(folder) if folder else None, "error": None if ok else error_words(summ.get("error")) or "the probe test stopped",
+            "tests": [{"key": t.id, "ok": ok, "error": summ.get("error"), "headline": run.state.get("msg")}],
+            **({"start_mpos": out["start_mpos"]} if out.get("start_mpos") else {})}
+    if mode == "sim" and ok:
+        info["analysis"] = _try_analysis(mid, root, summ["result"])
+    if mode == "sim" or not ok:
+        return {"ok": ok, "mode": mode, "run": info, "session": PG.record_run(mid, mode, info, root)}
+    PG.record_run(mid, mode, info, root)
+    sess = PG.submit(mid, {**summ["result"], "run_dir": str(folder)}, root, source=f"learn:{folder}")
     return {"ok": sess["phase"] == "review", "mode": mode, "run": {**info, "error": sess.get("error")}, "session": sess}
 
 

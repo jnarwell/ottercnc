@@ -10,6 +10,7 @@ stable finish pass at ae = A carries the deflection budget).
 from __future__ import annotations
 
 import math
+import re
 import time
 from dataclasses import dataclass
 
@@ -375,9 +376,8 @@ def row(g: dict, i: int) -> dict:
 def _offered_tests(p: Profile) -> dict[str, str]:
     """{parameter: Learn test id} for the tests Learn offers this machine (a Haas: only reads, such
     as spindle load during its own programs), so a plan never suggests a test the machine cannot run."""
-    from learn import catalog as CAT
     out: dict[str, str] = {}
-    for t in CAT.for_kind(p.kind, p.controller):
+    for t in p.learn_tests():
         for k in (*t.measures, *t.estimates):
             out.setdefault(k, t.id)
     return out
@@ -494,6 +494,8 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
               "rejected": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
               "priority": f.intent.priority, "tolerance_mm": f.intent.tolerance_mm,
               "searched": _searched(g)}
+        if ch is not None and ch.get("bind") != "drill_chart" and str(ch["tool"]) in TOOLS:
+            fx["speed"] = speed_note(m, spec.material, TOOLS[str(ch["tool"])], ch["dial"])
         fx["cut_direction"] = CUT_DIRECTION
         fx["open_theses"] = list(OPEN_THESES)
         fx["assembly"] = {tk: assembly(m, tk) for tk in dict.fromkeys(str(t) for t in g["tool"]) if tk in TOOLS}
@@ -511,11 +513,36 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
             fx["pin"] = _pin_report(f, g, masks[f.id], refusals[f.id], ch)
         feats[f.id] = fx
     rep = {"tried": tried, "wall_s": round(time.perf_counter() - t0, 3), "job_tool": job_tool,
-           "features": feats, "next_test": best_test(spec, m, chosen_rows),
+           "features": feats, "next_test": _advice(best_test, spec, m, chosen_rows),
            "feasible": all(c is not None for c in chosen_rows),
            "predicted_time_s": round(float(sum(c["time"] for c in chosen_rows if c)), 1)}
     rep["_chosen"] = {f.id: c for f, c in zip(spec.features, chosen_rows)}
     return rep
+
+
+def _advice(fn, *args):
+    """fn's answer with its profile reads not recorded: the next test to run is advice, and a value
+    landing after the plan does not make the program it wrote stale (intent.profile not_reading)."""
+    from intent.profile import not_reading
+    with not_reading():
+        return fn(*args)
+
+
+def speed_note(m: M.Machine, mat, tool, dial) -> dict:
+    """The chosen spindle speed and what set it, from the numbers the sweep used: the top of the
+    machine's speeds (spindle_max_rpm on a mill), or below it. rpm_at_vc_max is the speed the
+    material's surface-speed ceiling (Material.vc_max and its source) would allow on this tool."""
+    rpm = float(m.dial_rpm[str(int(dial))])
+    top = max(m.dial_rpm.values())
+    vc = float(M.vc_m_min(tool, rpm))
+    at_vc = mat.vc_max * 1000.0 / (np.pi * tool.dia)
+    capped = "machine" if rpm >= top * 0.999 and at_vc > rpm else "heat" if vc >= mat.vc_max * 0.98 else "search"
+    src = mat.source.split("vc_max", 1)[1] if "vc_max" in mat.source else mat.source
+    return {"rpm": round(rpm), "machine_max_rpm": round(top), "continuous": m.continuous,
+            "vc_m_min": round(vc, 1), "vc_max_m_min": round(mat.vc_max, 1), "rpm_at_vc_max": round(at_vc),
+            "tool_dia_mm": tool.dia, "capped_by": capped, "material": mat.key,
+            "vc_source": (full := src.lstrip(" ,:").split(";")[0].replace(", fz_scale", "").strip()),
+            "vc_source_short": re.split(r" uncoated| row |, row", full.replace(" (Industrial Press 2004)", ""))[0].strip(" ,:")}
 
 
 def assembly(m: M.Machine, tk: str) -> dict:

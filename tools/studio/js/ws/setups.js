@@ -74,6 +74,38 @@ export function setupRows(doc) {
   });
 }
 
+/** the program's name: the job's, and which setup when the job has more than one
+ *  ("haas bracket, soft jaws for setup 2"), so programs at the control say what they cut */
+export function programName(doc, sid) {
+  const name = (doc && doc.name) || '';
+  const rows = setupRows(doc);
+  if (rows.length < 2) return name || undefined;
+  const r = rows.find(x => x.id === sid) || rows[0];
+  const what = r.label.replace(/ \(.*\)$/, '');
+  return [name, what.charAt(0).toLowerCase() + what.slice(1)].filter(Boolean).join(', ') || undefined;
+}
+
+/** after this setup's program is saved, the setup that comes next in the strip, with one line on why
+ *  (the soft jaws before the setup they hold; then that setup, in the jaws): {id, label, fixture,
+ *  why, go} or null when this was the last one */
+export function nextSetup(doc, sid) {
+  const rows = setupRows(doc);
+  const i = rows.findIndex(r => r.id === sid);
+  if (i < 0 || i >= rows.length - 1) return null;
+  const nx = rows[i + 1];
+  const ss = (doc && doc.setups) || [];
+  if (nx.fixture) {
+    const kind = ((ss.find(x => x.id === nx.serves) || {}).fixture || {}).kind === 'plate' ? 'plate' : 'jaws';
+    const n = (rows.find(r => r.id === nx.serves) || {}).n || '?';
+    return { id: nx.id, label: nx.label, fixture: true, go: `Plan the ${kind === 'plate' ? 'plate' : 'soft jaws'}`,
+      why: `Setup ${n} holds the part in ${kind === 'plate' ? 'this plate' : 'these jaws'}, so cut ${kind === 'plate' ? 'it' : 'them'} before you turn the part over.` };
+  }
+  const prev = rows[i];
+  const held = prev.fixture && prev.serves === nx.id;
+  return { id: nx.id, label: nx.label, fixture: false, go: `Plan ${nx.label.replace(/ \(.*\)$/, '')}`,
+    why: held ? `Hold the part in the ${/plate/i.test(prev.label) ? 'plate' : 'soft jaws'} you just cut and machine the other side.` : 'Turn the part over and machine the other side.' };
+}
+
 /** which setup's step state a run of program `id` belongs to (its written programs name it), or null */
 export function setupOfProgram(doc, id) {
   if (!doc || !id) return null;

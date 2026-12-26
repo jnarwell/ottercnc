@@ -57,7 +57,7 @@ def test_work_zero_from_an_agent_waits_for_a_person(server):
     ready_machine(port, app)
     before = dict(app.svc.work_zero)
     code, card = ask(port, "workzero.set", {"axes": "xy"}, reason="zero on the stock corner")
-    assert code == 201 and card["status"] == "pending" and card["title"] == "Set work zero (xy)"
+    assert code == 201 and card["status"] == "pending" and card["title"] == "Set work zero for X and Y"
     assert any(s.startswith("after: ") for s in card["summary"])
     assert dict(app.svc.work_zero) == before, "nothing changes until a person approves"
     code, done = req(port, "POST", f"/api/approvals/{card['id']}/approve", {"by": "jamie"})

@@ -197,7 +197,7 @@ def test_corner_uses_tool_radius_and_plate_walls_gsender_411_723():
 
 def test_two_stage_probe_plan_is_relative_and_alarms_on_miss():
     lines = probing.probe_plan("Z", -1, 20)
-    assert lines[0] == "G91 G21 G38.2 Z-20.000 F150" and "G38.2" in lines[2] and "F25" in lines[2]
+    assert lines[0] == "G91 G21 G94 G38.2 Z-20.000 F150" and "G38.2" in lines[2] and "F25" in lines[2]
     with pytest.raises(probing.ProbeError):
         probing.probe_plan("Z", -1, 100)
 

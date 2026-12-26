@@ -4,11 +4,22 @@ FakeGrbl (grbl.py) answers instantly and moves perfectly: right for unit tests. 
 the moves in its planner with Grbl's look-ahead (junction deviation corners, the newest block
 planned to stop, the controller's max rate and acceleration per axis), reports Run/Jog with
 the position part-way along while it moves, honours feed hold (!), resume (~), jog cancel (0x85),
-reset (Ctrl-X), $$ (its own planner settings) and feed override (0x90-0x94, applied to blocks queued after it), keeps at most
+reset (Ctrl-X), $$ (its own planner settings) and feed override (0x90-0x94, applied to blocks queued after it), probes
+(G38.2-G38.5, relative, when a probe is wired: `probe`, see below), keeps at most
 PLANNER_BLOCKS in its planner (the "ok" for a line waits for a free slot, as on Grbl), takes
 absolute machine-coordinate moves (G53 G21 [G94] G1), and passes every finished move through the machine model, so the carriage
 lags, overtravels, drifts and scatters like the measured machine. MPos is the motor position,
 as on the real controller; `carriage()` is where the tool really is (what a dial would see).
+
+Probing follows Grbl 1.1's mc_probe_cycle (gnea/grbl motion_control.c): the cycle starts once the
+moves before it have finished; a probe input already in the state the cycle looks for is ALARM:4
+(and ok); the input is checked as the tool moves (every PROBE_DT_S here, Grbl checks every step);
+at the trip the step position is kept as the probe position and the axes slow to a stop at the
+axis' acceleration (so the machine ends past the trip, as offsets.probe_overtravel says); then
+[PRB:x,y,z:1] and ok. A move that ends without the input changing: G38.2/G38.4 ALARM:5, then
+[PRB:...:0] and ok; G38.3/G38.5 [PRB:...:0] and ok. `probe` is any object with contact(x, y, z) ->
+bool (the input, at a tool position in machine mm) and begin() (called as each cycle starts); the
+status report carries Pn:P while the input is on. Without one, G38 is error:20 as before.
 """
 from __future__ import annotations
 
@@ -34,6 +45,8 @@ PLANNER_BLOCKS = 14
 SEGMENT_SLOTS = 5
 DT_SEGMENT_S = 0.010
 MOTION = ("G91 G21 G1", "G91 G21 G94 G1", "$J=G91 G21", "G53 G21 G1", "G53 G21 G94 G1")
+PROBE_LINE = ("G91 G21 G38.", "G91 G21 G94 G38.")
+PROBE_DT_S = 0.001  # how often the probe input is sampled along a probe move
 OVR_STEP = {b"\x91": 10, b"\x92": -10, b"\x93": 1, b"\x94": -1}
 
 
@@ -75,6 +88,22 @@ class ProfileTraj:
         return t > self.p.t_acc + self.p.t_cruise
 
 
+@dataclass(frozen=True)
+class _Decel:
+    """Slowing to a stop from v at acceleration a over d mm (a probe trip): Trapezoid's interface."""
+    v: float
+    a: float
+    d: float
+
+    @property
+    def duration(self) -> float:
+        return self.v / self.a if self.v > 0 else 0.0
+
+    def at(self, t: float) -> float:
+        t = min(max(t, 0.0), self.duration)
+        return min(self.d, self.v * t - 0.5 * self.a * t * t)
+
+
 @dataclass
 class Block:
     start: list[float]
@@ -85,6 +114,8 @@ class Block:
     length: float
     jog: bool
     line: str = ""
+    probe: str = ""  # "38.2".."38.5": a probe cycle (see the module docstring)
+    checked: float = 0.0  # probe: time up to which the input has been sampled
 
     def at(self, t: float) -> list[float]:
         if self.length == 0:
@@ -123,6 +154,8 @@ class SimGrbl(FakeGrbl):
         # default). Above grbl.STOP_WAIT_S it makes STOP reset mid-deceleration: ALARM:3, position
         # lost, as on the real controller (gnea/grbl#413). The simulator's "unclean stop" switch.
         self.hold_decel_s = 0.0
+        self.probe = None  # a wired probe input (see the module docstring); None: G38 is refused
+        self.probe_waiting: str | None = None  # a probe line waiting for the moves before it to finish
 
     # -- motion
     def _limits(self, deltas: list[float]) -> tuple[float, float]:
@@ -202,8 +235,15 @@ class SimGrbl(FakeGrbl):
         now = self.clock()
         if self.hold_since is not None:
             return
+        if self.probe_waiting is not None and not self.blocks:
+            line, self.probe_waiting = self.probe_waiting, None
+            self._probe_start(line)
+        if self.blocks and self.blocks[0].probe and self.blocks[0].t0 <= now:
+            self._probe_check(now)
         while self.blocks and self.blocks[0].t_end <= now:
             b = self.blocks.pop(0)
+            if b.probe:
+                self._probe_end(b)
             self.pos = list(b.end)
             for a, v in zip(AXES, b.end):
                 self.drives[a].move_to(v, b.feed, b.t_end)
@@ -213,6 +253,68 @@ class SimGrbl(FakeGrbl):
                                          for i, a in enumerate(AXES))))
         if self.blocks and self.blocks[0].t0 <= now:
             self.pos = self.blocks[0].at(now)
+
+    # -- probing (Grbl 1.1 mc_probe_cycle; see the module docstring)
+    def _probe_wanted(self, kind: str) -> bool:
+        """The input state that ends the cycle: contact for G38.2/.3, loss of contact for G38.4/.5."""
+        return kind in ("38.2", "38.3")
+
+    def _probe_on(self, p) -> bool:
+        return bool(self.probe.contact(*p))
+
+    def _probe_start(self, line: str) -> None:
+        import re
+        kind = re.search(r"G38\.([2-5])", line).group(0)[1:]
+        self.probe.begin()
+        if self._probe_on(self.pos) == self._probe_wanted(kind):  # already there: Grbl refuses the cycle
+            self.state = "Alarm"
+            self.out.put(b"ALARM:4\r\n")
+            self.out.put(b"ok\r\n")
+            return
+        self._queue(re.sub(r"G38\.[2-5]", "G1", line), jog=False)
+        b = self.blocks[-1]
+        b.probe, b.checked = kind, b.t0
+
+    def _probe_check(self, now: float) -> None:
+        """Sample the input along the probe move up to now; at the trip, keep the step position and
+        slow to a stop from the speed at the trip."""
+        b = self.blocks[0]
+        if b.probe.startswith("stop"):
+            return
+        t, end = max(b.checked, b.t0), min(now, b.t_end)
+        want = self._probe_wanted(b.probe)
+        while t <= end:
+            p = b.at(t)
+            if self._probe_on(p) == want:
+                trip = [round(v * self.params.axis(a).steps_per_mm) / self.params.axis(a).steps_per_mm
+                        for a, v in zip(AXES, p)]
+                dt = 1e-3
+                v = abs(b.traj.at(t - b.t0 + dt) - b.traj.at(t - b.t0 - dt)) / (2 * dt) if b.length else 0.0
+                acc, _ = self._limits([e - s_ for s_, e in zip(b.start, b.end)]) if b.length else (1.0, 1.0)
+                d_stop = v * v / (2 * acc) if v > 0 else 0.0
+                unit = [(e - s_) / b.length for s_, e in zip(b.start, b.end)] if b.length else [0.0] * 3
+                stop = [q + u * d_stop for q, u in zip(p, unit)]
+                snapped = [round(v_ * self.params.axis(a).steps_per_mm) / self.params.axis(a).steps_per_mm
+                           for a, v_ in zip(AXES, stop)]
+                self.blocks[0] = Block(list(p), snapped, b.feed, t, _Decel(v, acc, d_stop), d_stop, False,
+                                       b.line, probe="stop" + b.probe, checked=t)
+                self.blocks[0].trip = trip  # type: ignore[attr-defined]
+                self.gc = list(snapped)
+                self.pos = list(p)
+                return
+            t += PROBE_DT_S
+        b.checked = t
+
+    def _probe_end(self, b: Block) -> None:
+        """The probe move has finished: tripped (it stopped past the trip) or ran its whole length."""
+        tripped = b.probe.startswith("stop")
+        at = getattr(b, "trip", None) if tripped else b.end
+        prb = ",".join(f"{v:.3f}" for v in at)
+        if not tripped and b.probe in ("38.2", "38.4"):
+            self.state = "Alarm"
+            self.out.put(b"ALARM:5\r\n")
+        self.out.put(f"[PRB:{prb}:{1 if tripped else 0}]\r\n".encode())
+        self.out.put(b"ok\r\n")
 
     def carriage(self, axis: str) -> float:
         """Where the tool really is on this axis (mm), lag/overtravel/noise included."""
@@ -285,8 +387,9 @@ class SimGrbl(FakeGrbl):
         else:
             state = self.state
         x, y, z = self.pos
+        pins = "|Pn:P" if self.probe is not None and self._probe_on(self.pos) else ""
         return (f"<{state}|MPos:{x:.3f},{y:.3f},{z:.3f}|Bf:{PLANNER_BLOCKS - self.planned()},128"
-                f"|FS:0,0|Ov:{self.feed_ovr},100,100>\r\n").encode()
+                f"|FS:0,0{pins}|Ov:{self.feed_ovr},100,100>\r\n").encode()
 
     def write(self, data: bytes) -> None:
         with self.lock:
@@ -323,6 +426,7 @@ class SimGrbl(FakeGrbl):
             moving = bool(self.blocks) and (self.hold_since is None or self.clock() - self.hold_since < self.hold_decel_s)
             self._stop_here() if self.blocks else None
             self.hold_since, self.pending, self.feed_ovr = None, [], 100  # reset: overrides back to 100 %
+            self.probe_waiting = None
             self.received.append("\x18")
             if self.hung:
                 return
@@ -337,6 +441,14 @@ class SimGrbl(FakeGrbl):
             super().write(data)
             return
         line = data.decode().strip().upper()
+        if self.state != "Alarm" and self.probe is not None and line.startswith(PROBE_LINE):
+            self.received.append(line)
+            self._advance()
+            if self.blocks or self.pending:  # Grbl finishes the moves before a probe cycle first
+                self.probe_waiting = line
+            else:
+                self._probe_start(line)
+            return
         if self.state != "Alarm" and line.startswith(MOTION):
             self.received.append(line)
             jog = line.startswith("$J=")

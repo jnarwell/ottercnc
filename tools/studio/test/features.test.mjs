@@ -151,7 +151,7 @@ test('the outline question: one choice per way the planner can hold the part, in
   const q = holdQuestion({ options: ['softjaws', 'vise', 'mine', 'blank'], faceoff_mm: 6.35, part_mm: 19.05 }, 'in');
   assert.match(q.title, /outline goes through the part/);
   assert.deepEqual(q.options.map(o => o.value), ['softjaws', 'vise', 'mine', 'blank']);
-  assert.match(q.options[0].title, /0\.2500 in/);
+  assert.match(q.options[0].title, /0\.250 in/, "an inch length shows the places it has, not a padded fourth");
   assert.ok(q.options.every(o => o.sub && o.sub.length < 140));
   assert.deepEqual(holdQuestion({ options: ['softjaws', 'mine'], faceoff_mm: 6.35, part_mm: 19.05 }, 'mm').options.map(o => o.value), ['softjaws', 'mine']);
 });

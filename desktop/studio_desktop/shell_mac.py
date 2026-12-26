@@ -339,6 +339,8 @@ class Shell(NSObject):
             title, enabled = menus.update_item_title(self.ctl.updater.state, self.ctl.updater.label())
             item.setTitle_(title)
             return enabled
+        if item is getattr(self, "update_item", None):  # Settings > Updates in the page flips the same switch
+            item.setState_(1 if self.settings.update_check else 0)
         return True
 
     @objc.python_method
@@ -370,6 +372,22 @@ class Shell(NSObject):
                    ["Restart", "Cancel"])
         if i == 0 and self.ctl.switch_machine(machine):
             NSApp.terminate_(None)
+
+    @objc.python_method
+    def pick_folder(self, start: str, done):
+        """A folder for Haas programs (a USB stick, the Net Share): the page asks through
+        /api/desktop/pick-folder; done(path | None)."""
+        p = NSOpenPanel.openPanel()
+        p.setCanChooseDirectories_(True)
+        p.setCanChooseFiles_(False)
+        p.setCanCreateDirectories_(True)
+        p.setAllowsMultipleSelection_(False)
+        p.setPrompt_("Choose")
+        p.setMessage_("Choose the folder OtterCNC saves programs to: a USB stick or the Net Share")
+        if start and Path(start).expanduser().is_dir():
+            p.setDirectoryURL_(NSURL.fileURLWithPath_(str(Path(start).expanduser())))
+        NSApp.activateIgnoringOtherApps_(True)
+        done(p.URLs()[0].path() if p.runModal() == NSModalResponseOK and p.URLs() else None)
 
     @objc.python_method
     def do_open_panel(self):

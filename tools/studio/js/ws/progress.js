@@ -46,3 +46,15 @@ export function readProgress(pr, motion, memo = {}) {
   if (pr.state === 'stopped' && pr.error) parts.push(plainError(pr.error));
   return { text: parts.join(' · '), frac: N ? Math.min(1, line / N) : 0, line, of: N, state: word, memo: m };
 }
+
+/** the program (job.nc) line to mark in the G-code excerpt: the line the machine is on while a run
+ *  goes (progress.src_exec, else twin motion.at_src, else the last line sent), the line it ended on
+ *  once it stopped or finished, null when nothing has run */
+export function programLine(pr, motion) {
+  if (!pr || !pr.state) return null;
+  const mv = motion && motion.kind === 'job' ? motion.at_src : null;
+  const v = [pr.src_exec, mv, pr.src].find(x => Number.isFinite(x) && x > 0);
+  return v ?? null;
+}
+/** the excerpt's window: `ctx` lines either side of the marked line, or the first lines when none is */
+export const programWindow = (line, ctx = 2) => (line ? { at: line, n: ctx } : { at: 1 + ctx, n: ctx });

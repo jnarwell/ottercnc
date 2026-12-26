@@ -66,7 +66,7 @@ def test_a_new_job_is_drafted_then_planned(srv):
     assert sp["tools"], "the shop's tools for the material"
 
 
-def test_spec_refuses_what_only_the_page_translates(srv):
+def test_spec_sends_keepouts_as_the_page_does(srv):
     port, _ = srv
     req(port, "POST", "/api/jobs/plate2/draft", {"draft": PLATE, "new": True}, agent=AGENT)
     env = req(port, "GET", "/api/cam/docs/plate2", agent=AGENT)[1]
@@ -74,7 +74,10 @@ def test_spec_refuses_what_only_the_page_translates(srv):
     doc["setups"][0]["keepouts"] = [{"x0": 0, "y0": 0, "x1": 5, "y1": 5}]
     put_doc(port, "plate2", doc)
     code, out = req(port, "GET", "/api/jobs/plate2/spec", agent=AGENT)
-    assert code == 409 and "keep-out" in out["error"]
+    assert code == 200, out
+    assert all(f["intent"]["keep_out"] for f in out["spec"]["features"]), "the keep-out goes to the planner, as toJobSpec sends it"
+    code, out = req(port, "GET", "/api/jobs/plate2/spec?setup=nope", agent=AGENT)
+    assert code == 404, out
 
 
 def _ready_doc(port, name="plate3", job_id="2026-12-18/tiny"):
@@ -223,3 +226,257 @@ def test_after_the_air_cut_next_is_the_real_cut_and_the_page_record_is_counted(s
     assert out["next"]["args"] == {"action": "job.run", "params": {"mode": "real"}, "reason": "real cut after the air cut"}
     assert any("router on" in p.lower() for p in out["person"])
     assert dry(port, "job.run", {"mode": "real"})["ok"], "the air cut opens the real cut's gate"
+
+
+# ---------------------------------------------------------------- every setup planned as the page plans it
+
+def _page_specs(doc: dict) -> list[dict]:
+    T = Path(__file__).parent / "studio" / "js" / "ws"
+    src = (f"import {{ toJobSpec, normalizeDoc }} from '{(T / 'doc.js').as_uri()}';"
+           f"import {{ viewDoc }} from '{(T / 'setups.js').as_uri()}';"
+           "let s = ''; process.stdin.on('data', d => { s += d; }); process.stdin.on('end', () => {"
+           " const doc = normalizeDoc(JSON.parse(s));"
+           " console.log(JSON.stringify(doc.setups.map(x => toJobSpec(viewDoc(doc, x.id).setups[0], null, { tools: ['102', '201'] }).spec))); });")
+    r = subprocess.run(["node", "--input-type=module", "-e", src], input=json.dumps(doc), capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _rounded(x):
+    return json.loads(json.dumps(x), parse_float=lambda v: round(float(v), 6))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node")
+def test_every_setup_spec_is_the_pages_to_job_spec():
+    """setupview.page_spec against the page's own toJobSpec on the soft-jaws job (the Haas locating block:
+    parallels, soft jaws, stock left under the part, a face-off setup), plus keep-outs, a pinned choice and a
+    feature with its own heights: the assistant's plan of any setup is the plan the Plan step makes."""
+    from studioapi import setupview as SV
+    doc = json.loads((Path(__file__).parent / "studio" / "test" / "data" / "fixture_doc.json").read_text())["doc"]
+    s0 = doc["setups"][0]
+    s0["keepouts"] = [{"x0": 1, "y0": 2, "x1": 6, "y1": 7}]
+    s0["features"][0]["pins"] = {"tool": "201"}
+    s0["features"][0]["heights"] = {"clearance": 9, "retract": None}
+    s0["stock"]["bottom"] = 3.0
+    page = _page_specs(doc)
+    assert any((sp.get("stack") or {}).get("fixture") for sp in page), "the job has soft jaws"
+    for s, want in zip(doc["setups"], page):
+        mine, skipped = SV.page_spec(s, ["102", "201"], s.get("machine"))
+        assert _rounded(mine) == _rounded(want), s["name"]
+
+
+# ---------------------------------------------------------------- waiting, resuming after a STOP, the page's readers
+
+LOW_ZERO = (-400.0, -150.0, -60.0)   # far enough below the Z travel limit for the resume margin (RESUME_EDGE_MM)
+
+
+def _long_job(app, name: str = "long", n: int = 120) -> str:
+    from agentapi.testing import job_text
+    d = Path(app.jobs.root) / "2026-12-18" / name
+    d.mkdir(parents=True)
+    (d / "job.nc").write_text(job_text(n))
+    (d / "dfm.txt").write_text(f"DFM: {name}: OK\n")
+    (d / "job.json").write_text(json.dumps({"dfm_ok": True}))
+    return f"2026-12-18/{name}"
+
+
+def _approve(port, aid, **ticks):
+    code, out = req(port, "POST", f"/api/approvals/{aid}/approve", {"by": "pytest person", **ticks})
+    return code, out
+
+
+def test_wait_answers_when_the_approval_and_the_run_end(srv):
+    port, app = srv
+    from agentapi.testing import ready_machine
+    ready_machine(port, app)
+    assert req(port, "GET", "/api/agent/wait?for=nope", agent=AGENT)[0] == 400
+    assert req(port, "GET", "/api/agent/wait?for=approval", agent=AGENT)[0] == 400, "an approval needs its id"
+    assert req(port, "GET", "/api/agent/wait?for=approval&id=zzz&timeout_s=0", agent=AGENT)[0] == 404
+    code, card = req(port, "POST", "/api/approvals", {"action": "job.run", "params": {"mode": "air"}}, agent=AGENT)
+    assert code == 201, card
+    code, w = req(port, "GET", f"/api/agent/wait?for=approval&id={card['id']}&timeout_s=0.3", agent=AGENT)
+    assert code == 200 and w["timed_out"] and w["state"] == "pending" and w["waited_s"] >= 0.25
+    import threading
+    threading.Timer(0.4, lambda: _approve(port, card["id"])).start()
+    code, w = req(port, "GET", f"/api/agent/wait?for=approval&id={card['id']}&timeout_s=10", agent=AGENT)
+    assert code == 200 and w["done"] and w["state"] == "executed" and not w["timed_out"], w
+    code, w = req(port, "GET", "/api/agent/wait?for=job&timeout_s=30", agent=AGENT)
+    assert code == 200 and w["done"] and w["state"] == "done", w
+
+
+def _stopped_run(port, app, mode: str) -> dict:
+    """A run of a long program stopped part way (the person presses STOP), re-armed: the stop card's offer."""
+    jid = _long_job(app)
+    assert req(port, "POST", "/api/job/load", {"id": jid})[0] == 200
+    if mode == "real":
+        code, card = req(port, "POST", "/api/approvals", {"action": "job.run", "params": {"mode": "air"}}, agent=AGENT)
+        assert _approve(port, card["id"])[1]["status"] == "executed"
+        assert wait_for(lambda: app.jobs.air_done(), 240)
+    code, card = req(port, "POST", "/api/approvals", {"action": "job.run", "params": {"mode": mode}}, agent=AGENT)
+    assert code == 201, card
+    assert _approve(port, card["id"], confirm=True)[1]["status"] == "executed"
+    assert wait_for(lambda: ((app.jobs.status().get("progress") or {}).get("n") or 0) > 30, 60)
+    assert req(port, "POST", "/api/stop", {"source": "pytest"})[0] == 200
+    assert wait_for(lambda: not app.jobs.running(), 20)
+    assert req(port, "POST", "/api/rearm", {})[0] == 200
+    offer = app.jobs.stop_offer()
+    assert offer and offer["line"] and offer["mode"] == mode, offer
+    return offer
+
+
+def test_an_air_cut_stopped_part_way_resumes_in_place_through_the_card(srv):
+    port, app = srv
+    from agentapi.testing import ready_machine
+    ready_machine(port, app, zero=LOW_ZERO)
+    offer = _stopped_run(port, app, "air")
+    out = nxt(port)
+    assert out["stop"]["line"] == offer["line"]
+    assert out["next"]["tool"] == "studio_request_motion" and out["next"]["args"]["action"] == "job.resume", out
+    assert "reentry" in {r["check"] for r in out["next"]["risks"]}
+    assert req(port, "POST", "/api/job/start", {"mode": "air", "from_line": offer["line"]}, agent=AGENT)[0] in (403, 409), \
+        "an agent never starts it directly"
+    d = dry(port, "job.resume")
+    assert d["ok"], d
+    assert f"line {offer['line']}" in d["title"] and any("Z up to the job's clear height" in x for x in d["summary"])
+    code, card = req(port, "POST", "/api/approvals", {"action": "job.resume", "params": {}}, agent=AGENT)
+    assert code == 201 and card["confirms"] == [], "an air resume needs no tick"
+    code, done = _approve(port, card["id"])
+    assert code == 200 and done["status"] == "executed", done
+    assert done["result"]["from_line"] == offer["line"] and done["result"]["after_stop"] == offer["stop_id"]
+    code, w = req(port, "GET", "/api/agent/wait?for=job&timeout_s=60", agent=AGENT)
+    assert w["done"] or w.get("waiting"), w
+
+
+def test_a_stop_near_the_travel_limit_asks_for_home_first(srv):
+    port, app = srv
+    from agentapi.testing import ready_machine
+    ready_machine(port, app)   # work zero Z -20: the re-entry sits within 12.7 mm of the Z limit
+    offer = _stopped_run(port, app, "air")
+    assert offer["home_first"]
+    out = nxt(port)
+    assert out["next"]["args"]["action"] == "home" and "resuming in place is refused" in out["blocked_by"][0], out
+
+
+def test_a_real_resume_needs_both_of_the_persons_ticks(srv):
+    port, app = srv
+    from agentapi.testing import ready_machine
+    ready_machine(port, app, zero=LOW_ZERO)
+    _stopped_run(port, app, "real")
+    code, card = req(port, "POST", "/api/approvals", {"action": "job.resume", "params": {}}, agent=AGENT)
+    assert code == 201, card
+    assert [c["key"] for c in card["confirms"]] == ["confirm", "untouched"], "both ticks are on the card"
+    assert {"reentry", "untouched", "spindle"} <= {r["check"] for r in card["risks"]}
+    code, out = req(port, "POST", f"/api/approvals/{card['id']}/approve", {"confirm": True, "untouched": True}, agent=AGENT)
+    assert code == 403, "only the person ticks"
+    code, out = _approve(port, card["id"], confirm=True)
+    assert code == 409 and "untouched: true" in out["error"], out
+    code, out = _approve(port, card["id"], untouched=True)
+    assert code == 409 and "confirm: true" in out["error"], out
+    code, out = _approve(port, card["id"], confirm=True, untouched=True)
+    assert code == 200 and out["status"] == "executed" and out["result"]["mode"] == "real", out
+    app.jobs.abort("pytest")
+    assert wait_for(lambda: not app.jobs.running() and not app.svc.st.busy, 30)
+
+
+def test_drawings_are_read_by_the_open_page(srv):
+    port, app = srv
+    import base64
+    import threading
+    svg = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>').decode()
+    body = {"name": "a.svg", "data_b64": svg, "thickness_mm": 6}
+    code, out = req(port, "POST", "/api/page/import", body, agent=AGENT)
+    assert code == 409 and "no OtterCNC window" in out["error"]
+    assert req(port, "GET", "/api/page/work?wait=0", agent=AGENT)[0] == 403, "only the page takes work"
+    assert req(port, "POST", "/api/page/result", {"id": "x", "ok": True}, agent=AGENT)[0] == 403
+    for bad, why in (({**body, "thickness_mm": None}, "thickness_mm"), ({**body, "name": "a.stl"}, "leave it out"),
+                     ({**body, "name": "a.step"}, "studio_step_import"), ({**body, "data_b64": "!!"}, "empty"),
+                     ({**body, "units": "in"}, "only for an STL")):
+        code, out = req(port, "POST", "/api/page/import", bad, agent=AGENT)
+        assert code == 400 and why in out["error"], (bad, out)
+    assert req(port, "GET", "/api/page/work?wait=0")[1]["work"] is None   # the page polls: it is open now
+    seen = {}
+
+    def page():   # the page's work loop (js/ui/page_work.js), answering what doWork would
+        w = req(port, "GET", "/api/page/work?wait=10")[1]["work"]
+        seen.update(w)
+        req(port, "POST", "/api/page/result", {"id": w["id"], "ok": True, "result": {
+            "format": "svg", "draft": {"thickness": w["thickness"], "outline": {"rect": [10, 10]}}, "notes": []}})
+    t = threading.Thread(target=page)
+    t.start()
+    code, out = req(port, "POST", "/api/page/import", body, agent=AGENT)
+    t.join(5)
+    assert code == 200 and out["draft"] == {"thickness": 6.0, "outline": {"rect": [10, 10]}}, out
+    assert seen["format"] == "svg" and seen["data_b64"] == svg
+
+    def broken_page():
+        w = req(port, "GET", "/api/page/work?wait=10")[1]["work"]
+        req(port, "POST", "/api/page/result", {"id": w["id"], "ok": False, "error": "no closed outline in the drawing"})
+    t = threading.Thread(target=broken_page)
+    t.start()
+    code, out = req(port, "POST", "/api/page/import", body, agent=AGENT)
+    t.join(5)
+    assert code == 422 and "no closed outline" in out["error"]
+
+
+# ---------------------------------------------------------------- a Haas: plan, write and save each setup, never move it
+
+@pytest.fixture
+def haas_srv(tmp_path, monkeypatch):
+    from controllers.haas_model import HaasMachine
+    from controllers.haas_sim import HaasSim
+    sim = HaasSim(HaasMachine(), mtc_port=0, mdc_port=0)
+    with sim_app_server(tmp_path) as (port, app):
+        app.machines_root = tmp_path / "machines"
+        app.haas_sim = sim
+        code, out = req(port, "POST", "/api/haas/add", {"host": "127.0.0.1", "mtc_port": sim.mtc_port, "mdc_port": sim.mdc_port})
+        assert code == 200, out
+        yield port, app, out["machine"], tmp_path
+        from controllers import haas_api as HA
+        for w in HA.watches(app).values():
+            w.close()
+    sim.close()
+
+
+def test_a_haas_job_is_saved_setup_by_setup_through_the_card(haas_srv):
+    port, app, mid, tmp = haas_srv
+    from studioapi import setupview as SV
+    code, out = req(port, "POST", "/api/jobs/hplate/draft", {"draft": PLATE, "new": True}, agent=AGENT)
+    assert code == 200, out
+    from agentapi.testing import job_text
+    d = Path(app.jobs.root) / "2026-12-18" / "hplate" / "hplate-201"   # one folder per job, a program per tool in it
+    d.mkdir(parents=True)
+    (d / "job.nc").write_text(job_text(8))
+    (d / "job.json").write_text(json.dumps({"tool": "201", "stock": {"material": "6061"}}))
+    jid = "2026-12-18/hplate/hplate-201"
+    env = req(port, "GET", "/api/cam/docs/hplate", agent=AGENT)[1]
+    doc = env["doc"]
+    doc["setups"][0]["machine"] = mid
+    doc["job"]["plan"] = {"alt": "balanced", "ok": True, "plan_id": "p-test", "time_s": 60}
+    doc["job"]["stale"] = []
+    doc["job"]["setup"] = {"job_id": jid, "programs": [{"id": jid}], "plan_id": "p-test", "items": {"post": True}}
+    put_doc(port, "hplate", doc)
+    out = nxt(port, "hplate")
+    assert out["haas"] == mid and out["next"]["tool"] == "studio_request_change", out
+    args = out["next"]["args"]
+    assert args["action"] == "haas.save" and args["params"]["job_id"] == jid and args["params"]["job"] == "hplate"
+    assert "connect" not in json.dumps(out["next"]), "a Haas is never connected or moved by OtterCNC"
+    usb = tmp / "usb"
+    usb.mkdir()
+    params = {**args["params"], "folder": str(usb), "rpm": {"201": 8000}}   # the Save page asks a speed it cannot read
+    assert req(port, "POST", f"/api/haas/{mid}/save", {"job_id": jid, "folder": str(usb)}, agent=AGENT)[0] == 403, \
+        "the direct save stays the person's"
+    d = dry(port, "haas.save", params)
+    assert d["ok"] and d["title"].startswith("Save O"), d
+    code, card = req(port, "POST", "/api/approvals", {"action": "haas.save", "params": params}, agent=AGENT)
+    assert code == 201, card
+    code, done = _approve(port, card["id"])
+    assert code == 200 and done["status"] == "executed", done
+    name = done["result"]["filename"]
+    assert (usb / name).exists() and done["result"].get("recorded") is None
+    doc = req(port, "GET", "/api/cam/docs/hplate", agent=AGENT)[1]["doc"]
+    assert SV.job_state(doc, None)["cut"]["saved"]["file"] == name
+    out = nxt(port, "hplate")
+    assert out["next"] is None and any(name in x for x in out["done"]), out
+    # the control's tool table is the library for a Haas job, as the page asks for it
+    code, sp = req(port, "GET", "/api/jobs/hplate/spec", agent=AGENT)
+    assert code == 200 and all(t.startswith("T") for t in sp["tools"]), sp["tools"]

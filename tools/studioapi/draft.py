@@ -22,6 +22,7 @@ import re
 import time
 
 from intent.spec import MATERIALS as _LIB
+from studioapi import clearance as CL
 
 MATERIALS = tuple(_LIB)
 # the face of the model that points up in a setup (studioapi/stepimport.py's directions)
@@ -239,7 +240,17 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
         dia = _num(hd.get("dia"), f"holes[{i - 1}].dia", 0, 500, True)
         dep = _num(hd.get("depth", th), f"holes[{i - 1}].depth", 0, 300, True)
         sk.append({"id": _uid("e"), "kind": "circle", "cx": x, "cy": y, "r": dia / 2, "as": "hole", "depth": dep, "name": f"Hole{i}"})
-        fs.append(feature("hole", f"Hole{i}", {"cx": x, "cy": y, "dia": dia}, dep, hd["matters"] if hd.get("matters") in ("fit", "tolerance", "cosmetic", "dontcare") else plannable("fit", floor_mm),
+        given = hd.get("matters") in ("fit", "tolerance", "cosmetic", "dontcare")
+        # a hole the size of a standard screw clearance hole is a clearance hole, not a fit: it comes
+        # in with that clearance's tolerance (so it can be drilled) and says what it was taken for
+        cl = None if given else CL.recognise(dia)
+        if cl:
+            f = feature("hole", f"Hole{i}", {"cx": x, "cy": y, "dia": dia}, dep, "tolerance", floor_mm=floor_mm)
+            f["intent"]["tolerance_mm"] = max(cl["tolerance_mm"], f["intent"]["tolerance_mm"])
+            f["recognised"] = {k: cl[k] for k in ("label", "screw", "fit", "standard", "size_mm", "tolerance_mm")}
+            fs.append(f)
+            continue
+        fs.append(feature("hole", f"Hole{i}", {"cx": x, "cy": y, "dia": dia}, dep, hd["matters"] if given else plannable("fit", floor_mm),
                           floor_mm=floor_mm))
     for i, pk in enumerate(_list(spec, "pockets"), 1):
         dep = _num(pk.get("depth"), f"pockets[{i - 1}].depth", 0, 300, True)

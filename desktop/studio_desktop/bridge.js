@@ -54,14 +54,48 @@
       return JSON.stringify({ ready: true, ws: g.ws, link: g.link, connected: !!tw.connected, state: tw.state || null, doc: g.doc && g.doc.name, job: g.jobStatus || null });
     },
     toast,
-    // The update chip, bottom right (studio_desktop/updater.py drives it; s = {kind, version, page,
-    // pct, text, direct}). Clicks are queued for the app to collect (takeUpdateAction), the same
-    // way on every OS. With no file for this computer (direct false) it links the download page.
+    // The update chip (studio_desktop/updater.py drives it; s = {kind, version, page, pct, text,
+    // direct, force}). Drawn with Studio's own buttons and tokens, at the right end of the bottom
+    // panel's tab strip, left of its collapse button: clear of STOP (top right), the panel's tabs and
+    // the toasts (always above the panel's top edge). With the panel hidden it sits in a bottom corner
+    // the toasts are not using. Clicks are queued for the app to collect (takeUpdateAction), the same way on every OS.
+    // With no file for this computer (direct false) the button opens the download page.
     _updateActions: [],
     takeUpdateAction() { return this._updateActions.shift() || null; },
+    _placeChip() {
+      const chip = document.getElementById('ottercnc-update');
+      if (!chip || chip.style.display === 'none') return;
+      const vis = el => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden' ? r : null; };
+      // the strip even under the setup assistant: toasts always stay above the panel's top edge
+      const strip = vis(document.getElementById('dockTabs'));
+      const st = chip.style;
+      st.top = st.bottom = st.left = st.right = 'auto';
+      if (strip) {
+        // left of the strip's own controls at its right end (the collapse button), centred in the strip
+        const tail = [...document.querySelectorAll('#dockTabs > .spacer ~ *')].map(vis).filter(Boolean);
+        const edge = tail.length ? Math.min(...tail.map(r => r.left)) : strip.right;
+        const spacer = vis(document.querySelector('#dockTabs > .spacer'));
+        st.right = `${Math.max(8, innerWidth - edge + 8)}px`;
+        st.top = `${Math.round(strip.top + (strip.height - chip.offsetHeight) / 2)}px`;
+        st.maxWidth = `${Math.max(240, edge - 16 - (spacer ? spacer.left : strip.left))}px`;
+        chip.dataset.at = 'dock';
+      } else {
+        // the panel hidden: the bottom right corner above the status bar, or the left one while toasts are there
+        const sb = vis(document.getElementById('statusbar'));
+        st.bottom = `${(sb ? innerHeight - sb.top : 0) + 12}px`;
+        st.right = '12px';
+        st.maxWidth = '560px';
+        chip.dataset.at = 'corner';
+        const host = document.getElementById('toasts');
+        const t = host && host.children.length ? vis(host) : null, c = chip.getBoundingClientRect();
+        if (t && t.left < c.right && c.left < t.right && t.top < c.bottom && c.top < t.bottom) { st.right = 'auto'; st.left = '12px'; }
+      }
+    },
     async updateChip(s) {
       await whenReady().catch(() => null);
       if (!document.body) return false;
+      let ic = null;
+      try { ic = (await import('/studio/js/core/dom.js')).icon; } catch (e) { /* no Studio page: text glyphs */ }
       let chip = document.getElementById('ottercnc-update');
       if (chip && chip.dataset.dismissed === '1' && s.kind === 'offer' && !s.force) return true;
       if (!chip) {
@@ -69,57 +103,88 @@
         chip.id = 'ottercnc-update';
         chip.setAttribute('role', 'status');
         chip.setAttribute('aria-live', 'polite');
-        chip.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 12px;border-radius:999px;background:#0A3042;color:#FFF4E0;font:12px system-ui,-apple-system,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.95;max-width:560px';
+        // Studio's tokens (tools/studio/css/tokens.css); the fallbacks are the light theme's values
+        chip.style.cssText = 'position:fixed;z-index:2147483000;display:flex;align-items:center;gap:var(--sp-2,8px);box-sizing:border-box;'
+          + 'height:28px;padding:0 2px 0 var(--sp-2,8px);border:1px solid var(--line,#cdd1d8);border-radius:var(--r,4px);'
+          + 'background:var(--float,#fff);color:var(--text,#1f2328);box-shadow:var(--shadow-sm,0 2px 8px rgba(0,0,0,.08));'
+          + 'font:var(--fs-label,12px)/var(--lh-tight,1.2) var(--font,-apple-system,system-ui,sans-serif);white-space:nowrap;';
         document.body.append(chip);
+        addEventListener('resize', () => this._placeChip());
+        setInterval(() => this._placeChip(), 500);   // the panel opens, closes and is dragged
       }
       chip.dataset.kind = s.kind;
       chip.replaceChildren();
-      const btn = (label, title, act) => {
-        const b = document.createElement('button');
+      const small = el => { el.style.height = 'var(--ctl-h-sm,24px)'; el.style.padding = '0 var(--sp-2,8px)'; el.style.fontSize = 'var(--fs-label,12px)'; return el; };
+      const btn = (label, title, act, kind = 'primary') => {
+        const b = small(document.createElement('button'));
+        b.type = 'button';
+        b.className = `btn ${kind}`;
         b.textContent = label;
         b.title = title;
-        b.style.cssText = 'border:0;background:transparent;color:#FFF4E0;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px';
         b.onclick = () => { this._updateActions.push(act); b.disabled = true; };
         return b;
       };
-      const span = (t) => { const e = document.createElement('span'); e.textContent = t; return e; };
+      const tone = { offer: 'var(--info,#0969da)', downloading: 'var(--info,#0969da)', verifying: 'var(--info,#0969da)', installing: 'var(--info,#0969da)',
+        waiting: 'var(--warn,#b7791f)', manual: 'var(--ok,#1f883d)', error: 'var(--err,#cf222e)' }[s.kind] || 'var(--text-3,#8d949e)';
+      const dot = document.createElement('span');
+      dot.style.cssText = `flex:none;width:7px;height:7px;border-radius:50%;background:${tone}`;
+      const span = (t, title = '') => {
+        const e = document.createElement('span');
+        e.textContent = t;
+        e.title = title || t;
+        e.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums';
+        return e;
+      };
       const v = s.version;
+      chip.append(dot);
       if (s.kind === 'offer' && !s.direct) {
-        const a = document.createElement('a');
+        const a = small(document.createElement('a'));
+        a.className = 'btn primary';
         a.href = s.page; a.target = '_blank'; a.rel = 'noopener';
-        a.textContent = `Update available: ${v}`;
+        a.textContent = `Download ${v}`;
         a.title = 'Opens the OtterCNC download page';
-        a.style.cssText = 'color:#FFF4E0;text-decoration:none';
-        chip.append(a);
+        a.style.textDecoration = 'none';
+        chip.append(span('Update available'), a);
       } else if (s.kind === 'offer') {
         const b = btn(`Update to ${v}`, 'Download, check, install and restart OtterCNC', 'install');
         b.id = 'ottercnc-update-go';
-        chip.append(b);
+        chip.append(span('Update available'), b);
       } else if (s.kind === 'downloading') {
-        chip.append(span(`Downloading ${v}…${s.pct >= 0 ? ' ' + s.pct + '%' : ''}`));
+        chip.append(span(`Downloading ${v}…`));
+        if (s.pct >= 0) {
+          const m = document.createElement('span');
+          m.style.cssText = 'flex:none;width:48px;height:6px;border-radius:1px;background:var(--bg-3,#e1e4e9);overflow:hidden';
+          const f = document.createElement('i');
+          f.style.cssText = `display:block;height:100%;width:${Math.max(0, Math.min(100, s.pct))}%;background:var(--accent,#0b6bd8)`;
+          m.append(f);
+          chip.append(m, span(`${s.pct}%`));
+        }
       } else if (s.kind === 'verifying') {
         chip.append(span('Checking the download…'));
       } else if (s.kind === 'waiting') {
-        const e = span('Update after this job');
-        e.title = `Installs when the machine is idle, or when you quit (${s.text})`;
-        chip.append(e);
+        chip.append(span('Update after this job', `Installs when the machine is idle, or when you quit (${s.text})`));
       } else if (s.kind === 'installing') {
         chip.append(span(`Installing ${v}… OtterCNC restarts`));
       } else if (s.kind === 'manual') {
         chip.append(span(`Downloaded ${v}: ${s.text}`));
       } else if (s.kind === 'error') {
-        chip.append(span(`Update failed: ${s.text}`), btn('Retry', 'Download again', 'install'));
+        chip.append(span(`Update failed: ${s.text}`), btn('Retry', 'Download again', 'install', ''));
       }
       if (s.kind === 'offer' || s.kind === 'error' || s.kind === 'manual') {
         const x = document.createElement('button');
-        x.textContent = '×';
+        x.type = 'button';
+        x.className = 'ib sm';
         x.title = 'Hide';
         x.setAttribute('aria-label', 'Hide update notice');
-        x.style.cssText = 'border:0;background:transparent;color:#FFF4E0;font-size:14px;line-height:1;cursor:pointer;padding:0 4px;opacity:.7';
+        if (ic) x.append(ic('close', 14)); else x.textContent = '×';
         x.onclick = () => { chip.dataset.dismissed = '1'; chip.style.display = 'none'; this._updateActions.push('dismiss'); };
         chip.append(x);
+      } else {
+        chip.style.paddingRight = 'var(--sp-2,8px)';
       }
+      if (s.kind === 'offer' || s.kind === 'error' || s.kind === 'manual') chip.style.paddingRight = '2px';
       if (s.kind !== 'offer' || s.force) { chip.style.display = 'flex'; chip.dataset.dismissed = ''; }
+      this._placeChip();
       return true;
     },
     // The quit-mid-motion question for shells without a sheet (Windows, Linux). In the page, so

@@ -112,3 +112,40 @@ def test_relaunch_commands():
     assert "--machine" not in lin[-1] and '"--debug"' in lin[-1]
     win = core.relaunch_command(42, True, r"C:\Program Files\Studio\Studio.exe", ["--machine", "usb"], "win32")
     assert win[0] == "powershell" and "Wait-Process -Id 42" in win[-1] and "usb" not in win[-1]
+
+
+# ---------------------------------------------------------------- the folder chooser (Haas programs)
+class _FolderShell:
+    """A shell whose chooser answers on its own UI thread, as the real ones do."""
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def on_ui(self, fn, *args):
+        threading.Thread(target=fn, args=args, daemon=True).start()
+
+    def pick_folder(self, start, done):
+        self.asked.append(start)
+        done(self.answer)
+
+
+def test_pick_folder_waits_for_the_shells_chooser(tmp_path):
+    sh = _FolderShell(str(tmp_path / "USB"))
+    c = core.Controller(tmp_path, paths.Settings(), {}, shell=sh)
+    assert c.pick_folder("/Volumes") == str(tmp_path / "USB")
+    assert sh.asked == ["/Volumes"]
+
+
+def test_pick_folder_cancelled_or_unanswered_is_none(tmp_path):
+    assert core.Controller(tmp_path, paths.Settings(), {}, shell=_FolderShell(None)).pick_folder("") is None
+
+    class Silent(_FolderShell):
+        def pick_folder(self, start, done):
+            pass
+    assert core.Controller(tmp_path, paths.Settings(), {}, shell=Silent(None)).pick_folder("", timeout_s=0.05) is None
+
+
+def test_every_shell_has_a_folder_chooser():
+    src = {n: (DESK / "studio_desktop" / f"{n}.py").read_text() for n in ("shell_mac", "shell_web")}
+    assert "def pick_folder(self, start: str, done)" in src["shell_mac"] and "setCanChooseDirectories_(True)" in src["shell_mac"]
+    assert "def pick_folder(self, start: str, done)" in src["shell_web"] and "FileDialog.FOLDER" in src["shell_web"]

@@ -37,3 +37,30 @@ export function planView(app, plan, name, on, config = null) {
 
 /** the step's badge: what it does to the machine, in two words (the server's note is a sentence) */
 const motionWord = s => (/cut/i.test(s.note || '') ? 'Cuts metal' : s.runs_machine ? 'Machine moves' : s.read_only === false || /machine/.test(s.note || '') ? 'At the machine' : 'Read only');
+
+/** the machine's history as lines, newest first. Records written together (same minute, same
+ *  evidence: one read of the controller's settings, one accepted test) that left a value as it was
+ *  are one line ("Read 14 settings, no changes"); each value that changed keeps its own line.
+ *  name(key) and val(value) word a parameter and its value. Returns [{date, text, tip}]. */
+export function historyRows(hist, { name = k => k, val = v => String(v) } = {}) {
+  const same = r => JSON.stringify(r.before && r.before.value) === JSON.stringify(r.after && r.after.value);
+  const group = r => `${String(r.ts || r.date || '').slice(0, 16)}|${JSON.stringify(r.evidence || null)}`;
+  const date = r => String(r.ts || r.date || '').slice(0, 10);
+  const one = r => (r.key ? `${name(r.key)}: ${val(r.before && r.before.value)} → ${val(r.after && r.after.value)}`
+    : (r.evidence && r.evidence.event) === 'created' ? 'Profile created' : (r.evidence && r.evidence.event) === 'example' ? 'Started from the stock profile' : (r.evidence && r.evidence.event) || 'Changed');
+  const out = [];
+  for (let i = 0; i < hist.length;) {
+    let j = i;
+    while (j < hist.length && group(hist[j]) === group(hist[i])) j++;
+    const recs = hist.slice(i, j), kept = recs.filter(r => r.key && same(r));
+    for (const r of recs) if (!(r.key && same(r))) out.push({ date: date(r), text: one(r), tip: '' });
+    if (kept.length === 1) out.push({ date: date(kept[0]), text: `${name(kept[0].key)}: ${val(kept[0].after && kept[0].after.value)}, no change`, tip: '' });
+    else if (kept.length > 1) {
+      const n = kept.length, changed = recs.some(r => r.key && !same(r));
+      out.push({ date: date(kept[0]), text: changed ? `${n} other settings read, no change` : `Read ${n} settings, no changes`,
+        tip: kept.map(r => `${name(r.key)}: ${val(r.after && r.after.value)}`).join('\n') });
+    }
+    i = j;
+  }
+  return out;
+}

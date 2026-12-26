@@ -286,6 +286,17 @@ class WebShell:
         for p in got or ():
             self.open_file(Path(p))
 
+    def pick_folder(self, start: str, done) -> None:
+        """A folder for Haas programs (a USB stick, the Net Share); done(path | None)."""
+        try:
+            got = self.window.create_file_dialog(webview.FileDialog.FOLDER,
+                                                 directory=start if start and Path(start).is_dir() else "")
+        except Exception as exc:  # a dialog that fails says so and the page keeps its folder
+            print(f"desktop: folder chooser failed: {exc!r}", file=sys.stderr, flush=True)
+            got = None
+        path = got if isinstance(got, str) else (got[0] if got else None)
+        done(path)
+
     def do_open_panel(self) -> None:
         self.pick("open")
 

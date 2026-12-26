@@ -1,7 +1,8 @@
 """Touch plate, corner and tool-length (BitSetter-style) arithmetic, and probe plans.
 
-Our policy refuses G38 today (policy.py), so nothing here sends anything: it builds the plan a
-probe executor would run and does the arithmetic on what the probe reports. Work zero stays
+Nothing here sends anything: it builds the plans the probe routine (probetest.py) runs under its
+probe grant (policy.allow_probe, only where a probe is wired: service.probe_why) and does the
+arithmetic on what the probe reports. Work zero stays
 ours (MachineService.work_zero, machine coordinates); nothing is written to Grbl (no G10/G92/
 G43.1), which removes a whole family of sender bugs outright:
 
@@ -113,10 +114,10 @@ def probe_plan(axis: str, direction: int, seek_mm: float, fast: float = 150.0, s
     if not (0 < seek_mm <= 50 and 0 < backoff_mm < seek_mm and 0 < slow <= fast <= 500):
         raise ProbeError("seek 0..50 mm, backoff < seek, 0 < slow <= fast <= 500 mm/min")
     d = direction
-    return [f"G91 G21 G38.2 {axis}{d * seek_mm:.3f} F{fast:g}",
-            f"G91 G21 G1 {axis}{-d * backoff_mm:.3f} F{fast:g}",
-            f"G91 G21 G38.2 {axis}{d * (backoff_mm + 1.0):.3f} F{slow:g}",
-            f"G91 G21 G1 {axis}{-d * backoff_mm:.3f} F{fast:g}"]
+    return [f"G91 G21 G94 G38.2 {axis}{d * seek_mm:.3f} F{fast:g}",
+            f"G91 G21 G94 G1 {axis}{-d * backoff_mm:.3f} F{fast:g}",
+            f"G91 G21 G94 G38.2 {axis}{d * (backoff_mm + 1.0):.3f} F{slow:g}",
+            f"G91 G21 G94 G1 {axis}{-d * backoff_mm:.3f} F{fast:g}"]
 
 
 @dataclass(frozen=True)

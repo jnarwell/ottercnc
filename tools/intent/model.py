@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from intent.profile import Profile, learn_test
+from intent.profile import Profile, first_row, learn_test
 from intent.spec import Material
 
 COMP_MAX_MM = 0.015          # largest deflection pre-offset: inside dfm's 0.02 mm gouge band (cam.ops.GOUGE_TOL)
@@ -223,10 +223,12 @@ class Coeff:
 def cut_k(m: Machine, mat: Material, tool) -> Coeff:
     """K for material|tool: the profile's, or scaled from 6061 by Kt, or 0.6 Kt z / pi."""
     tab = m.profile.value("cut_force_k_n_per_mm2") or {}
-    conf = m.profile.confidence("cut_force_k_n_per_mm2")
+    # the table's confidence is read only where a row of it is used (a plan that used no row does not
+    # rest on it: intent.profile reading)
+    conf = lambda: m.profile.confidence("cut_force_k_n_per_mm2")  # noqa: E731
     key = f"{mat.key}|{tool.key}"
     if key in tab:
-        return Coeff(float(tab[key]), m.profile.rel_sigma("cut_force_k_n_per_mm2", key), conf,
+        return Coeff(float(tab[key]), m.profile.rel_sigma("cut_force_k_n_per_mm2", key), conf(),
                      f"cut_force_k_n_per_mm2[{key}]")
     # an uncited material (spec.MATERIALS confidence "default") widens the margin and stays "default"
     guess = getattr(mat, "confidence", "estimated") == "default"
@@ -234,13 +236,13 @@ def cut_k(m: Machine, mat: Material, tool) -> Coeff:
     # K is the material's specific force (the profile holds it per tool only because Learn fits it per
     # tool): a tool the profile has no row for takes the same material's row of another tool, so a tool
     # added to the library is not treated as cutting with less force than the stock one (round 2, N4)
-    same = next((k for k in tab if k.split("|")[0] == mat.key), None)
+    same = first_row(tab, f"{mat.key}|")
     if same is not None:
-        return Coeff(float(tab[same]), max(0.3, m.profile.rel_sigma("cut_force_k_n_per_mm2", same)), conf,
+        return Coeff(float(tab[same]), max(0.3, m.profile.rel_sigma("cut_force_k_n_per_mm2", same)), conf(),
                      f"cut_force_k_n_per_mm2[{same}] (same material, another tool)")
     al = f"6061|{tool.key}"
     if al not in tab:
-        al = next((k for k in tab if k.startswith("6061|")), al)
+        al = first_row(tab, "6061|") or al
     if al in tab:
         return Coeff(float(tab[al]) * mat.kt / 750.0,
                      max(0.6, margin, m.profile.rel_sigma("cut_force_k_n_per_mm2", al)),

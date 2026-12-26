@@ -28,11 +28,18 @@ test('reading the controller settings is 3 pages: read, reading, result', () => 
 
 test('a test that moves asks "Is the bed clear?" once, before the machine homes, then moves itself', () => {
   for (const id of ['lost-motion-y', 'lost-motion-x', 'scale-x', 'scale-y', 'stiffness-x', 'stiffness-y', 'deflection-tool', 'motion-timing', 'travel-check']) {
-    const p = ids(byId(id), env(), {});
+    const p = ids(byId(id), env(id === 'deflection-tool' ? { hint: null } : {}), {});   // deflection-tool runs on a real machine only
     assert.equal(p.filter(x => x === 'bed').length, 1, id);
     assert.ok(p.indexOf('bed') < p.indexOf('ready'), id);
     if (id !== 'travel-check') assert.ok(p.includes('move'), `${id} moves to its spot`);
   }
+});
+
+test('on the simulator, a test it has no model for says so on its first page and moves nothing', () => {
+  const p = shown(byId('deflection-tool'), env());
+  assert.deepEqual(p.map(x => x.id), ['blocked']);
+  assert.equal(p[0].title, 'This test needs the real machine');
+  assert.equal(p[0].next, 'Close');
 });
 
 test('no machine page for a test that moves nothing and needs no homing', () => {
@@ -182,4 +189,28 @@ test('the pages run in the setup runner: confirms queue in order, a skip ends th
   assert.equal(r.snapshot().step, 'start');
   assert.deepEqual(sent, [2, 3, 7, 6]);   // pin, clamp (+ the approach step it covers), square: as the pages ask them
   r.close();
+});
+
+test('probe tests: a page saying probing is off where no probe is wired; where one is, they run to a result', () => {
+  for (const id of ['surface-map', 'probe-repeatability', 'tool-length-sensor']) {
+    assert.deepEqual(ids(byId(id), env()), ['blocked'], id);
+    const pages = shown(byId(id), env({ probe: true }));
+    const at = pages.map(p => p.id);
+    assert.ok(at.includes('over') && !at.includes('blocked'), `${id}: ${at}`);
+    assert.ok(pages.some(p => p.action && p.action.kind === 'run' && p.moves), id);
+  }
+  // in the simulator the plate and the sensor are on the table: the wizard moves the tool there itself
+  const sim = { plate: { box: [-600, -400, -200, -100], at: [-400, -250], top_z: -78.69 }, sensor: { at: [-40, -420], top_z: -72 } };
+  const e = env({ probe: true, hint: { ...hint, ...sim } });
+  assert.deepEqual(testSpot(byId('probe-repeatability'), e).at, [-400, -250, -68.69]);
+  assert.deepEqual(testSpot(byId('tool-length-sensor'), e).at, [-40, -420, -62]);
+  assert.ok(ids(byId('surface-map'), e).includes('move'));
+});
+
+test('stiffness tests: in the simulator the pin goes just short of the simulated gauge', () => {
+  const e = env({ hint: { ...hint, gauge_y: { tip: [-150, -200], pin: [-149.95, -199.7] }, gauge_x: { tip: [-100, -260], pin: [-100.3, -259.95] } } });
+  const y = testSpot(byId('stiffness-y'), e);
+  assert.deepEqual(y.at.slice(0, 2), [-149.95, -199.7]);
+  assert.ok(y.gauge && y.sim);
+  assert.deepEqual(testSpot(byId('stiffness-x'), e).mark.slice(0, 2), [-100, -260]);
 });

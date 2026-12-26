@@ -186,7 +186,10 @@ class AxisDrive:
         # the carriage trails the motor: half the lost-motion band, plus a lag that grows with
         # how far it has run this way (M5: returns after long trips stop short)
         self.trip = p.trip_A_um * (1 - math.exp(-self.trip_len / p.trip_L_mm))
-        self.play = -s * p.lost_motion_um / 2000.0
+        # inside the band the carriage stays put until the motor takes up the play: a reversal shorter
+        # than the band moves the motor only (a big reversal ends at the far side, as before)
+        half = p.lost_motion_um / 2000.0
+        self.play = min(max(self.play - d, -half), half)
         self.last_dir = s
         self.motor = motor
         self.over = s * self._overtravel_um(feed)

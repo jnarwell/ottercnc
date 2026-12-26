@@ -97,6 +97,7 @@ class Program:
     notes: tuple[str, ...] = ()
     max_rpm: float | None = None  # the control's limit; a block over it is refused
     stamp: str = ""  # date or version shown in the header (kept out of golden tests by default)
+    optional_stop: bool = True  # M01 before each tool change after the first (a prove-out stop; Haas post)
     meta: dict = field(default_factory=dict, compare=False)
 
 

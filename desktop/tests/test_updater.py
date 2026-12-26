@@ -284,3 +284,62 @@ def test_update_loop_rechecks_while_open_and_offers_each_build_once(monkeypatch)
     monkeypatch.setattr(update, "fetch", fetch)
     core.Controller.update_loop(fake, every_s=0.001)
     assert fake.offers == [24, 25]
+
+
+# ------------------------------------------------------------------ Settings > Updates (the page's own copy of the menu items)
+def test_settings_check_now_answers_inline_and_offers_like_the_menu(ctl, rel):
+    rel.version, rel.build = "0.1.0", 40
+    assert ctl.check_now(rel.feed_url) == {"result": "current", "text": "Version 0.1.0 (build 40) is the newest."}
+    assert ctl.check_now("http://127.0.0.1:9/latest.json")["result"] == "error"
+    assert ctl.page.alerts == []  # said in the page, never a dialog
+    rel.version, rel.build = "9.9.9", 999
+    assert ctl.check_now(rel.feed_url) == {"result": "offer", "version": "9.9.9"}
+    assert ctl.page.chips[-1]["kind"] == "offer" and ctl.page.chips[-1]["force"] is True  # shown again after ×
+    info = ctl.update_info()
+    assert info["state"] == "offer" and info["offered"] == "9.9.9" and info["version"] == "0.1.0"
+    assert info["text"] == "Version 0.1.0, build 40 (abc)" and info["check"] is True
+
+
+def test_settings_check_now_asks_nothing_while_an_update_is_under_way(ctl, rel):
+    ctl.updater.found = update.Update(version="9.9.9", page="", notes="", build=999)
+    ctl.updater.state = "waiting"
+    hits = len(rel.hits)
+    said = ctl.check_now(rel.feed_url)
+    assert said["result"] == "updating" and said["version"] == "9.9.9" and len(rel.hits) == hits
+
+
+def test_the_settings_switch_is_the_menus_switch_and_starts_the_checks(ctl, monkeypatch):
+    started = []
+    monkeypatch.setattr(core.Controller, "update_loop", lambda self, every_s=0: started.append(1))
+    ctl.set_update_check(False)
+    assert paths.Settings.load(ctl.root).update_check is False and ctl.update_info()["check"] is False
+    ctl.set_update_check(True)  # turned on while open: the checks begin now, once
+    ctl.set_update_check(True)
+    assert paths.Settings.load(ctl.root).update_check is True
+    assert wait_for(lambda: started == [1]) and ctl._update_loop_started
+
+
+def test_the_desktop_hands_the_server_its_update_controls(tmp_path, monkeypatch):
+    seen = SimpleNamespace(page=None)
+
+    class Shell:
+        def on_ui(self, fn, *a):
+            fn(*a)
+
+        def show_page(self, url):
+            seen.page = url
+
+    emb = SimpleNamespace(app=SimpleNamespace(), launch_url=lambda: "http://x/studio/?launch=t")
+    monkeypatch.setattr(core.server, "start", lambda root, argv: emb)
+    monkeypatch.setattr(core.update, "clear_downloads", lambda root: None)
+    c = core.Controller(tmp_path, paths.Settings(update_check=False), {}, shell=Shell())
+    c.start_server()
+    d = emb.app.desktop
+    assert d["updates"] == c.update_info and d["check_updates"] == c.check_now
+    assert d["set_update_check"] == c.set_update_check and seen.page
+
+
+def test_mac_menu_checkmark_follows_the_page_switch():
+    src = (DESK / "studio_desktop" / "shell_mac.py").read_text()
+    i = src.index("def validateMenuItem_")
+    assert 'getattr(self, "update_item", None)' in src[i:i + 900] and "update_check else 0" in src[i:i + 900]

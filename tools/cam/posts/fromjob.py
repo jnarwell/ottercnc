@@ -406,7 +406,7 @@ def plan_meta(job_dirs: list[Path]) -> dict:
 def build_program(job_dirs: list[Path], *, name: str, number: int, units: str = "mm",
                   work_offset: str = "G54", tool_map: dict | None = None, rpm: dict | None = None,
                   coolant: str = "flood", control_tools: dict | None = None, max_rpm: float | None = None,
-                  stamp: str = "", notes: tuple = ()) -> Program:
+                  stamp: str = "", notes: tuple = (), optional_stop: bool = True) -> Program:
     parts = [read_job(Path(d)) for d in job_dirs]
     if not parts:
         raise PostError("the job has no programs yet: write it first")
@@ -415,7 +415,7 @@ def build_program(job_dirs: list[Path], *, name: str, number: int, units: str = 
     blocks = tuple(ToolBlock(nums[p.tool_key], p.diameter_mm, tool_rpm(p, given),
                              ops_from_segs(p.segs, None if given.get(p.tool_key) else p.rpms(), p.tags(), p.cycles),
                              coolant, p.tool_name, p.tool_key, p.does()) for p in parts)
-    return Program(name, int(number), blocks, units, work_offset, max_rpm=max_rpm, stamp=stamp,
+    return Program(name, int(number), blocks, units, work_offset, max_rpm=max_rpm, stamp=stamp, optional_stop=optional_stop,
                    notes=tuple(notes) or setup_notes(parts[0], units, work_offset))
 
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-MOVES = ("home", "jog", "move", "demo", "job.run", "job.continue", "motion.resume", "motion.feed")
+MOVES = ("home", "jog", "move", "demo", "job.run", "job.resume", "job.continue", "motion.resume", "motion.feed")
 NEAR_LIMIT_MM = 2.0   # a path this close to a travel end is called out
 NEAR_ZONE_MM = 5.0    # a path this close to a keep-out zone is called out
 
@@ -196,6 +196,8 @@ def risks(app, action: str, params: dict | None, detail: dict | None = None) -> 
             out.append(_r("warn", "clamps", f"The camera estimates a clamp on the path: {w.get('text') or w}."))
     elif action == "job.run":
         out += _job_risks(app, params, detail, zones, bb)
+    elif action == "job.resume":
+        out += _resume_risks(app, params, detail, zones, bb)
     elif action == "job.continue":
         out.append(_r("warn", "pause", f"The program stopped at '{detail.get('pause') or 'an M0 pause'}' for a reason: "
                                        "do what it asked (change the tool, switch the router) before it goes on.", short="The program paused for a reason: do what it asked first."))
@@ -220,6 +222,14 @@ def risks(app, action: str, params: dict | None, detail: dict | None = None) -> 
                                               + (f" ({z.get('why')})" if z.get("why") else "")
                                               + f" lets moves and cuts enter X {z.get('x') or 'all'}, Y {z.get('y') or 'all'}, "
                                                 f"Z {z.get('z') or 'all'}: whatever it protects can be hit.", short=f"Removes keep-out zone '{z.get('name')}'."))
+    elif action == "haas.save":
+        if detail.get("exists"):
+            out.append(_r("warn", "overwrite", f"{detail.get('filename')} is already in {detail.get('folder')}: saving "
+                                               f"replaces the program the machinist may already have proved out.",
+                          short=f"Replaces {detail.get('filename')}."))
+        out.append(_r("info", "haas", "Nothing moves: OtterCNC never runs a Haas. The machinist loads the file at the "
+                                      "control, sets the work offset on the stock and proves it out.",
+                      short="Nothing moves: the machinist loads and proves it out."))
     elif action == "machine.configure":
         for ch in detail.get("changes") or []:
             out.append(_r("warn", "configuration", f"{ch['key']}: {ch['before']} becomes {ch['after']}. Travel and spindle "
@@ -275,6 +285,24 @@ def _job_risks(app, params: dict, detail: dict, zones: list, bb) -> list[dict]:
     elif mode == "air":
         out.append(_r("info", "spindle", f"The air cut runs the whole program {app.jobs.air_mm:g} mm above the work. "
                                          f"The first air cut is run with the router off."))
+    return out
+
+
+def _resume_risks(app, params: dict, detail: dict, zones: list, bb) -> list[dict]:
+    """A resume at a line: the job's own risks (gates, limits, zones, setup, router), plus the re-entry."""
+    mode = detail.get("mode") or params.get("mode") or (app.jobs.stop_offer() or {}).get("mode")
+    out = [r for r in _job_risks(app, {**params, "mode": mode}, detail, zones, bb)
+           if not r["check"].startswith("gate_")]  # a whole-run gate (preview, air cut) is the resume's own check
+    offer = app.jobs.stop_offer() if params.get("after_stop", True) is not False else None
+    line = detail.get("from_line") or params.get("from_line") or (offer or {}).get("line")
+    out.append(_r("warn", "reentry", f"It starts at line {line or '?'} with Z up to the job's clear height, XY over the "
+                                     f"entry point, then a plunge at the job's plunge feed: if the stock, a clamp or "
+                                     f"the tool moved since the stop, the plunge lands somewhere else.",
+                  short="Re-entry plunges at the stop point: nothing may have moved since."))
+    if mode == "real" and detail.get("after_stop"):
+        out.append(_r("warn", "untouched", "The person ticks that the tool and stock were not touched since the stop; "
+                                           "a bumped part or a changed bit puts the rest of the cut off.",
+                      short="Confirm the tool and stock were not touched."))
     return out
 
 

@@ -9,7 +9,7 @@ import { buildProfile } from '/twin/js/motion.js';
 import { segmented, chips, stepper, checkbox, button, setDisabled } from '../ui/components.js';
 import { holdToConfirm, toast, modal } from '../ui/overlay.js';
 import { plainError } from '../core/humane.js';
-import { readProgress } from './progress.js';
+import { readProgress, programLine, programWindow } from './progress.js';
 
 const GENERIC_HOME_CHECKLIST = ['Path clear', 'Hand near STOP'];
 async function homeChecklist(machine) {
@@ -259,22 +259,81 @@ export function createRun(app) {
     // while a run is going its Hold and Abort are the controls; the next hold waits for it to end
     const going = opts.job && (j.running || ['running', 'paused'].includes((j.progress || {}).state));
     const showAir = !opts.job || (!airDone(j) && !going), showReal = !opts.job || (airDone(j) && !going);
-    // in a job's Cut step the job is the page's own subject: no name card, no segment count (the title says it)
-    return h('div', { class: `card${opts.job ? ' nextcard' : ''}` },
-      opts.job ? null : h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
+    const gates = gateChain([['Path', simulated() ? 'done' : 'open', simulated() ? 'path played through' : h('span', {}, 'play it through', covSpan(jobTrack && jobTrack.id))],
+      ['Air cut', airDone(j) ? 'done' : g.airWhy ? 'locked' : 'open', airDone(j) ? 'done for this zero' : `Z +${airMm} mm`],
+      ['Real cut', g.realWhy ? 'locked' : 'open', g.realWhy || 'ready: hold to start']]);
+    const travel = !g.c ? [h('div', { class: 'note' }, 'Needs work zero')] : [
+      [g.real && g.real.ok, `Real path inside the machine's travel${g.useComp ? ' (with compensation)' : ''}${g.real && g.real.ok ? '' : `: ${plainError((g.real && g.real.error) || 'unknown')}`}`],
+      [g.air && g.air.ok, `Air path inside the machine's travel${g.air && g.air.ok ? '' : `: ${plainError((g.air && g.air.error) || 'unknown')}`}`]];
+    const dfmLine = [!!j.dfm_ok, j.dfm_ok ? 'Program checked' : 'Program not checked by a person: air cut only'];
+    const holds = [showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal ? tick : null, showReal ? realB : null,
+      !airDone(j) && !j.running && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null];
+    const note = ([ok, txt]) => h('div', { class: `note ${ok ? 'ok' : 'bad'}` }, `${ok ? '✓' : '✕'} ${txt}`);
+    if (opts.job) {
+      // in a job's Cut step the job is the page's own subject: no name card, no segment count (the title says it)
+      return h('div', { class: 'card nextcard' }, gates,
+        h('div', { class: 'checks' }, !g.c ? travel : [...travel, dfmLine].map(x => ln(x[0], x[1]))),
+        !cp.available ? null : compBox, !au.available ? null : govBox, ...holds);
+    }
+    // Control: what a person running the file needs at a glance (the name, where the program is, the
+    // gates, a check that fails, the next hold); the path shown, the air gap, the checks that pass and
+    // the options are one click away under More. The badge already says a file is air cut only.
+    const failing = g.c ? travel.filter(x => !x[0]) : travel;
+    // built only while open: a closed panel holds no controls (the census reads none as hidden ones)
+    const moreBody = () => [h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Path shown'), h('div', { class: 'v' }, pathSw), h('div', { class: 'l' }, 'Air gap'), h('div', { class: 'v' }, airF)),
+      h('div', { class: 'checks' }, g.c ? [...travel.filter(x => x[0]), dfmLine].map(note) : null), compBox, govBox];
+    const sum = h('summary', {}, 'More');
+    const more = h('details', { class: 'gmore', open: moreOpen || null }, sum, ...(moreOpen ? moreBody() : []));
+    more.addEventListener('toggle', () => { moreOpen = more.open; more.replaceChildren(sum, ...(more.open ? moreBody() : [])); });
+    return h('div', { class: 'card' },
+      h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
         h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Unload job', 'data-tip': 'Unload this job', onclick: () => app.act('/api/job/unload', {}, { what: 'unload job' }) }, icon('close', 14))),
-      opts.job ? null : h('div', { class: 'note' }, `${j.segments ?? '?'} moves${j.pauses ? ` · ${j.pauses} pause${j.pauses > 1 ? 's' : ''}` : ''}${g.real && g.real.est_s ? ` · ~${fmtDur(g.real.est_s)}` : ''}${j.tool ? ` · tool ${j.tool.name || j.tool.id || ''}` : ''}`),
-      gateChain([['Path', simulated() ? 'done' : 'open', simulated() ? 'path played through' : h('span', {}, 'play it through', covSpan(jobTrack && jobTrack.id))],
-        ['Air cut', airDone(j) ? 'done' : g.airWhy ? 'locked' : 'open', airDone(j) ? 'done for this zero' : `Z +${airMm} mm`],
-        ['Real cut', g.realWhy ? 'locked' : 'open', g.realWhy || 'ready: hold to start']]),
-      opts.job ? null : h('div', { class: 'pg' }, h('div', { class: 'l' }, 'Path shown'), h('div', { class: 'v' }, pathSw), h('div', { class: 'l' }, 'Air gap'), h('div', { class: 'v' }, airF)),
-      h('div', { class: 'checks' }, !g.c ? h('div', { class: 'note' }, 'Needs work zero') : [
-        ln(g.real && g.real.ok, `Real path inside the machine's travel${g.useComp ? ' (with compensation)' : ''}${g.real && g.real.ok ? '' : `: ${plainError((g.real && g.real.error) || 'unknown')}`}`),
-        ln(g.air && g.air.ok, `Air path inside the machine's travel${g.air && g.air.ok ? '' : `: ${plainError((g.air && g.air.error) || 'unknown')}`}`),
-        ln(!!j.dfm_ok, j.dfm_ok ? 'Program checked' : 'Program not checked by a person: air cut only')]),
-      opts.job && !cp.available ? null : compBox, opts.job && !au.available ? null : govBox,
-      showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal ? tick : null, showReal ? realB : null,
-      !airDone(j) && !j.running && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null);
+      h('div', { class: 'note' }, `${j.segments ?? '?'} moves${j.pauses ? ` · ${j.pauses} pause${j.pauses > 1 ? 's' : ''}` : ''}${g.real && g.real.est_s ? ` · ~${fmtDur(g.real.est_s)}` : ''}${j.tool ? ` · tool ${j.tool.name || j.tool.id || ''}` : ''}`),
+      programView(j), gates,
+      failing.length ? h('div', { class: 'checks' }, g.c ? failing.map(note) : failing) : null,
+      ...holds, more);
+  }
+
+  // ---------------------------------------------------------------- the program at the line it is on:
+  // a few lines either side of it (GET /api/job/lines), patched in place while a run goes; the whole
+  // file is one click away (GET /api/job/nc)
+  let moreOpen = false;
+  const prog = { el: null, key: '', data: null, job: '' };
+  function programView(j) {
+    const list = h('div', { class: 'glines mono', 'aria-label': 'Program lines around the current one' });
+    const all = button('Whole program', { kind: 'ghost', icon: 'nc', tip: 'Every line of the loaded file, at the line it is on', onClick: () => wholeProgram(j.id) });
+    prog.el = list; prog.job = j.id;
+    paintProgram(true);
+    return h('div', { class: 'gprog' }, list, h('div', { class: 'row gprogbar' }, all));
+  }
+  function progLine() { const s = app.getState(); return programLine((s.jobStatus || {}).progress, (s.twin || {}).motion); }
+  function paintProgram(force = false) {
+    if (!prog.el || !prog.el.isConnected && !force) return;
+    const line = progLine(), w = programWindow(line);
+    const key = `${prog.job}|${w.at}`;
+    if (key !== prog.key) {
+      prog.key = key;
+      app.get(`/api/job/lines?at=${w.at}&n=${w.n}`).then(r => { if (prog.key === key) { prog.data = r.ok ? r.data : null; drawProgram(); } });
+    }
+    drawProgram();
+  }
+  function drawProgram() {
+    if (!prog.el) return;
+    const line = progLine(), d = prog.data;
+    if (!d || !d.lines) { if (!prog.el.childElementCount) prog.el.append(h('div', { class: 'gl muted' }, 'Reading the program…')); return; }
+    prog.el.replaceChildren(...d.lines.map(x => h('div', { class: `gl${x.line === line ? ' on' : ''}`, 'aria-current': x.line === line ? 'step' : null },
+      h('span', { class: 'ln' }, String(x.line)), h('span', { class: 'tx' }, x.text || ' '))));
+  }
+  async function wholeProgram(id) {
+    const r = await fetch(`/api/job/nc?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    if (!r.ok) { toast(`The program could not be read (${r.status})`, 'bad'); return; }
+    const lines = (await r.text()).replace(/\r?\n$/, '').split(/\r?\n/);
+    const at = progLine();
+    const box = h('div', { class: 'glines mono gall' }, lines.map((t, i) => h('div', { class: `gl${i + 1 === at ? ' on' : ''}` }, h('span', { class: 'ln' }, String(i + 1)), h('span', { class: 'tx' }, t || ' '))));
+    const name = String(id).split('/').pop();
+    const shown = modal({ title: `${name}: ${lines.length} lines`, icon: 'nc', ok: 'Close', cancel: null, body: box });
+    requestAnimationFrame(() => { const on = box.querySelector('.gl.on'); if (on) box.scrollTop = on.offsetTop - box.clientHeight / 2; });
+    await shown;
   }
 
   // ---------------------------------------------------------------- run controls (pinned at the bottom
@@ -343,6 +402,7 @@ export function createRun(app) {
         }
       }
     }
+    paintProgram();
     if (live.ovr && document.activeElement !== live.ovr.input) live.ovr.set(fo);
     if (live.ch) live.ch.set(fo);
   }

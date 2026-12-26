@@ -7,7 +7,7 @@ import { stepper, segmented, chips, field, iconButton } from '../ui/components.j
 import { menu, modal, toast } from '../ui/overlay.js';
 import { stockFrame, FINISHES } from '../ws/doc.js';
 import { TOL_UNITS, RA_UNITS, tolUnit, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
-import { MATTERS, mattersIntent } from './part_import.js';
+import { MATTERS, mattersIntent, recognisedText } from './part_import.js';
 import { positionDefault } from '../ws/setups.js';
 
 const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
@@ -174,7 +174,12 @@ export function featureInspector(app, job, f, { onClose }) {
       h('span', { class: 'row', style: { gap: '2px' } },
         iconButton({ icon: 'trash', label: 'Remove this feature', onClick: remove }),
         iconButton({ icon: 'close', label: 'Close', onClick: onClose }))),
-    field('Name', name), ...rows, h('div', { class: 'sep' }), matters(app, job, f));
+    field('Name', name), ...rows, h('div', { class: 'sep' }), recognisedNote(f), matters(app, job, f));
+}
+
+function recognisedNote(f) {
+  const t = recognisedText(f);
+  return t ? h('div', { class: 'note', 'data-recognised': f.recognised.label }, t) : null;
 }
 
 /** a feature of a fixture OtterCNC designed: what it is, read only (the server refuses edits and marks on it) */
@@ -203,7 +208,7 @@ function matters(app, job, f) {
   const seg = segmented(MATTERS.map(([v, l, sub]) => ({ value: v, label: l, tip: sub })), cur,
     v => job.feature({ op: 'mark', id: f.id, matters: v }, `${f.name}: ${v}`), { label: 'What matters' });
   const tolStep = () => stepper({ value: it.tolerance_mm, step: TOL_STEP[tolU] || 1, min: 0.0005, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Tolerance', width: '96px',
-    onChange: v => mark({ tolerance_mm: +v.toFixed(5) }, `${f.name}: ±${+v.toFixed(4)} mm`) });
+    onChange: v => mark({ tolerance_mm: +v.toFixed(5) }, `${f.name}: ±${fmtTol(v, tolU)}`) });
   const tolWrap = h('span', {}, tolStep());
   // the units beside each number: a small segmented control, every choice in sight (no dropdown, G14)
   const tolPick = segmented(TOL_UNITS.map(([u]) => ({ value: u, label: u })), tolU,
@@ -220,7 +225,7 @@ function matters(app, job, f) {
   const held = ((job.doc() || {}).setups || [])[0] && job.doc().setups[0].held;
   const posNow = held ? (it.position_mm || positionDefault(held.x, held.y)) : null;
   const posStep = () => stepper({ value: posNow, step: (TOL_STEP[tolU] || 1) * 2, min: 0.001, max: 10, unit: '', unitScale: unitScale(tolU), digits: digitsOf(TOL_UNITS, tolU), label: 'Position', width: '96px',
-    onChange: v => job.feature({ op: 'mark', id: f.id, position_mm: +v.toFixed(5) }, `${f.name}: position ±${+v.toFixed(4)} mm`) });
+    onChange: v => job.feature({ op: 'mark', id: f.id, position_mm: +v.toFixed(5) }, `${f.name}: position ±${fmtTol(v, tolU)}`) });
   const raPick = segmented(RA_UNITS.map(([u]) => ({ value: u, label: u })), raU,
     u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); }, { label: 'Ra unit' });
   return h('div', { class: 'col', style: { gap: '8px' } },

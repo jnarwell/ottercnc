@@ -135,8 +135,10 @@ export function toast(text, kind = 'info', { title = '', sticky = false, actions
   const el = h('div', { class: `toast ${kind}`, role: kind === 'bad' ? 'alert' : 'status', 'data-key': key },
     h('div', { class: 'tx' }, title ? h('b', {}, title) : null, h('span', {}, text), h('span', { class: 'tcount', hidden: true }),
       actions.length ? h('div', { class: 'acts' }, actions) : null), close);
+  if (sticky) el.dataset.sticky = '1';
   host.append(el);
   while (host.children.length > TOAST_MAX) host.firstChild.remove();
+  watchToasts();
   if (!sticky) {
     let t = 0;
     el._arm = () => { clearTimeout(t); t = setTimeout(() => el.remove(), TOAST_MS[kind] || TOAST_MS.info); };
@@ -148,15 +150,81 @@ export function toast(text, kind = 'info', { title = '', sticky = false, actions
 }
 function iconBtn(ic, label, fn) { return h('button', { class: 'ib sm', type: 'button', 'aria-label': label, onclick: fn }, icon(ic, 14)); }
 
+// where the stack sits: the lane in components.css, unless that covers the machine readout, the view
+// cube, the STOP note or an open dialog. Then the first corner of the window that covers none of them (first the
+// whole dialog, then at least its controls); if no corner clears them, the oldest toast goes.
+const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/** the stack's box at a spot: spot = {x, y, from: 'bl' | 'br' | 'tl' | 'tr'} (the corner at x, y) */
+export function spotRect(spot, w, hgt) {
+  const left = spot.from[1] === 'r' ? spot.x - w : spot.x, top = spot.from[0] === 'b' ? spot.y - hgt : spot.y;
+  return { left, top, right: left + w, bottom: top + hgt };
+}
+/** the corners a stack of w x hgt may use in a window of vw x vh, between the title bar (top) and the
+ *  dock and status bar (bottom), 12 px in */
+export function toastSpots(vw, vh, top, bottom) {
+  return [{ x: 12, y: bottom - 12, from: 'bl' }, { x: vw - 12, y: bottom - 12, from: 'br' }, { x: 12, y: top + 12, from: 'tl' }, { x: vw - 12, y: top + 12, from: 'tr' }];
+}
+/** null: the lane is clear. Otherwise the first spot that clears `whole` (readout, STOP note, whole
+ *  dialogs), then the first that clears `controls` (readout, STOP note, a dialog's buttons and fields);
+ *  'trim' when none does */
+export function chooseToastSpot(lane, spots, whole, controls, top = 0) {
+  if (lane.top >= top && !whole.some(a => hit(lane, a))) return null;
+  const w = lane.right - lane.left, hgt = lane.bottom - lane.top;
+  for (const avoid of [whole, controls]) {
+    const s = spots.find(sp => { const r = spotRect(sp, w, hgt); return r.top >= top && !avoid.some(a => hit(r, a)); });
+    if (s) return s;
+  }
+  return 'trim';
+}
+const shown = el => { if (!el || el.hidden) return null; const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 ? r : null; };
+const DIALOGS = '.scrim .modal, .floatdlg, #layer > .pop, .sa-card';
+const CONTROLS = 'button, input, select, textarea, a[href], [role=button], [role=tab], [role=radio], [role=checkbox]';
+function fitToasts() {
+  const host = document.getElementById('toasts');
+  if (!host) return;
+  for (let guard = 0; guard < TOAST_MAX + 1; guard++) {
+    host.style.cssText = '';   // the lane first
+    if (!host.children.length) return;
+    const lane = host.getBoundingClientRect();
+    const title = shown(document.getElementById('titlebar'));
+    const below = ['dock', 'statusbar'].map(id => shown(document.getElementById(id))).filter(Boolean);
+    const topY = title ? title.bottom : 0, botY = Math.min(innerHeight, ...below.map(r => r.top));
+    const fixed = [shown(document.getElementById('readout')), shown(document.getElementById('viewcube')), shown(document.querySelector('.stopnote'))].filter(Boolean);
+    const dlgs = [...document.querySelectorAll(DIALOGS)].filter(d => !host.contains(d)).map(d => [d, shown(d)]).filter(x => x[1]);
+    const whole = [...fixed, ...dlgs.map(x => x[1])];
+    const controls = [...fixed, ...dlgs.flatMap(([d]) => [...d.querySelectorAll(CONTROLS)].map(shown).filter(Boolean))];
+    const s = chooseToastSpot(lane, toastSpots(innerWidth, innerHeight, topY, botY), whole, controls, topY);
+    if (s === null) return;
+    if (s !== 'trim') {
+      const r = spotRect(s, lane.width, lane.height);
+      Object.assign(host.style, { left: `${r.left}px`, top: `${r.top}px`, right: 'auto', bottom: 'auto' });
+      return;
+    }
+    if (host.children.length === 1) return;   // the one toast left stays where its lane puts it
+    (host.querySelector('.toast:not([data-sticky])') || host.firstElementChild).remove();
+  }
+}
+let fitTimer = 0;
+function watchToasts() {
+  fitToasts();
+  if (fitTimer) return;
+  // dialogs open and close and the dock is dragged while toasts show: re-place them a few times a second
+  fitTimer = setInterval(() => {
+    const host = document.getElementById('toasts');
+    if (!host || !host.children.length) { clearInterval(fitTimer); fitTimer = 0; if (host) host.style.cssText = ''; return; }
+    fitToasts();
+  }, 250);
+}
+
 // ---------------------------------------------------------------- modal
 let modalOpen = false;
 export const isModalOpen = () => modalOpen;
 /** Resolves true (OK) / false (Cancel). Focus trapped; Esc cancels; STOP stays above it. */
-/** resolves true (ok), false (cancel / Esc) or 'alt' (the optional third button, e.g. "Don't save") */
+/** resolves true (ok), false (cancel / Esc) or 'alt' (the optional third button, e.g. "Don't save"); cancel: null shows OK alone */
 export function modal({ title, body, ok = 'OK', cancel = 'Cancel', alt = null, danger = false, icon: ic = null }) {
   return new Promise(resolve => {
     const okB = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'button' }, ok);
-    const cB = h('button', { class: 'btn', type: 'button' }, cancel);
+    const cB = cancel === null ? null : h('button', { class: 'btn', type: 'button' }, cancel);   // null: one button (a view, not a choice)
     const aB = alt ? h('button', { class: 'btn', type: 'button', style: { marginRight: 'auto' } }, alt) : null;
     const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'mh2' }, ic ? icon(ic, 18) : null, title), h('div', { class: 'mb' }, body), h('div', { class: 'mf' }, aB, cB, okB));
@@ -166,10 +234,10 @@ export function modal({ title, body, ok = 'OK', cancel = 'Cancel', alt = null, d
     function key(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
       else if (e.key === 'Enter' && document.activeElement !== cB) { e.preventDefault(); e.stopPropagation(); done(true); }
-      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === okB ? cB : okB).focus(); }
+      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === okB && cB ? cB : okB).focus(); }
     }
     okB.onclick = () => done(true);
-    cB.onclick = () => done(false);
+    if (cB) cB.onclick = () => done(false);
     if (aB) aB.onclick = () => done('alt');
     document.addEventListener('keydown', key, true);
     modalOpen = true;

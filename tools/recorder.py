@@ -40,6 +40,8 @@ IDLE_DEEP_EVERY_S = 60.0
 CHANGE_DIV = 0.3  # dial change that counts as activity
 CHANGE_N = 0.3  # gauge change that counts as activity
 MIN_FREE_GB = 5.0  # below this, rows are still written but images stop
+# "recording" in health(): an image was written within the longest gap the idle sampling leaves
+RECORDING_FRESH_S = IDLE_DEEP_EVERY_S + 5.0
 DISK_CHECK_S = 10.0
 
 FIELDS = ["idx", "t", "cx", "cy", "R", "angle", "conf", "div", "status", "center_div", "shift_px",
@@ -63,6 +65,7 @@ class Recorder:
         self._ref: tuple[float | None, float | None] = (None, None)
         self.idle_skipped = 0
         self.images_paused = False
+        self._last_image: float | None = None  # time.monotonic() of the last image written
         self._disk_checked = 0.0
         self._chunk: tuple[float, Path, object, csv.DictWriter] | None = None
         self._stop = threading.Event()
@@ -163,6 +166,7 @@ class Recorder:
             self._last_full = f.t
             cv2.imwrite(str(folder / "full" / f"{f.idx:07d}.jpg"), cv2.resize(g, None, fx=0.5, fy=0.5),
                         [cv2.IMWRITE_JPEG_QUALITY, 80])
+        self._last_image = time.monotonic()
         w.writerow({**d, **ctx, "crop_x0": x0, "crop_y0": y0, "gauge_crop_x0": gx0, "gauge_crop_y0": gy0,
                     "dropped": self.dropped})
         fh.flush()
@@ -174,8 +178,15 @@ class Recorder:
         if self._chunk is not None:
             self._chunk[2].close()
 
+    def recording(self, now: float | None = None) -> bool:
+        """True while camera frames are being kept: the writer runs, images are not paused for disk,
+        and one was written within the idle sampling's longest gap (the status bar's REC)."""
+        if self._stop.is_set() or not self._thread.is_alive() or self.images_paused or self._last_image is None:
+            return False
+        return (time.monotonic() if now is None else now) - self._last_image <= RECORDING_FRESH_S
+
     def health(self) -> dict:
-        return {"written": self.written, "dropped": self.dropped, "queued": self.q.qsize(),
+        return {"recording": self.recording(), "written": self.written, "dropped": self.dropped, "queued": self.q.qsize(),
                 "idle_skipped": self.idle_skipped, "images_paused": self.images_paused,
                 "error": self.error, "folder": str(self._chunk[1]) if self._chunk else None}
 

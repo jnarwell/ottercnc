@@ -98,10 +98,13 @@ Tools (read-only ones are annotated `readOnlyHint`):
 | `studio_jobs`, `studio_load_job`, `studio_set_air_offset`, `studio_job_check`, `studio_job_path` | jobs and their pre-check / toolpath | no |
 | `studio_demos`, `studio_plan_move`, `studio_plan_demo` | plans with path, time, bbox, refusals | no |
 | `studio_simulate_job`, `studio_simulation` | dry-run a job on a fresh simulated machine | no |
-| `studio_request_motion` | **creates an approval request** (home, unlock, jog, move, demo, job.run, job.continue, motion.resume, motion.feed) | only after a person approves |
-| `studio_request_change` | **creates an approval request** for a change that moves no axis: restore the last work zero, add or remove a keep-out zone, change the machine's configuration | only after a person approves |
+| `studio_request_motion` | **creates an approval request** (home, unlock, jog, move, demo, job.run, job.resume, job.continue, motion.resume, motion.feed). `job.resume` resumes a stopped run in place (the stop card's Resume: travel-limit margin and air gap checked; a real cut's card carries the person's two ticks, router on and tool and stock untouched) | only after a person approves |
+| `studio_request_change` | **creates an approval request** for a change that moves no axis: restore the last work zero, add or remove a keep-out zone, change the machine's configuration, save a job's Haas program to the USB stick or Net Share (`haas.save`) | only after a person approves |
 | `studio_connect`, `studio_unload_job`, `studio_positions_edit`, `studio_stops` | connect (disconnecting stays the person's), unload the program, save or delete a named position, the recorded stops | no |
-| `studio_plan_job`, `studio_write_program`, `studio_plan_details` | the Plan step's Plan it (setup 1, Fastest / Balanced / Safest, recorded in the job), the Setup step's program writing and loading, a plan's details | no |
+| `studio_plan_job`, `studio_write_program`, `studio_plan_details` | the Plan step's Plan it (any setup with `setup=`, the soft jaws and setup 2 included; Fastest / Balanced / Safest, recorded in the job), the Setup step's program writing and loading (written, not loaded, on a Haas), a plan's details | no |
+| `studio_part_import` | an SVG, DXF or STL file into a part, read by the open OtterCNC window with the Part step's own readers (agentapi/page_relay.py); `job=` posts it as the job's part | no |
+| `studio_haas` | a Haas: its status, what its control reports, and the program preview a save would write (OtterCNC never moves a Haas; the control's tool table is `studio_tool_library` with `machine_id`) | no |
+| `studio_wait` | waits for a job run, simulation, test, task or approval to end (long polls of GET /api/agent/wait), and answers early when the run waits for the person | no |
 | `studio_get_more` | Machines > Get more from this machine | no |
 | `studio_approval_status`, `studio_list_approvals` | the decision, result or error (long-poll with `wait_s`) | no |
 | `studio_hold`, `studio_stop` | feed hold; STOP (always allowed: the safe direction) | stops |

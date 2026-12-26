@@ -46,8 +46,8 @@ class LearnTest:
     risk: str
     cuts_metal: bool
     sim_ok: bool  # the whole test runs on the simulator (SimGrbl + SimBench / simaudio), to Review. False
-    # where the simulator has no model of the instrument or the result: the force gauge (no simulated
-    # gauge display) and the cutting tests (no simulated plate to measure)
+    # where the simulator has no model of the instrument or the result: the cutting tests (no simulated
+    # plate to measure). The force gauge and the probe have simulated ones (sim.SimGauge, sim.SimProbe)
     prereqs: tuple[str, ...]
     builder: str  # "<module>.<function>" this test is built from (documentation + build())
     analysis: str  # key in learn.analyses.ANALYSES
@@ -255,14 +255,14 @@ TESTS: tuple[LearnTest, ...] = (
         ("stiffness_y_n_per_mm",),
         "How far the tool moves under cutting force; it sets every finishing feed.",
         ("force_gauge", "pin_quarter", "camera"), _gauge_setup("Y"),
-        12, "medium", False, False, ("controller-settings",), "gaugetest.GaugeTest (G2; G3 with a dial on the nut)",
+        12, "medium", False, True, ("controller-settings",), "gaugetest.GaugeTest (G2; G3 with a dial on the nut)",
         "stiffness_y"),
     LearnTest(
         "stiffness-x", "Stiffness at the tool on X (force gauge)",
         ("stiffness_x_n_per_mm",),
         "How far the tool moves under cutting force; it sets every finishing feed.",
         ("force_gauge", "pin_quarter", "camera"), _gauge_setup("X"),
-        12, "medium", False, False, ("controller-settings",), "gaugetest.GaugeTest on X (G2)", "stiffness_x"),
+        12, "medium", False, True, ("controller-settings",), "gaugetest.GaugeTest on X (G2)", "stiffness_x"),
     LearnTest(
         "deflection-tool", "Deflection at the bit per newton",
         ("deflection_tool_mm_per_n",),
@@ -317,21 +317,21 @@ TESTS: tuple[LearnTest, ...] = (
         ("surface_tilt_mm_per_m", "surface_residual_mm"),
         "How far the surface is from flat: a re-zero or shim fixes tilt, a height map fixes the rest.",
         ("touch_plate",), _probe_setup((_s("Probe clip on the bit, plate surface clean", "probe.clip"),)),
-        15, "low", False, False, ("travel-check",), "prior_art.heightmap.plan_grid + probe_plan + plane",
+        15, "low", False, True, ("travel-check",), "probetest.ProbeRun: prior_art.heightmap.plan_grid + probe_plan + plane",
         "surface_map", kinds=("router", "mill")),
     LearnTest(
         "probe-repeatability", "Touch-probe repeatability and the plate as the machine sees it",
         ("probe_repeat_um", "probe_plate_mm"),
         "How much probed zeros scatter, and the plate thickness the Z zero uses.",
         ("touch_plate", "micrometer"), _probe_setup((_s("Plate on the stock top, clip on the bit", "probe.plate"),)),
-        8, "low", False, False, (), "prior_art.probing.probe_plan (10 two-stage touches)", "probe_repeatability",
+        8, "low", False, True, (), "probetest.ProbeRun: prior_art.probing.probe_plan (10 two-stage touches)", "probe_repeatability",
         kinds=("router", "mill")),
     LearnTest(
         "tool-length-sensor", "Tool-length sensor: repeatability and sign of the offset",
         ("tool_sensor_repeat_um",),
         "After a tool change, Z zero moves by the length difference; a wrong sign doubles the error.",
         ("tool_sensor", "calipers", "tool_102", "tool_201"), _probe_setup(),
-        12, "low", False, False, ("probe-repeatability",), "prior_art.probing.ToolSetter (A, B, 5 repeats each)",
+        12, "low", False, True, ("probe-repeatability",), "probetest.ProbeRun: prior_art.probing.ToolSetter (A, B, 5 repeats each)",
         "tool_length_sensor", kinds=("router", "mill")),
     LearnTest(
         "spindle-tram", "Is the spindle square to the table? (tram)",
@@ -616,9 +616,10 @@ FORMS: dict[str, dict] = {
                     "columns": ["slot", "chatter Hz"]}],
         "result": lambda v, job=None: _ladder_result(v, job, flutes=3)},
     "steel-ladder": {
-        "intro": "After the cut (or the row it stopped at), add the chatter pitch for any slot that sang, "
-                 "from the job's sound panel. Slots are numbered front row first, left to right.",
-        "fields": [{"key": "onsets", "label": "Slots that chattered", "kind": "rows", "min": 1,
+        "intro": "After the cut (or the row it stopped at), add the chatter pitch for each slot that sang, "
+                 "from the job's sound panel; a chatter line needs at least three. Slots are numbered front row "
+                 "first, left to right.",
+        "fields": [{"key": "onsets", "label": "Slots that chattered", "kind": "rows", "min": 3,
                     "columns": ["slot", "chatter Hz"]}],
         "result": lambda v, job=None: _ladder_result(v, job, flutes=3)},
 }
@@ -791,7 +792,7 @@ def build(test_id: str, ctx: dict | None = None) -> dict:
         why = probe_why()
         if why:
             return {"kind": "refused", "why": why}
-        raise KeyError(f"{test_id}: probe executor not in this build")
+        return {"kind": "probe", "module": "probetest.ProbeRun", "test": test_id}
     if test_id in ("spindle-tram", "surfacing-pass"):
         return {"kind": "operator", "steps": ["tram: dial at 0/90/180/270 deg on the arm, router off"]
                 if test_id == "spindle-tram" else ["generate a facing job; it must pass prior_art.joblint.lint",
@@ -864,6 +865,17 @@ def plan_check(test_id: str, ctx: dict | None = None) -> dict:
         return {"ok": True, "kind": "jobs", "runs": len(b["runs"])}
     if b["kind"] == "refused":
         return {"ok": False, "kind": "refused", "error": b["why"]}
+    if b["kind"] == "probe":  # every probe and back-off line passes the routine's own policy
+        import probetest as PT
+        from policy import Policy, Refused
+        from prior_art import probing
+        pol = Policy(PT.LIMITS, allow_probe=True)
+        try:
+            for ln in probing.probe_plan("Z", -1, PT.SEEK_MM, fast=PT.FAST, slow=PT.SLOW, backoff_mm=PT.BACKOFF_MM):
+                pol.check(ln)
+        except Refused as exc:
+            return {"ok": False, "kind": "probe", "error": str(exc)}
+        return {"ok": True, "kind": "probe"}
     return {"ok": True, "kind": b["kind"]}
 
 

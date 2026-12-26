@@ -313,7 +313,22 @@ class App:
     def start_camera(self) -> None:
         self.cam.start(self.runs / "video" if self.record else None)
 
+    def _aim(self, view: str) -> None:
+        """--sim: the simulated person points the camera at the instrument a lock asks for (the dial
+        or the force gauge's display, sim.SimBench.aim); then a frame of it is waited for."""
+        bench = getattr(self, "sim_bench", None)
+        if bench is not None and getattr(bench, "view", view) != view:
+            bench.aim(view)
+            t0 = time.time()
+            while time.time() - t0 < 1.0:
+                f = self.cam.latest()
+                if f is not None and f.t > t0 + 0.05:
+                    break
+                time.sleep(0.02)
+
     def relock(self, body: dict) -> dict:
+        if "x" not in body:
+            self._aim("dial")
         f = self.cam.latest()
         if f is None:
             raise SafetyAbort("no camera frames")
@@ -333,6 +348,7 @@ class App:
                 "centre": self.meter.recentre_note}
 
     def gauge_lock(self) -> dict:
+        self._aim("gauge")
         f = self.cam.latest()
         if f is None:
             raise SafetyAbort("no camera frames")
@@ -424,7 +440,7 @@ class App:
         self._answer = {"value": v}
         bench = getattr(self, "sim_bench", None)
         if bench is not None:  # --sim: the simulated person does what the prompt asked
-            bench.operator(self.prompt["text"])
+            bench.operator(self.prompt["text"], v if self.prompt["field"] else None)
         self._answered.set()
 
     # ---- suites
@@ -1031,6 +1047,9 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
             shutil.copytree(ROOT / "machines", sim_machines)   # the sim never edits the real profiles
         app.machines_root = sim_machines
         app.sim_bench = bench   # the simulated person answers prompts through it (sim.SimBench.operator)
+        if "--portd" not in argv and "--ideal" not in argv:
+            import service as _service   # the simulated controller's probe input is wired (sim.SimProbe)
+            _service.wire_sim_probe()
         from agentapi import simjobs   # posts go to sim-runs/jobs; the real jobs are listed read-only
         simjobs.setup(app, JOBS_ROOT, ROOT / "sim-runs" / "jobs")
         if "--no-mic" not in argv:

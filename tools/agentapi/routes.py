@@ -11,6 +11,7 @@ as before.
 New routes (see docs/API.md):
   GET  /api/agent                      capabilities: gated actions, routes, namespaces
   GET  /api/agent/status               compact status (twin state + job + pending approvals)
+  GET  /api/agent/wait?for=&id=&timeout_s=  one long poll until a job, simulation, test, task or approval ends (waits.py)
   GET  /api/approvals[?status=]        approval cards, newest first
   GET  /api/approvals/events           SSE stream: the pending list on every change
   GET  /api/approvals/<id>[?wait=s]    one card; wait = long-poll until it leaves pending
@@ -24,6 +25,9 @@ New routes (see docs/API.md):
   *    /api/learn/*, /api/intent/*     delegated to learn.api / intent.api when installed
   *    /api/cam/docs[/<name>]           CAM documents (intent.camdocs): GET, PUT, DELETE
   GET  /api/tools                       the tool library (intent.toolsapi, from cam/tools.py)
+  POST /api/page/import                {name, data_b64, thickness_mm?, units?}: an SVG, DXF or STL read by the
+                                       open OtterCNC window's own importers (page_relay.py); /api/page/work and
+                                       /api/page/result are the page's side
   *    /api/setup/*                     the open setup page and an agent (setup_relay.py): status, act, help;
                                        an agent never starts motion, approves or confirms for the person there
 """
@@ -36,7 +40,7 @@ from urllib.parse import parse_qs
 
 from . import actions as _actions  # noqa: F401 - registers the gated actions
 from . import sessions
-from . import setup_relay
+from . import page_relay, setup_relay
 from .approvals import ApprovalError, ApprovalStore, NotFound, PENDING, actions, state_hash
 from .simulate import SimRefused, Simulations
 
@@ -87,6 +91,7 @@ class Router:
         self.approvals = ApprovalStore()
         self.sims = Simulations()
         self.setup = setup_relay.SetupRelay()
+        self.page = page_relay.PageRelay()
 
     def get(self, h, path: str, query: str) -> bool:
         """True if the route was ours (and answered)."""
@@ -126,6 +131,12 @@ class Router:
             h._json(200, self.capabilities())
         elif path == "/api/agent/status":
             h._json(200, self.status())
+        elif path == "/api/agent/wait":
+            from . import waits
+            try:
+                h._json(200, waits.wait(self, q.get("for", ""), q.get("id") or None, float(q.get("timeout_s", 30))))
+            except waits.WaitError as exc:
+                h._json(404 if str(exc).startswith("no ") else 400, {"error": str(exc)})
         elif path == "/api/approvals":
             st = q.get("status")
             h._json(200, {"version": self.approvals.version,
@@ -160,6 +171,9 @@ class Router:
         elif path.startswith("/api/setup/"):
             if not setup_relay.handle_get(self.setup, h, path, q, agent_name(h)):
                 h._json(404, {"error": "not found"})
+        elif path.startswith("/api/page/"):
+            if not page_relay.handle_get(self.page, h, path, q, agent_name(h)):
+                h._json(404, {"error": "not found"})
         elif path == "/api/simulate":
             h._json(200, {"simulations": self.sims.list()})
         elif path.startswith("/api/simulate/"):
@@ -190,6 +204,9 @@ class Router:
             self._decide(h, agent, aid, verb, body if isinstance(body, dict) else {})
         elif path.startswith("/api/setup/"):
             if not setup_relay.handle_post(self.setup, self.app, h, path, body, agent):
+                h._json(404, {"error": "not found"})
+        elif path.startswith("/api/page/"):
+            if not page_relay.handle_post(self.page, h, path, body, agent):
                 h._json(404, {"error": "not found"})
         elif path == "/api/simulate":
             try:

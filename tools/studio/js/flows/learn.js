@@ -31,7 +31,9 @@ const DONE = new Set(['done', 'aborted', 'failed']);
 const MACHINE_CHECKS = new Set(['idle', 'homed', 'connected']);
 const PATH_CHECKS = new Set(['path_clear', 'clear_travel']);
 const SPOT_PAGES = /^(dial\.mount|gauge\.mount|dial\.on_bit|block\.)/;
-const Z_SPOT_BELOW_TOP = 20;      // mm below the top of Z for the test spot (pin in reach of a dial on the table)
+const Z_SPOT_BELOW_TOP = 20;
+const PROBE_TESTS = /^(surface-map|probe-repeatability|tool-length-sensor)$/;
+const PROBE_START_ABOVE = 10;     // mm above the plate or sensor top where a probe test starts (probetest.SEEK_MM looks 20 down)      // mm below the top of Z for the test spot (pin in reach of a dial on the table)
 // the travel check's distances and feeds come from the catalog (learn/catalog.py TRAVEL_VERIFY); these are
 // only what a catalog without them would mean
 const TRAVEL_VERIFY = { short_mm: 10, margin_mm: 5, feed_xy: 1000, feed_z: 300 };
@@ -106,10 +108,14 @@ export function testSpot(t, env) {
   const onX = /-x$/.test(t.id) || t.id === 'deflection-tool';
   const block = /^scale-/.test(t.id);
   const z = box ? box.z[1] - Z_SPOT_BELOW_TOP : -20;
-  const hint = h && (onX ? h.dial_x : h.dial_y);
-  if (hint && /^(lost-motion|scale-[xy])/.test(t.id)) {
+  if (PROBE_TESTS.test(t.id)) {   // above the plate or the sensor; only the simulator knows where they are
+    const p = h && (t.id === 'tool-length-sensor' ? h.sensor : h.plate);
+    return p ? { at: [p.at[0], p.at[1], +(p.top_z + PROBE_START_ABOVE).toFixed(3)], mark: null, sim: true, probe: true } : null;
+  }
+  const hint = h && (/^stiffness/.test(t.id) ? (onX ? h.gauge_x : h.gauge_y) : (onX ? h.dial_x : h.dial_y));
+  if (hint && /^(lost-motion|scale-[xy]|stiffness)/.test(t.id)) {
     const p = block && hint.pin_block ? hint.pin_block : hint.pin;
-    return { at: [p[0], p[1], z], mark: [hint.tip[0], hint.tip[1], z], along: onX ? 'x' : 'y', sim: true };
+    return { at: [p[0], p[1], z], mark: [hint.tip[0], hint.tip[1], z], along: onX ? 'x' : 'y', sim: true, gauge: /^stiffness/.test(t.id) };
   }
   if (t.id === 'motion-timing') {
     const x = box ? box.x[1] - 100 : -100, y = box ? box.y[1] - 100 : -100;
@@ -148,7 +154,13 @@ export function learnPages(t, env) {
     pages.push({ id: 'blocked', title: 'This test cannot run yet', line: env.blocked, visual: { icon: 'fl-info' }, next: 'Close' });
     return pages;
   }
-  if (kind === 'probe') {
+  if (env.hint && !t.sim_ok && (kind === 'suite' || kind === 'observe')) {   // the simulator has no model of this instrument (catalog sim_ok)
+    pages.push({ id: 'blocked', title: 'This test needs the real machine', line: t.id === 'deflection-tool'
+      ? 'You push the bit by hand with the force gauge, and the simulator has no hand or bit to bend: run it on your machine.'
+      : 'The simulator has no model of what this test measures: run it on your machine.', visual: { icon: 'fl-info' }, next: 'Close' });
+    return pages;
+  }
+  if (kind === 'probe' && !env.probe) {
     pages.push({ id: 'blocked', title: 'This test needs a probe', line: 'Probing is off in this version of OtterCNC, so this test cannot run yet.', visual: { icon: 'fl-target' }, next: 'Close' });
     return pages;
   }
@@ -222,7 +234,14 @@ export function learnPages(t, env) {
   }
 
   // 5. the run
-  const runsOnMachine = kind === 'suite' || kind === 'gauge' || kind === 'observe';
+  if (kind === 'probe') {   // the tool over the plate or the sensor: the wizard moves it there where it knows the spot
+    const spot = testSpot(t, env);
+    const where = t.id === 'tool-length-sensor' ? 'the tool-length sensor' : 'the plate';
+    if (spot) movePage(t, env, page, A, skip);
+    else page({ id: 'over', title: `Jog the tool over ${where}`, line: `In Control, about ${PROBE_START_ABOVE} mm above it; the test probes straight down from there.`,
+      visual: { icon: 'fl-target' }, action: { kind: 'confirm', ok: 'It is there' } });
+  }
+  const runsOnMachine = kind === 'suite' || kind === 'gauge' || kind === 'observe' || kind === 'probe';
   if (runsOnMachine) {
     page({ id: 'start', title: t.moves ? 'Is the path clear?' : 'Ready to start', line: t.moves ? `${moveWords(t)} keep hands off the machine until it stops.`
       : 'The test asks you for each step as it goes; nothing moves.', visual: { icon: t.moves ? 'fl-shield-checkmark' : 'fl-pulse' },
@@ -278,13 +297,18 @@ function approachSteps(setup) { return setup.filter(s => s.illustration === 'dia
 function moveWords(t) {
   if (/^lost-motion|^scale-[xy]/.test(t.id)) return 'The pin moves a few millimetres into the dial and back;';
   if (/^stiffness/.test(t.id)) return 'The pin pushes into the gauge up to 50 N;';
+  if (t.id === 'surface-map') return 'The tool probes a grid of points on the plate;';
+  if (PROBE_TESTS.test(t.id)) return 'The tool probes straight down, slowly, several times;';
   if (t.id === 'motion-timing') return 'The axes move fast around this spot;';
   return 'The machine moves for this test;';
 }
 
 function movePage(t, env, page, A, skip) {
   const spot = testSpot(t, env);
-  page({ id: 'move', title: 'Moving to the test spot', line: spot.sim ? 'In the simulator the dial is already on the table; the pin goes 1 mm from its tip.' : 'Stay clear of the machine until it stops.',
+  const simLine = spot.probe ? `In the simulator the ${t.id === 'tool-length-sensor' ? 'sensor' : 'plate'} is already on the table; the tool goes ${PROBE_START_ABOVE} mm above it.`
+    : spot.gauge ? 'In the simulator the gauge is already on the table; the pin goes just short of its tip.'
+      : 'In the simulator the dial is already on the table; the pin goes 1 mm from its tip.';
+  page({ id: 'move', title: 'Moving to the test spot', line: spot.sim ? simLine : 'Stay clear of the machine until it stops.',
     visual: { icon: 'fl-arrow-move' }, later: skip, moves: true,
     action: { kind: 'run', working: 'Moving to the test spot…', done: 'At the test spot.', doneMs: 600, stoppedText: 'Stopped. Try again re-arms the machine and moves again.',
       run: ctx => A.moveTo(ctx, spot.at), onCancel: ctx => A.stopMotion(ctx) } });
@@ -295,7 +319,7 @@ function waitPage(s, t, page, A, skip, env = {}) {
   const base = { id: `s${s.i}`, later: skip };
   if (c.id === 'dial_lock' || c.id === 'gauge_readable') {
     const dial = c.id === 'dial_lock';
-    const noSimGauge = !dial && env.hint && !t.sim_ok;   // the simulator draws a dial, never a force gauge display
+    const noSimGauge = !dial && env.hint && !t.sim_ok;   // a simulator with no model of the gauge (sim.SimGauge) has no display to read
     page({ ...base, title: dial ? 'Point the camera at the dial' : 'Point the camera at the gauge display', line: dial ? 'The whole dial face in the picture; this page goes on once OtterCNC reads the needle.'
       : 'The whole display in the picture; this page goes on once OtterCNC reads the number.',
     visual: { camera: el => cameraView(el) },
@@ -313,7 +337,7 @@ function waitPage(s, t, page, A, skip, env = {}) {
   }
   const words = {
     work_zero: ['Set work zero', `${s.text.replace(/^Work zero/, 'In Control, zero')}; this page goes on once it is set.`, 'fl-target'],
-    probe_configured: ['Set up the probe', 'Probing is off in this version of OtterCNC.', 'fl-target'],
+    probe_configured: ['Is the probe wired?', 'The probe input on the controller; this page goes on once OtterCNC sees it.', 'fl-target'],
     haas_answering: ['Reaching the Haas', 'OtterCNC reads it over the network; this page goes on once it answers.', 'fl-globe'],
     haas_cutting: ['Run one of your programs', 'Run a program OtterCNC wrote as you normally would; this page goes on once it has seen it cut.', 'fl-pulse'],
   }[c.id] || [up(s.text), 'This page goes on by itself once OtterCNC sees it.', 'fl-checkmark'];
@@ -694,6 +718,7 @@ export async function openLearnTest(app, mid, testId, { onEnd } = {}) {
   const twin = tw.ok ? tw.data : {};
   const env = {
     owned: new Set([...((app.settings() || {}).equipment || [])]), twin, box: twin.box || null, hint: ob.ok ? ob.data.sim : null,
+    probe: !!(ob.ok && (ob.data.observations || {}).probe_configured),
     blocked, other: open && open.test_id !== testId ? title(open.test_id) : '', resume, travel: travelKnown(pr.data),
   };
   env.act = learnActions(app, mid, t, S);

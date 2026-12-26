@@ -166,7 +166,8 @@ def test_the_haas_program_reads_as_a_machinist_expects(program):
         assert re.fullmatch(r"G00 G90 G54 X-?\d+\.\d{4} Y-?\d+\.\d{4}", b[2]), b[2]
         assert re.fullmatch(r"S\d+ M03", b[3]) and 0 < int(b[3][1:].split()[0]) <= 8100
         assert re.fullmatch(rf"G43 H{n:02d} Z\d+\.\d{{4}} M08", b[4]), b[4]  # H matches T
-        assert b[-4:] == ["M09", "M05", "G28 G91 Z0.", "G90"]
+        end = b[:-1] if b is not blocks[-1] else b   # an optional stop (M01) before every tool change
+        assert end[-4:] == ["M09", "M05", "G28 G91 Z0.", "G90"] and (b is blocks[-1] or b[-1] == "M01")
         assert not any(re.search(r"\bG4[12]\b", ln) for ln in b)  # tool-centre paths: no D offsets to set
     # the holes: spotted, then drilled, each with a canned cycle (no helix milling for them)
     assert "(T7 3/8 IN - SPOT DRILL 4 HOLES)" in lines and "(T8 6.6 MM - DRILL 4 HOLES)" in lines

@@ -21,9 +21,19 @@ export function tolUnit() {
 export function lenUnit() {
   try { return globalThis.localStorage && globalThis.localStorage.getItem('studio.units') === 'in' ? 'in' : 'mm'; } catch { return 'mm'; }
 }
-/** a length in mm, in a tolerance unit: fmtTol(0.015, 'µm') = "15 µm" */
+/** an inch value with the precision it has: four places at most, trailing zeros dropped down to
+ *  three (inchText(0.004) = "0.004", inchText(0.0005) = "0.0005", inchText(1) = "1.000"); fewer
+ *  places asked for are kept as asked */
+export function inchText(v, digits = 4) {
+  const t = (+v).toFixed(digits);
+  if (digits <= 3) return t;
+  const [i, f] = t.split('.');
+  const kept = f.replace(/0+$/, '');
+  return `${i}.${kept.padEnd(3, '0')}`.replace(/^-(0\.0+)$/, '$1');
+}
+/** a length in mm, in a tolerance unit: fmtTol(0.015, 'µm') = "15 µm", fmtTol(0.1016, 'in') = "0.004 in" */
 export const fmtTol = (mm, unit = tolUnit(), { sign = false } = {}) => {
-  const v = fromBase(mm, unit), t = v.toFixed(unitDigits(unit));
+  const v = fromBase(mm, unit), t = unit === 'in' ? inchText(v, unitDigits(unit)) : v.toFixed(unitDigits(unit));
   return `${sign && v > 0 ? '+' : ''}${t} ${unit}`;
 };
 
@@ -39,16 +49,21 @@ export function deadlineWords(d, today = new Date()) {
 }
 
 // Lengths on a job (blank, plate, positions, sizes, depths): stored in mm, shown in the person's
-// units (Settings > Units). mmDigits is the precision in mm; inches get two more.
+// units (Settings > Units). mmDigits is the precision in mm; inches get two more, at most four, and
+// a fourth place shows only when the value has one (inchText).
 export const LEN_SCALE = { mm: 1, in: 25.4 };
 export const lenDigits = (unit, mmDigits = 2) => (unit === 'in' ? Math.min(4, mmDigits + 2) : mmDigits);
 /** a length in mm as a number string in `unit`: fmtLen(25.4, 'in', 1) = "1.000" */
-export const fmtLen = (mm, unit = 'mm', mmDigits = 2) => (mm == null || !Number.isFinite(+mm) ? '-' : (+mm / (LEN_SCALE[unit] || 1)).toFixed(lenDigits(unit, mmDigits)));
+export const fmtLen = (mm, unit = 'mm', mmDigits = 2) => (mm == null || !Number.isFinite(+mm) ? '-'
+  : unit === 'in' ? inchText(+mm / 25.4, lenDigits(unit, mmDigits)) : (+mm / (LEN_SCALE[unit] || 1)).toFixed(lenDigits(unit, mmDigits)));
 /** the same with its unit: "1.000 in" */
 export const lenText = (mm, unit = 'mm', mmDigits = 2) => `${fmtLen(mm, unit, mmDigits)} ${unit}`;
 /** the starting plate (width, depth, thickness in mm) in round stock sizes of each unit */
 export const PLATE_DEFAULT = { mm: [80, 50, 6], in: [76.2, 50.8, 6.35] };
 /** a few lengths as "W × D × T unit" */
+/** planner text in the shop's units: "rough+finish 0.1 mm" reads "rough+finish 0.0039 in" in an inch shop */
+export const mmInText = (s, unit = lenUnit()) => (unit === 'in'
+  ? String(s).replace(/(\d+(?:\.\d+)?) ?mm\b/g, (_, v) => lenText(+v, 'in', 2)) : String(s));
 export const sizeText = (mms, unit = 'mm', mmDigits = 1) => `${mms.map(v => fmtLen(v, unit, mmDigits)).join(' × ')} ${unit}`;
 /** an arrow-key step in the unit shown, from the step in mm */
 export const lenStep = (unit, mmStep) => (unit === 'in' ? (mmStep >= 1 ? 0.1 : mmStep >= 0.5 ? 0.02 : mmStep >= 0.1 ? 0.005 : 0.001) : mmStep);

@@ -11,6 +11,8 @@ to the controller itself.
                real needs the human's confirm that the router is on and the plate clamped)
   job.continue continue after an M0 pause in the job
   motion.resume resume after a feed hold
+  job.resume   resume the loaded job at a line: after a STOP (the Cut page's stop card) or at a chosen
+               line (Control's Resume at line); the same re-entry, margins and confirmations
 """
 from __future__ import annotations
 
@@ -286,6 +288,96 @@ def _resume_execute(app, params: dict, body: dict) -> dict:
     return {"resumed": True, "at": time.time()}
 
 
+# ---------------------------------------------------------------- resume at a line (after a STOP, or a chosen line)
+UNTOUCHED_CONFIRM = "The tool and the stock were not touched since the stop (real cut resume)."
+
+
+def _resume_line_args(app, params: dict) -> dict:
+    """{mode, from_line, after_stop, comp}: the stop card's offer when one stands for the loaded job
+    (its mode and line unless given), else Control's Resume at line (mode and from_line needed)."""
+    jobs = app.jobs
+    if jobs.job is None:
+        raise ActionRefused("no job loaded")
+    offer = jobs.stop_offer()
+    mode, line = params.get("mode"), params.get("from_line")
+    if line is not None and (isinstance(line, bool) or not isinstance(line, (int, float)) or line != int(line) or line < 1):
+        raise ActionRefused("from_line: a job.nc line number (1 or more)")
+    comp = params.get("comp")
+    if comp is not None and not isinstance(comp, bool):
+        raise ActionRefused("comp: true, false or absent (the job's default)")
+    if offer is not None and params.get("after_stop", True) is not False:
+        if mode is not None and mode != offer["mode"]:
+            raise ActionRefused(f"the stop was in the {offer['mode']} cut: resume it as {offer['mode']}, or pass "
+                                f"after_stop false to start a fresh run at a line")
+        line = int(line) if line is not None else offer["line"]
+        if not line:
+            raise ActionRefused("it stopped before the first line of the program: run it from the beginning (job.run)")
+        return {"mode": offer["mode"], "from_line": line, "after_stop": offer["stop_id"], "comp": comp}
+    if mode not in ("air", "real"):
+        raise ActionRefused("mode: 'air' or 'real' (no stop to resume: this resumes the program at from_line)")
+    if line is None:
+        raise ActionRefused("from_line: which job.nc line to resume at (studio_job_path, or the ops list)")
+    return {"mode": mode, "from_line": int(line), "after_stop": None, "comp": comp}
+
+
+def _job_resume_state(app, params: dict) -> dict:
+    st = machine_state(app)
+    offer = app.jobs.stop_offer()
+    return st | {"stop": None if offer is None else offer["stop_id"]}
+
+
+def _job_resume_preview(app, params: dict) -> Preview:
+    from jobrun import JobRefused
+    a = _resume_line_args(app, params)
+    _busy_guard(app)
+    jobs = app.jobs
+    if jobs.running():
+        raise ActionRefused("a job or move is running")
+    mode, line, stop = a["mode"], a["from_line"], a["after_stop"]
+    real = mode == "real"
+    carried = None
+    try:
+        if stop is not None:  # the stop's own rules (jobrun._resume_after): same job, position, zero, air gap
+            carried = jobs._resume_after(stop, mode, line, untouched=True)  # untouched: the person ticks it on the card
+        use_comp = jobs.want_comp(a["comp"])
+        plan, region = jobs.plan(mode, use_comp, line)  # the runner's resume plan: retract, XY, (router), plunge
+        if carried is not None:
+            jobs._resume_edge(carried, line, mode)  # in place (no home since): travel-limit and air-gap margins
+    except JobRefused as exc:
+        raise ActionRefused(str(exc)) from None
+    if real:
+        status = jobs.status()
+        if not (status.get("air_done") or (status.get("carried") or {}).get("air_done")):
+            raise ActionRefused("air cut first: there is no air cut of this program at this work zero yet")
+    summary = [f"{'REAL CUT' if real else 'air cut'} of {jobs.job.id} resumed at line {line}: {len(plan.lines)} lines, "
+               f"~{plan.est_s:.0f} s",
+               "Z up to the job's clear height, XY over the entry point, "
+               + ("a pause until the person says the router is on, " if real else "")
+               + "then down at the job's plunge feed and on from that line",
+               f"MPos X {plan.lo[0]:.2f}..{plan.hi[0]:.2f}  Y {plan.lo[1]:.2f}..{plan.hi[1]:.2f}  "
+               f"Z {plan.lo[2]:.2f}..{plan.hi[2]:.2f} (allowed: {region.why})"]
+    if stop is not None:
+        summary.append(f"after the stop {stop}" + ("" if real else f", {jobs.air_mm:g} mm above the work"))
+    confirms = (("confirm", REAL_CONFIRM),) + ((("untouched", UNTOUCHED_CONFIRM),) if stop is not None else ()) if real else ()
+    detail = {"job_id": jobs.job.id, "mode": mode, "from_line": line, "after_stop": stop, "lines": len(plan.lines),
+              "est_s": round(plan.est_s), "path": job_path_preview(plan), "bbox": {"lo": list(plan.lo), "hi": list(plan.hi)},
+              "region": region.why, "air_mm": jobs.air_mm if not real else None, "spindle": real,
+              "max_feed": max((st.feed for st in plan.steps if st.kind == "move"), default=0)}
+    return Preview(f"Resume {'the REAL CUT' if real else 'the air cut'} of {jobs.job.id} at line {line}", tuple(summary),
+                   detail, digest([a, stop, plan.lines]), needs_confirm=real,
+                   confirm_text=" ".join(t for _, t in confirms) if real else None, confirms=confirms)
+
+
+def _job_resume_execute(app, params: dict, body: dict) -> dict:
+    a = _resume_line_args(app, params)
+    _busy_guard(app)
+    real = a["mode"] == "real"
+    out = app.jobs.start(a["mode"], confirm=body.get("confirm") is True, comp=a["comp"], require_gates=real,
+                         from_line=a["from_line"], after_stop=a["after_stop"], untouched=body.get("untouched") is True)
+    return {"started": True, "mode": a["mode"], "from_line": a["from_line"], "after_stop": a["after_stop"],
+            "progress": out.get("progress")}
+
+
 # ---------------------------------------------------------------- work zero (no motion, but it moves every later cut)
 def _wz_args(params: dict) -> tuple[str, list | None]:
     axes = str(params.get("axes", "")).upper()
@@ -304,7 +396,8 @@ def _wz_preview(app, params: dict) -> Preview:
     cur = {a: app.svc.work_zero.get(a) for a in "XYZ"}
     new = {a: (at["XYZ".index(a)] if a in axes else cur[a]) for a in "XYZ"}
     fmt = lambda z: ", ".join(f"{a} {'unset' if z[a] is None else f'{z[a]:.3f}'}" for a in "XYZ")
-    return Preview(f"Set work zero ({axes.lower()})",
+    ax = list(axes.upper())
+    return Preview(f"Set work zero for {', '.join(ax[:-1]) + ' and ' + ax[-1] if len(ax) > 1 else ax[0]}",
                    (f"now: {fmt(cur)}", f"after: {fmt(new)}", "no motion; every later cut is placed from this zero"),
                    {"axes": axes, "at_mpos": at, "before": cur, "after": new},
                    digest(["workzero", axes, at, cur]))
@@ -335,6 +428,13 @@ register_action(Action("job.run", "Run the loaded job: air or real (real needs t
 register_action(Action("job.continue", "Continue a job waiting at an M0 pause.", _continue_preview,
                        _continue_execute, {}))
 register_action(Action("motion.resume", "Resume a held job or move.", _resume_preview, _resume_execute, {}))
+register_action(Action("job.resume", "Resume the loaded job at a line: after a STOP (the stop card's offer: its mode "
+                       "and line) or at a chosen line. Retract, XY over the entry point, the router prompt on a real "
+                       "cut, then the plunge. A real resume needs the person's two ticks.", _job_resume_preview,
+                       _job_resume_execute,
+                       {"from_line": "job.nc line (default: where it stopped)", "mode": "air|real (default: the stopped run's)",
+                        "after_stop": "bool, default true: resume the stopped run; false = a fresh run from from_line",
+                        "comp": "bool, optional"}, state=_job_resume_state))
 register_action(Action("workzero.set", "Set work zero at the current position or a given MPos. No motion, but every "
                        "later cut is placed from it, so a person approves it.", _wz_preview, _wz_execute,
                        {"axes": "xy|z|xyz", "mpos": "[x, y, z] machine mm, optional (default: where the machine is)"}))
@@ -533,3 +633,101 @@ register_action(Action("machine.configure", "Change the machine's configuration 
                        "and spindle limits follow.", _configure_preview, _configure_execute,
                        {"machine_id": "optional", "key": "library model key", "config": "{axis: option}"},
                        state=_settings_state, ready=_settings_ready))
+
+
+# ---------------------------------------------------------------- a Haas program saved for the control (no motion:
+# OtterCNC never moves a Haas; the machinist loads the file and proves it out). Saving is the person's (haas_api
+# PERSON_ONLY), so an assistant asks for it through an approval, like the machine's other settings.
+HAAS_KEYS = ("job_id", "name", "folder", "number", "units", "work_offset", "tool_map", "rpm", "coolant", "overwrite")
+
+
+def _haas_body(app, params: dict) -> tuple[str, dict]:
+    from controllers import haas_api as HA
+    mid = _machine_id(app, params)
+    if not isinstance(params.get("job_id"), str) or not params["job_id"]:
+        raise ActionRefused("job_id: the job's written program (studio_write_program returns it)")
+    try:
+        ln = HA.load_link(mid, HA._root(app))
+    except Exception as exc:  # noqa: BLE001 - not a Haas: the refusal
+        raise ActionRefused(str(exc)) from None
+    b = {k: params[k] for k in HAAS_KEYS if params.get(k) is not None}
+    b.setdefault("folder", ln.get("save_folder") or "")
+    if not str(b["folder"]).strip():
+        raise ActionRefused("folder: where to save it (the USB stick or the Net Share, a folder this computer can write to)")
+    return mid, b
+
+
+def _haas_state(app, params: dict) -> dict:
+    """A save binds to the machine's link (folder, next program number) and the program's files, not to a router's
+    position: a Haas has none here."""
+    from controllers import haas_api as HA
+    mid = _machine_id(app, params)
+    try:
+        ln = HA.load_link(mid, HA._root(app))
+    except Exception:  # noqa: BLE001
+        ln = {}
+    return {"machine": mid, "next_program": ln.get("next_program"), "save_folder": ln.get("save_folder")}
+
+
+def _haas_ready(action: str, state: dict) -> None:
+    return None  # nothing moves: no homing, connection or watchdog to wait for
+
+
+def _haas_save_preview(app, params: dict) -> Preview:
+    from controllers import haas_api as HA
+    mid, b = _haas_body(app, params)
+    pv = HA.preview(app, mid, b)
+    if not pv.get("ok"):
+        raise ActionRefused(pv.get("error") or "the program cannot be written as it stands")
+    from pathlib import Path
+    target = Path(str(b["folder"])).expanduser() / pv["filename"]
+    lines = [f"writes {pv['filename']} ({pv['lines']} lines, {pv['units']}) to {b['folder']}",
+             "tools: " + ", ".join(f"T{t['number']} {t.get('name') or t['plan_tool']} at {t.get('rpm') or '?'} rpm"
+                                    for t in pv.get("tools") or []),
+             "nothing moves: the machinist loads it at the control and proves it out"]
+    if target.exists():
+        lines.append(f"{pv['filename']} is already there: " + ("it is replaced" if b.get("overwrite") else "refused unless overwrite"))
+    return Preview(f"Save {pv['filename']} for {mid}", tuple(lines),
+                   {"machine_id": mid, "filename": pv["filename"], "folder": b["folder"], "text": pv["text"],
+                    "tools": pv.get("tools"), "units": pv["units"], "exists": target.exists()},
+                   digest(["haas.save", mid, b, pv["text"]]))
+
+
+def _haas_save_execute(app, params: dict, body: dict) -> dict:
+    from controllers import haas_api as HA
+    mid, b = _haas_body(app, params)
+    out = HA.save(app, mid, b)
+    if params.get("job") and out.get("filename"):   # the job records it, as the page's Save for the machine does
+        out["recorded"] = _haas_record(app, str(params["job"]), params.get("setup"), out["filename"])
+    return out
+
+
+def _haas_record(app, job: str, setup: str | None, filename: str) -> str | None:
+    """The saved file into the job's cut record of that setup (job_haas.js save: cut.saved {file, at}); the reason
+    when it cannot be recorded (the file is saved either way)."""
+    import datetime as _dt
+    from intent import camdocs
+    from studioapi import setupview as SV
+    root = camdocs.root_for(app)
+    try:
+        env = camdocs.get(root, job)
+        sid = SV.pick(env["doc"], setup)[1].get("id")
+        j = dict(SV.job_state(env["doc"], sid))
+        at = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+        j["cut"] = {**(j.get("cut") or {}), "saved": {"file": filename, "at": at}}
+        camdocs.put(root, job, SV.with_job_state(env["doc"], sid, j), base_rev=env["rev"], by="studio")
+        return None
+    except (KeyError, FileNotFoundError, camdocs.DocError, camdocs.Conflict) as exc:
+        return f"saved, but not recorded in job {job!r}: {str(exc).strip(chr(39))}"
+
+
+register_action(Action("haas.save", "Save the job's Haas program (O#####.nc) to the USB stick or Net Share folder. No "
+                       "motion: the machinist loads it and proves it out at the control.", _haas_save_preview,
+                       _haas_save_execute,
+                       {"machine_id": "the Haas (default: the machine Control drives)", "job_id": "the written program",
+                        "folder": "where to save (default: the last folder)", "number": "program number (default: the next)",
+                        "units": "inch|mm", "work_offset": "G54..G59", "tool_map": "{plan tool: T number}",
+                        "rpm": "{plan tool: rpm}", "coolant": "flood|...", "overwrite": "bool",
+                        "job": "the job to record the saved file in (its Cut step shows it)",
+                        "setup": "that job's setup (default the first)"},
+                       state=_haas_state, ready=_haas_ready))

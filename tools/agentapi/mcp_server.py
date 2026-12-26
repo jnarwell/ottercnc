@@ -214,8 +214,10 @@ def build(client: Client) -> MCPServer:
         "Use it for anything that moves the machine or cuts, in the order studio_next_step gives (home, then work "
         "zero, then the air cut, then the real cut). action and its params: 'home' | 'unlock' (none) | 'jog' "
         "{axis, dist, feed?} | 'move' {target:{x,y,z}, frame?, feed?, safe_z?} | 'demo' {id, params?} | 'job.run' "
-        "{mode:'air'|'real', comp?, gov?, gov_db?, job_id?} | 'job.continue' | 'motion.resume' (none) | "
-        "'motion.feed' {pct} (the running program's feed override). Needs: connected; homed for anything but home "
+        "{mode:'air'|'real', comp?, gov?, gov_db?, job_id?} | 'job.resume' {from_line?, mode?, after_stop?, comp?} "
+        "(after a STOP: the stop card's resume, its mode and line by default; else a fresh run from from_line; a "
+        "real resume needs the person's two ticks: router on, tool and stock untouched) | 'job.continue' | "
+        "'motion.resume' (none, after a feed hold) | 'motion.feed' {pct} (the running program's feed override). Needs: connected; homed for anything but home "
         "and unlock; for job.run a loaded program and work zero; for a real cut an air cut of this program at this "
         "zero first. Run studio_preview_action first: it says whether the request would be refused and what it "
         "could break (an unhomed machine has no travel limits or keep-out zones, a wrong Z zero plunges the cutter "
@@ -394,30 +396,34 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=PLAN)
     def studio_tool_library(action: S.ToolAction = "list", key: str | None = None,
-                            params: dict[str, Any] | None = None) -> dict:
+                            params: dict[str, Any] | None = None,
+                            machine_id: Annotated[str | None, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")] = None) -> dict:
         """Use it to read or change the shop's tool library (what is on the shelf; plans choose only from it).
         list; add {name, kind flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, flute_len_mm,
         angle_deg (vee/chamfer), coating, tool_material, count, materials}; edit key {fields}; measure
         key {dia_mm?, stickout_mm?, runout_um?, by}; remove key; check {tools: [keys], material?};
         shelf {add?: [catalog keys], remove?: [keys]} puts a known cutter on the shelf or takes it off
-        (Equipment on hand). No motion, but a wrong diameter or stick-out makes every plan with that cutter cut oversize,
-        undersize or too deep: record only what the person measured."""
+        (Equipment on hand). machine_id of a Haas: its own tools, the ones its control's tool table reports (edit
+        kind, point angle, tool material, stick-out, flute length, as Machines > Tool library does; adding and
+        removing happen at the control). No motion, but a wrong diameter or stick-out makes every plan with that
+        cutter cut oversize, undersize or too deep: record only what the person measured."""
         b = params or {}
+        mq = f"?machine={machine_id}" if machine_id else ""
         if action == "list":
-            return call(client.get, "/api/tools")
+            return call(client.get, f"/api/tools{mq}")
         if action == "check":
-            return call(client.post, "/api/tools/check", b)
+            return call(client.post, f"/api/tools/check{mq}", b)
         if action == "shelf":
             return call(client.post, "/api/tools/shelf", {k: b[k] for k in ("add", "remove") if k in b})
         if action == "add":
-            return call(client.post, "/api/tools", {"tool": b})
+            return call(client.post, f"/api/tools{mq}", {"tool": b})
         if not key:
             raise ToolError(f"{action} needs the tool key")
         if action == "edit":
-            return call(client.put, f"/api/tools/{key}", b)
+            return call(client.put, f"/api/tools/{key}{mq}", b)
         if action == "measure":
-            return call(client.post, f"/api/tools/{key}/measure", b)
-        return call(client.delete, f"/api/tools/{key}")
+            return call(client.post, f"/api/tools/{key}/measure{mq}", b)
+        return call(client.delete, f"/api/tools/{key}{mq}")
 
     @mcp.tool(annotations=READ)
     def studio_materials() -> dict:
@@ -431,6 +437,8 @@ def build(client: Client) -> MCPServer:
     from . import mcp_flow
     mcp_flow.register(mcp, client, call, READ, PLAN, GATED, ToolError,
                       lambda route, body, wait_s: _task(client, route, body, wait_s), APPROVAL_NOTE)
+    from . import mcp_more
+    mcp_more.register(mcp, client, call, READ, PLAN, ToolError)
 
     # ------------------------------------------------------------ intent: outcomes in, plans out
     @mcp.tool(annotations=PLAN)

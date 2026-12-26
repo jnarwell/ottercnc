@@ -11,10 +11,10 @@ from pydantic import Field
 
 from . import schemas as S
 
-ChangeAction = Literal["workzero.restore", "keepout.set", "keepout.remove", "machine.configure"]
-GatedAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.continue", "motion.resume",
+ChangeAction = Literal["workzero.restore", "keepout.set", "keepout.remove", "machine.configure", "haas.save"]
+GatedAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.resume", "job.continue", "motion.resume",
                       "motion.feed", "workzero.set", "workzero.restore", "keepout.set", "keepout.remove",
-                      "machine.configure"]
+                      "machine.configure", "haas.save"]
 
 
 def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError, task: Callable[..., dict],
@@ -44,7 +44,9 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         "'keepout.set' {name, why?, x?, y?, z? ([lo, hi] machine mm, or null for the whole axis), machine_id?} "
         "adds or replaces a keep-out zone; 'keepout.remove' {name, machine_id?} removes one (whatever it protected "
         "can then be hit); 'machine.configure' {key, config, machine_id?} changes size, spindle or add-ons (travel "
-        "and spindle limits follow). Run studio_preview_action first and tell the person its risks. Refused while "
+        "and spindle limits follow); 'haas.save' {job_id, folder?, number?, units?, work_offset?, tool_map?, rpm?, overwrite?, "
+        "machine_id?, job?, setup?} saves the job's Haas program to the USB stick or Net Share and records it in the job (studio_haas preview shows it first). "
+        "Run studio_preview_action first and tell the person its risks. Refused while "
         "anything runs. " + approval_note))
     def studio_request_change(action: ChangeAction, params: dict[str, Any] | None = None, reason: str | None = None,
                               wait_s: Annotated[float, Field(ge=0, le=600)] = 0.0) -> dict:
@@ -85,51 +87,83 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
     @mcp.tool(annotations=READ)
     def studio_stops(job_only: bool = True) -> dict:
         """Use it after a stop to read the recorded stops (STOP, abort, trips): the line each stopped on, where the tool was, whether position
-        was kept, and the person's note. job_only: only the loaded program's. After a stop, the Cut page offers
-        to resume from the line; resuming is the person's (it needs their tick that tool and stock were not
-        touched). Read-only."""
+        was kept, and the person's note. job_only: only the loaded program's. To resume a stopped run from its
+        line, ask with studio_request_motion(action='job.resume'); the person approves it and, for a real cut,
+        ticks that the router is on and the tool and stock were not touched. Read-only."""
         return call(client.get, "/api/stops", job="1" if job_only else "0")
 
     @mcp.tool(annotations=PLAN)
     def studio_plan_job(job: Annotated[str, Field(pattern=S.DOC_NAME)],
                         priority: Literal["fastest", "balanced", "accurate"] = "balanced",
+                        setup: Annotated[str | None, Field(max_length=80)] = None,
                         wait_s: Annotated[float, Field(ge=0, le=600)] = 300.0) -> dict:
         """Use it at the Plan step (studio_next_step says when): plans the job's part as the Plan step does when the person presses Plan it with this priority
-        (Fastest, Balanced or Safest): setup 1 as the planner's spec with the shop's tools for the material,
-        solved, and the chosen plan recorded in the job (its Plan step shows it; Setup and Cut become due
-        again). Needs the part drafted with a material. A part with what only the page translates (keep-out
-        areas, the stack under the stock, pinned choices, text) is refused with the reason: then the person
-        presses Plan it. No motion. Returns the plan's verdict, time and errors."""
-        sp = call(client.get, f"/api/jobs/{job}/spec", priority=priority)
+        (Fastest, Balanced or Safest): the setup as the planner's spec with the tools for the material (a Haas: the
+        ones in its control's tool table), solved, and the chosen plan recorded in the job (its Plan step shows it;
+        Setup and Cut become due again). setup: a later setup's id (the soft jaws, setup 2: studio_cam_doc_get lists
+        doc.setups), default the first. Needs the part drafted with a material. A part with what only the page
+        translates (keep-out areas, the stack under the stock, pinned choices, text) is refused with the reason:
+        then the person presses Plan it. No motion. Returns the plan's verdict, time and errors."""
+        from studioapi import setupview as SV
+        # as the page's Plan it: the setups are made again from the part as it is now (the fixtures of later
+        # setups), and on a mill a part cut out through first asks how it is held (the plan waits for the answer)
+        fx = call(client.post, f"/api/jobs/{job}/fixtures", {})
+        ask = fx.get("ask")
+        doc0 = call(client.get, f"/api/cam/docs/{job}")["doc"]
+        if ask and not ask.get("answer") and ask.get("setup") == ((doc0.get("setups") or [{}])[0]).get("id"):
+            return {"planned": False, "ask": ask,
+                    "note": "the outline goes through the part: say how it is held first, as the Plan step asks. Ask the "
+                            "person, then studio_edit_feature(op='outline', params={'hold': <one of ask.options>}) and "
+                            "plan again"}
+        q = {"priority": priority, **({"setup": setup} if setup else {})}
+        sp = call(client.get, f"/api/jobs/{job}/spec", **q)
         res = task("solve", {"job_spec": sp["spec"]}, wait_s)
         if res.get("state") != "done":
             return {"planned": False, "task": res, "note": "still solving: poll studio_intent_task, then call again"}
         r = res.get("result") or {}
         env = call(client.get, f"/api/cam/docs/{job}")
         doc = env["doc"]
-        j = dict(doc.get("job") or {})
+        sid = sp.get("setup") or setup
+        j = dict(SV.job_state(doc, sid))
         stale = (set(j.get("stale") or []) | {"setup", "cut", "check"}) - {"plan"}
         j.update(priority=priority, stale=sorted(stale), plan={
             "alt": priority, "ok": bool(r.get("ok")), "plan_id": r.get("plan_id"), "time_s": r.get("predicted_time_s"),
             "errors": r.get("errors") or [], "at": dt.datetime.now().isoformat(timespec="seconds")})
-        saved = call(client.put, f"/api/cam/docs/{job}", {"doc": {**doc, "job": j}, "base_rev": env["rev"]})
-        return {"planned": True, "ok": bool(r.get("ok")), "plan_id": r.get("plan_id"),
+        saved = call(client.put, f"/api/cam/docs/{job}", {"doc": SV.with_job_state(doc, sid, j), "base_rev": env["rev"]})
+        return {"planned": True, "setup": sid, "ok": bool(r.get("ok")), "plan_id": r.get("plan_id"),
                 "time_s": r.get("predicted_time_s"), "errors": r.get("errors") or [],
-                "refusals": r.get("refusals") or r.get("refused") or [], "tools": sp.get("tools"), "rev": saved.get("rev")}
+                "refusals": r.get("refusals") or r.get("refused") or [], "tools": sp.get("tools"), "rev": saved.get("rev"),
+                "setups": SV.summary(saved.get("doc") or SV.with_job_state(doc, sid, j))}
+
+    def _is_haas(mid: str | None) -> bool:
+        if not mid:
+            return False
+        r = client.get(f"/api/haas/{mid}/status")
+        return r.ok
 
     @mcp.tool(annotations=PLAN)
     def studio_write_program(job: Annotated[str, Field(pattern=S.DOC_NAME)],
+                             setup: Annotated[str | None, Field(max_length=80)] = None,
                              wait_s: Annotated[float, Field(ge=0, le=600)] = 300.0) -> dict:
-        """Use it at the Setup step, after the plan: writes the job's chosen plan as this machine's programs (one per tool, DFM-checked) and load the
-        first, as the Setup step's Job page does; the job then records which programs are its own. Needs the
-        plan recorded (studio_plan_job). No motion, but the loaded program is what the next air or real cut
-        runs: the air cut done for an earlier program no longer counts."""
+        """Use it at the Setup step, after the plan: writes the job's chosen plan as this machine's programs (one per tool, DFM-checked) and loads the
+        first, as the Setup step's Job page does; the job then records which programs are its own. setup: a later
+        setup's id (the soft jaws, setup 2), default the first. On a Haas nothing is loaded (OtterCNC never runs a
+        Haas): the program is then saved for the control with studio_haas. Needs the plan recorded
+        (studio_plan_job). No motion, but the loaded program is what the next air or real cut runs: the air cut
+        done for an earlier program no longer counts."""
+        from studioapi import setupview as SV
         env = call(client.get, f"/api/cam/docs/{job}")
         doc = env["doc"]
-        j = dict(doc.get("job") or {})
+        try:
+            _i, s0 = SV.pick(doc, setup)
+        except KeyError as exc:
+            raise ToolError(str(exc).strip("'\"")) from None
+        sid = s0.get("id")
+        j = SV.job_state(doc, sid)
         pid = (j.get("plan") or {}).get("plan_id")
         if not pid:
-            raise ToolError("the job has no plan recorded: call studio_plan_job first")
+            raise ToolError("this setup has no plan recorded: call studio_plan_job first" + (f" with setup={sid!r}" if setup else ""))
+        haas = _is_haas(s0.get("machine") or doc.get("machine"))
         plan = call(client.get, f"/api/intent/plans/{pid}")
         res = task("emit", {"plan": plan, "name": job}, wait_s)
         if res.get("state") != "done":
@@ -139,19 +173,23 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         if not progs:
             raise ToolError("the plan was written but has no program id")
         programs = [{"id": p["id"], "tool": p.get("tool"), "tool_name": p.get("tool_name"), "name": p.get("name")} for p in progs]
-        call(client.post, "/api/job/load", {"id": programs[0]["id"]})
+        if not haas:
+            call(client.post, "/api/job/load", {"id": programs[0]["id"]})
         env = call(client.get, f"/api/cam/docs/{job}")
         doc = env["doc"]
-        j = dict(doc.get("job") or {})
-        setup = dict(j.get("setup") or {})
-        items = {**(setup.get("items") or {}), "post": True}
-        setup.update(job_id=programs[0]["id"], programs=programs, plan_id=pid, items=items)
-        setup["done"] = all(items.get(k) for k in ("material", "stack", "space", "stock", "clamps", "tool", "zero", "post"))
-        j.update(setup=setup, cut=None)
-        if setup["done"]:
+        j = dict(SV.job_state(doc, sid))
+        st = dict(j.get("setup") or {})
+        items = {**(st.get("items") or {}), "post": True}
+        st.update(job_id=programs[0]["id"], programs=programs, plan_id=pid, items=items)
+        st["done"] = all(items.get(k) for k in ("material", "stack", "space", "stock", "clamps", "tool", "zero", "post"))
+        j.update(setup=st)
+        if not haas:
+            j["cut"] = None   # a new program starts a new cut record (the page does the same when it loads one)
+        if st["done"]:
             j["stale"] = [x for x in j.get("stale") or [] if x != "setup"]
-        saved = call(client.put, f"/api/cam/docs/{job}", {"doc": {**doc, "job": j}, "base_rev": env["rev"]})
-        return {"written": True, "programs": programs, "loaded": programs[0]["id"], "rev": saved.get("rev")}
+        saved = call(client.put, f"/api/cam/docs/{job}", {"doc": SV.with_job_state(doc, sid, j), "base_rev": env["rev"]})
+        return {"written": True, "setup": sid, "programs": programs, "loaded": None if haas else programs[0]["id"],
+                "haas": haas, "rev": saved.get("rev")}
 
     @mcp.tool(annotations=READ)
     def studio_plan_details(plan_id: Annotated[str, Field(min_length=1, max_length=80)]) -> dict:

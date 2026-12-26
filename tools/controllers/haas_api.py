@@ -13,6 +13,7 @@
   POST <id>/dnc {enabled}                       person only: the machine's DNC setting
   POST <id>/folder {folder}                     person only: where programs are saved (Net Share or USB);
                                                 it must be a folder this computer can write to
+  POST <id>/options {optional_stop}             person only: M01 before each tool change (on by default)
 
 Studio only reads a Haas (controllers.haas has no write path). Programs go to the machine as files
 the machinist loads and proves out himself. Per-machine state: machines/<id>/haas.json (address,
@@ -35,10 +36,25 @@ from learn import haas_learn as HL
 from learn import haas_passive as HPV
 from learn import profile as P
 
-PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder", "probe"}  # probe: no network scans by an agent
+PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder", "probe", "options"}  # probe: no network scans by an agent
 POLL_S = 0.5  # the twin animates from this; MDC reads stay well under the control's pace
 SAVE_EVERY_S = 30.0
-DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001}
+# optional_stop: M01 before each tool change after the first (cam/posts/haas.py), on until the person turns it off
+DEFAULT_LINK = {"dnc_enabled": False, "save_folder": "", "next_program": 1001, "optional_stop": True}
+PROGRAMS_DIR = "Haas programs"   # in the data folder: where programs go until the person picks a folder
+
+
+def default_folder(mid: str) -> Path:
+    """<data folder>/Haas programs/<machine>: a folder that exists, so the first program can be saved
+    without typing a path; the person changes it to the USB stick or the Net Share."""
+    import dataroot
+    d = dataroot.data_root() / PROGRAMS_DIR / mid
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def save_folder(mid: str, ln: dict) -> str:
+    return ln.get("save_folder") or str(default_folder(mid))
 
 
 def _root(app) -> Path | None:
@@ -265,13 +281,15 @@ def status(app, mid: str) -> dict:
     if not ln["host"]:   # not connected: no reader polls an address it does not have
         return {"machine": mid, "host": "", "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
                 "snapshot": None, "error": "", "connected": False, "dnc_enabled": bool(ln["dnc_enabled"]),
-                "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": {},
+                "save_folder": save_folder(mid, ln), "default_folder": str(default_folder(mid)),
+                "optional_stop": bool(ln["optional_stop"]), "next_program": ln["next_program"], "passive": {},
                 "spindle_max_rpm": _max_rpm(mid, _root(app)), "learned_at": _read_at(mid, _root(app)), "read_only": True}
     w = watch(app, mid)
     fit = w.learner.fit() if w.learner is not None else {}
     return {"machine": mid, "host": ln["host"], "ports": {"mtconnect": ln["mtc_port"], "mdc": ln["mdc_port"]},
             "snapshot": w.last, "error": w.error, "dnc_enabled": bool(ln["dnc_enabled"]),
-            "save_folder": ln["save_folder"], "next_program": ln["next_program"], "passive": fit, "connected": True,
+            "save_folder": save_folder(mid, ln), "default_folder": str(default_folder(mid)),
+            "optional_stop": bool(ln["optional_stop"]), "next_program": ln["next_program"], "passive": fit, "connected": True,
             "spindle_max_rpm": _max_rpm(mid, w.root), "learned_at": _read_at(mid, w.root), "read_only": True}
 
 
@@ -360,7 +378,7 @@ def build(app, mid: str, b: dict):
                             work_offset=str(b.get("work_offset") or "G54"), tool_map=b.get("tool_map") or {},
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
-                            stamp=dt.date.today().isoformat())
+                            stamp=dt.date.today().isoformat(), optional_stop=_optional_stop(b, load_link(mid, root)))
     if not ctl and not load_link(mid, root)["host"]:
         from cam.posts import PostError
         raise PostError("This Haas is not connected, so OtterCNC has no tool table to check the T numbers and "
@@ -371,6 +389,12 @@ def build(app, mid: str, b: dict):
     text = post.write(prog)
     cuts = FJ.cut_map(dirs, {t.plan_tool: t.number for t in prog.tools})
     return prog, post, text, cuts
+
+
+def _optional_stop(b: dict, ln: dict) -> bool:
+    """M01 between tools: the request's choice, else the machine's (on by default)."""
+    v = b.get("optional_stop")
+    return bool(ln.get("optional_stop", True)) if v is None else bool(v)
 
 
 def other_machine(mid: str, machines: list[str]) -> str | None:
@@ -417,7 +441,8 @@ def save(app, mid: str, b: dict) -> dict:
     out = handoff.save(text, folder, post.filename(prog), overwrite=bool(b.get("overwrite")))
     HPV.save_cut_map(mid, prog.number, cuts, prog.work_offset, root, name=prog.name)
     ln = load_link(mid, root)
-    save_link(mid, {**ln, "save_folder": folder, "next_program": max(ln["next_program"], prog.number + 1)}, root)
+    save_link(mid, {**ln, "save_folder": folder, "next_program": max(ln["next_program"], prog.number + 1),
+                    "optional_stop": _optional_stop(b, ln)}, root)
     w = watches(app).get(mid)
     if w is not None:
         w.reload_programs()
@@ -506,6 +531,15 @@ def set_dnc(app, mid: str, b: dict) -> dict:
     return {"dnc_enabled": ln["dnc_enabled"]}
 
 
+def set_options(app, mid: str, b: dict) -> dict:
+    """The machine's program options: optional_stop (M01 before each tool change after the first)."""
+    if not isinstance(b.get("optional_stop"), bool):
+        raise ValueError("optional_stop: true or false")
+    root = _root(app)
+    ln = save_link(mid, {**load_link(mid, root), "optional_stop": b["optional_stop"]}, root)
+    return {"optional_stop": ln["optional_stop"]}
+
+
 def set_folder(app, mid: str, b: dict) -> dict:
     """The folder programs are saved to (the guide's Net Share / USB step). Checked, then kept."""
     from controllers import machine_guide as G
@@ -592,7 +626,8 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             load_link(mid, _root(app))  # a Haas machine of this Studio, or a plain refusal
             fn = {"relearn": lambda: relearn(app, mid), "preview": lambda: preview(app, mid, b), "save": lambda: save(app, mid, b),
                   "stream": lambda: stream(app, mid, b), "dnc": lambda: set_dnc(app, mid, b),
-                  "link": lambda: _relinked(app, mid, b), "folder": lambda: set_folder(app, mid, b)}.get(what)
+                  "link": lambda: _relinked(app, mid, b), "folder": lambda: set_folder(app, mid, b),
+                  "options": lambda: set_options(app, mid, b)}.get(what)
             if fn is None:
                 return 404, {"error": f"no haas action {what!r}"}
             return 200, fn()

@@ -76,3 +76,14 @@ def test_tool_descriptions_say_when_and_what():
         assert "\u2014" not in d and "\u2013" not in d, f"{name}: em or en dash"
         assert len(d) >= 60, f"{name}: description too short to say when to use it"
         assert re.search(r"\b(use it|call this|use this)\b", d, re.I), f"{name}: does not say when to use it"
+
+
+def test_every_control_has_a_tool_or_is_the_persons_on_purpose():
+    """No control is left unreachable: each has a tool, or is the person's on purpose with the reason recorded
+    (the router-on tick, re-arming, what happened at a stop, consent, adding a machine)."""
+    c = C.counts()
+    assert c["gap"] == 0, [r.id for r in C.ROWS if r.gap]
+    assert c["with_tool_after"] + c["exempt"] == c["rows"]
+    for cid in ("studio.control.rearm", "rc-why", "ck-finish"):
+        assert C.BY_ID[cid].exempt and not C.BY_ID[cid].tools, cid
+    assert C.BY_ID["ct-real"].note == C.TICK, "the real cut's router-on tick stays on the person's card"

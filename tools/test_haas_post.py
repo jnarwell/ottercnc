@@ -392,3 +392,11 @@ def test_haas_plan_is_a_mill_plan(haas_bracket):
     assert not any("spindle_dial_rpm" in w for w in plan.warnings)
     nt = plan.report.get("next_test") or {}
     assert nt.get("test") is None or nt["test"].startswith("learn:haas-")  # only a test Learn offers a Haas
+
+
+def test_optional_stop_before_each_tool_change_and_off_when_asked():
+    from dataclasses import replace
+    lines = posts.get("haas").write(_mill_prog()).splitlines()
+    assert lines.count("M01") == 1 and lines.index("M01") < lines.index("T7 M06") and lines.index("M01") > lines.index("T3 M06")
+    off = posts.get("haas").write(replace(_mill_prog(), optional_stop=False)).splitlines()
+    assert "M01" not in off

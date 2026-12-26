@@ -98,7 +98,7 @@ def plan_grid(x0: float, y0: float, x1: float, y1: float, spacing_mm: float) -> 
 
 def probe_plan(grid: Grid, clear_z: float, depth_mm: float, seek_feed: float = 150.0,
                travel_feed: float = 1000.0, hop_mm: float = 2.0) -> list[dict]:
-    """The scan as steps, for an executor that has a probe grant (our policy refuses G38 today).
+    """The scan as steps, for the probe routine (probetest.py, under its probe grant).
 
     Each node: travel at the current hop height, then probe down by at most `depth_mm` with
     G38.3 (no alarm on a miss: the executor must check the report's flag and stop the scan).
@@ -109,7 +109,7 @@ def probe_plan(grid: Grid, clear_z: float, depth_mm: float, seek_feed: float = 1
     for i, j in grid.order():
         x, y = grid.node(i, j)
         steps.append({"kind": "move", "x": x, "y": y, "feed": travel_feed})
-        steps.append({"kind": "probe", "node": (i, j), "line": f"G91 G21 G38.3 Z{-depth_mm:.3f} F{seek_feed:g}"})
+        steps.append({"kind": "probe", "node": (i, j), "line": f"G91 G21 G94 G38.3 Z{-depth_mm:.3f} F{seek_feed:g}"})
         steps.append({"kind": "hop", "above_highest_mm": hop_mm, "feed": travel_feed})
     steps.append({"kind": "move", "z": clear_z, "feed": travel_feed})
     return steps

@@ -145,10 +145,16 @@ def test_api_profile_get_and_optimize(root):
 
 
 def test_api_emit_refuses_a_stale_plan(root, tmp_path):
+    """A value the plan read moved after solving (test_plan_profile_reads.py: what does not count)."""
+    import shutil
     plan = api.solve(PART, root)
-    plan = {**plan, "profile_fingerprint": "0" * 16}
+    moved = tmp_path / "machines"
+    shutil.copytree(root, moved)
+    e = PROFILE.param("stiffness_x_n_per_mm")
+    P.save(PROFILE.with_param("stiffness_x_n_per_mm", e["value"] * 2, e["unit"], e["confidence"], e["sigma"],
+                              e["source"], e["date"]), moved)
     with pytest.raises(E.EmitRefused, match="profile changed"):
-        api.emit(plan, tmp_path, root)
+        api.emit(plan, tmp_path / "out", moved)
 
 
 def test_end_to_end_nameplate(root, tmp_path):
@@ -184,3 +190,18 @@ def test_a_refused_write_names_what_changed_in_the_profile(tmp_path):
                                           "evidence": {"event": "passive spindle-load fit"}}, tmp_path)
     words = A._last_change("m-0123456789ab", tmp_path)
     assert "passive spindle-load fit at " in words and words.endswith(": cutting force per chip area)")
+
+
+def test_a_passive_refinement_writes_the_reviewed_plan_with_a_note_a_deliberate_change_refuses(tmp_path):
+    """Haas path: the passive spindle-load fit refined K while another job cut, and the planned job
+    could not be written. Passive-only moves write the plan as reviewed and say a newer value waits."""
+    from intent import api as A
+    from learn import profile as LP
+    m, k = "m-0123456789ab", "cut_force_k_n_per_mm2"
+    assert A._passive_note(m, tmp_path, None) is None and A._passive_note(m, tmp_path, [k]) is None
+    LP.append_history(m, {"key": k, "before": 1, "after": 2, "evidence": {"event": "passive spindle-load fit"}}, tmp_path)
+    note = A._passive_note(m, tmp_path, [k])
+    assert note and "cutting force per chip area" in note and "Plan again" in note
+    LP.append_history(m, {"key": k, "before": 2, "after": 3, "evidence": {"event": "learn: chatter-map"}}, tmp_path)
+    assert A._passive_note(m, tmp_path, [k]) is None, "a test result is deliberate: the write is refused"
+    assert A._passive_note(m, tmp_path, [k, "stiffness_x_n_per_mm"]) is None, "a key with no passive history refuses"

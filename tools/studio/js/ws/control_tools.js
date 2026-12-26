@@ -95,7 +95,7 @@ export function createTools(app, run, onChange) {
     const opChips = ops && ops.ops && ops.ops.length ? chips(ops.ops.map(o => ({ value: o.line, label: o.label, tip: `line ${o.line}` })), resumeLine, v => { resumeLine = v; onChange(); }, { label: 'Operations' }) : h('div', { class: 'note' }, ops && !ops.error ? 'Give a line number' : '');
     const ln = stepper({ value: resumeLine, step: 1, min: (ops && ops.first_line) || 1, max: (ops && ops.last_line) || 1e6, unit: '', digits: 0, label: 'Resume at line', onChange: v => { resumeLine = v; onChange(); } });
     const mode = segmented([{ value: 'air', label: 'Air' }, { value: 'real', label: 'Real' }], resumeMode, v => { resumeMode = v; onChange(); }, { full: true, label: 'Resume mode' });
-    const go = holdToConfirm(`Resume ${resumeMode === 'real' ? 'REAL CUT' : 'air cut'} at ${resumeLine ?? '?'}`, doResume, { icon: 'play', kind: resumeMode === 'real' ? 'danger' : 'go' });
+    const go = holdToConfirm(`Resume ${resumeMode === 'real' ? 'the REAL CUT' : 'the air cut'} from line ${resumeLine ?? '?'}`, doResume, { icon: 'play', kind: resumeMode === 'real' ? 'danger' : 'go' });
     go.dataset.tip = `Hold to start. Z up to clear height, XY over the entry point, ${resumeMode === 'real' ? 'a pause for the router, ' : ''}then a plunge and the job from that line`;
     go.disabled = !!why; if (why) go.dataset.why = why;
     return h('div', { class: 'resume card', 'data-sec': 'resume' }, head,

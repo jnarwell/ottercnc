@@ -33,6 +33,7 @@ import { openSettings } from './views/settings.js';
 import { createTerminal } from './ws/terminal.js';
 import { installAgentFollow } from './ui/agentfollow.js';
 import { installSetup } from './ui/setup.js';
+import { installPageWork } from './ui/page_work.js';
 import * as T from './tabmodel.js';
 import { plainError } from './core/humane.js';
 
@@ -456,6 +457,7 @@ export async function start({ mock }) {
   app.track('app_open');
   installAgentFollow(app);   // the corner tag: what the assistant is doing; Follow takes the page there
   installSetup(app);   // app.setup: the open setup page, readable and drivable by an agent
+  installPageWork(app);   // an assistant's SVG, DXF or STL import, read by the Part step's own readers
   // ?setupdemo=1 (development): every page type of the setup assistant, on the Simulator
   const setupDemo = new URLSearchParams(location.search).get('setupdemo');
   if (setupDemo) import('./flows/demo.js').then(m => m.openSetupDemo(app, setupDemo));

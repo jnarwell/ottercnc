@@ -3,7 +3,7 @@
 import { fmt } from '../core/dom.js';
 import { TOOLS } from '../ws/doc.js';
 import { bindWord } from '../ws/bindings.js';
-import { fmtTol, tolUnit, lenText, lenUnit } from '../ws/units.js';
+import { fmtTol, tolUnit, lenText, lenUnit, mmInText } from '../ws/units.js';
 
 export const STEPS = [['part', 'Part'], ['plan', 'Plan'], ['setup', 'Setup'], ['cut', 'Cut'], ['check', 'Check']];
 export const PRIORITY = [['fastest', 'Fastest'], ['balanced', 'Balanced'], ['accurate', 'Safest']];
@@ -194,7 +194,7 @@ function howWords(c, depth) {
   const levels = depth > 0 && c.ap_mm > 0 ? Math.max(1, Math.ceil(depth / c.ap_mm - 1e-9)) : null;
   return levels ? `${levels} ${levels === 1 ? 'pass' : 'passes'}` : 'in passes';
 }
-const STRAT = s => String(s || '').replace('rough+finish', 'roughed, then finished').replace(/^single$/, 'in one pass');
+const STRAT = s => mmInText(String(s || '').replace('rough+finish', 'roughed, then finished').replace(/^single$/, 'in one pass'));
 const toolName = k => { const t = TOOLS.find(x => x.value === String(k)); return t ? t.label.replace(/^T\d+ · /, '') : /^\d+$/.test(String(k)) ? `T${k}` : String(k); };  // a Haas's tools are already T<n>
 
 /** the plan's tools in the order the programs run them (result.jobs: one program per tool, in

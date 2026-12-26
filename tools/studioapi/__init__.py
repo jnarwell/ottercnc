@@ -13,6 +13,10 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/desktop                            inside the app? and which machine it runs (simulator or usb)
   POST /api/assistant/install                  add OtterCNC to Claude Desktop's MCP servers (person only)
   POST /api/desktop/machine {machine}          ask the app to restart on the other machine (person only)
+  POST /api/desktop/pick-folder {start?}       the app's native folder chooser (person only): {path}, null if cancelled
+  GET  /api/desktop/updates                    this build's version and the update switch (person only)
+  POST /api/desktop/updates/check              the app's "Check for Updates" (person only): {result, version?, text?}
+  POST /api/desktop/updates/auto {on}          the "Check for Updates at Launch" switch (person only)
   GET  /api/discover                           serial controllers (read-only probe), this server's machine
   POST /api/discover/bridge {host, port}       a LinuxCNC studio-bridge at that address?
   GET  /api/studio/library                     starting templates (a template per kind + shipped files)
@@ -37,7 +41,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   GET  /api/guide/<job>[?since=&wait=]         the job's guide entries
   POST /api/guide/<job>/post {text, kind?, options?, answer_to?}
   POST /api/jobs/<job>/draft {draft, base_rev?}       agent-drafted part into the job document
-  GET  /api/jobs/<job>/spec[?priority=]               setup 1 as the planner's job_spec (as the Plan step builds it)
+  GET  /api/jobs/<job>/spec[?priority=&setup=]        a setup (default the first) as the planner's job_spec (as the Plan step builds it)
   GET  /api/tester                             build, intake answers, sharing + consent, install id
   POST /api/tester/intake {field: value}       first-run intake answers (tester.py)
   POST /api/tester/sharing {on}                the person's data-sharing choice (records consent)
@@ -230,7 +234,16 @@ class Router:
                 serve_ws(h, self.terminals(h))
         elif path == "/api/desktop":
             d = getattr(app, "desktop", None)
-            h._json(200, {"desktop": bool(d), "machine": d["machine"] if d else None})
+            h._json(200, {"desktop": bool(d), "machine": d["machine"] if d else None,
+                          "pick_folder": bool(d and callable(d.get("pick_folder"))),
+                          "updates": bool(d and callable(d.get("updates")))})
+        elif path == "/api/desktop/updates":
+            if _agent(h):
+                return self._human(h, "updating OtterCNC is the person's")
+            d = getattr(app, "desktop", None)
+            if not d or not callable(d.get("updates")):
+                raise ValueError("updates are the OtterCNC app's: this server runs without it")
+            h._json(200, d["updates"]())
         elif path == "/api/discover":
             from .discover import discover
             h._json(200, discover(app, self.sim))
@@ -383,6 +396,26 @@ class Router:
                 raise ValueError("machine is simulator or usb")
             d["switch"](m)  # the app confirms, then restarts on that machine
             h._json(200, {"asked": m})
+        elif path == "/api/desktop/pick-folder":
+            if agent:
+                return self._human(h, "a person chooses where programs are saved")
+            d = getattr(app, "desktop", None)
+            if not d or not callable(d.get("pick_folder")):
+                raise ValueError("a folder chooser needs the OtterCNC app: type the folder instead")
+            h._json(200, {"path": d["pick_folder"](str(b.get("start") or ""))})
+        elif path in ("/api/desktop/updates/check", "/api/desktop/updates/auto"):
+            if agent:
+                return self._human(h, "updating OtterCNC is the person's")
+            d = getattr(app, "desktop", None)
+            if not d or not callable(d.get("updates")):
+                raise ValueError("updates are the OtterCNC app's: this server runs without it")
+            if path.endswith("/check"):
+                h._json(200, d["check_updates"]())
+            else:
+                if not isinstance(b.get("on"), bool):
+                    raise ValueError("on is true or false")
+                d["set_update_check"](b["on"])
+                h._json(200, d["updates"]())
         elif path == "/api/discover/bridge":
             from .discover import probe_bridge
             h._json(200, probe_bridge(str(b.get("host", "")), int(b.get("port", 0) or 0)))
@@ -850,12 +883,11 @@ class Router:
 
     # what toJobSpec (studio/js/ws/doc.js) has that the server's setup_spec does not translate: a job
     # with any of these is planned on the page, not here (a plan that ignored them would not be the same plan)
-    SPEC_UNSUPPORTED = (("keepouts", "keep-out areas drawn on the setup"), ("stack", "what is under and around the stock"))
 
     def job_spec(self, job: str, q: dict) -> tuple[int, dict]:
-        """GET /api/jobs/<job>/spec[?priority=fastest|balanced|accurate]: setup 1 of the job as the planner's
-        job_spec, as the Plan step builds it (intent.fixture.setup_spec, held equal to the page's toJobSpec by
-        studio/test/fixture.test.mjs), with the shop's tools that suit the material (toollib.for_material, the
+        """GET /api/jobs/<job>/spec[?priority=fastest|balanced|accurate][&setup=<id>]: one setup of the job (setup 1
+        by default) as the planner's job_spec, as the Plan step builds it (setupview.page_spec, the page's toJobSpec,
+        held equal to it by test_agent_flow.py), with the shop's tools that suit the material (toollib.for_material, the
         page's forMaterial). {spec, skipped, tools} or 409 with why it must be planned on the page."""
         from intent import camdocs, fixture as FX, toollib as TL
         root = camdocs.root_for(self.app)
@@ -864,25 +896,20 @@ class Router:
         except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
             return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
         doc = env["doc"]
-        setup = doc["setups"][0]
-        material = (doc.get("job") or {}).get("material") or setup.get("stock", {}).get("material")
+        from . import setupview as SV
+        try:   # ?setup=<id>: a later setup (the soft jaws, setup 2) as the page's setup strip picks it
+            _i, setup = SV.pick(doc, q.get("setup"))
+        except KeyError as exc:
+            return 404, {"error": str(exc).strip("'\"")}
+        view = SV.job_state(doc, setup.get("id"))
+        if (setup.get("fixture") or {}).get("refused"):
+            return 409, {"error": f"this setup cannot be held: {setup['fixture']['refused']}"}
+        material = view.get("material") or setup.get("stock", {}).get("material")
         if not material:
             return 409, {"error": "the job has no stock material yet: set it first (draft.material)"}
-        for key, words in self.SPEC_UNSUPPORTED:
-            v = setup.get(key)
-            if v and not (key == "stack" and isinstance(v, dict) and v.get("under") == "auto"):  # 'auto' goes as is
-                return 409, {"error": f"this setup records {words}, which only the page translates for the planner: "
-                                      f"ask the person to press Plan it on the job's Plan step"}
-        skipped = [{"id": f["id"], "name": f.get("name"), "why": f"{f['kind']}: not a feature kind this server plans"}
-                   for f in setup.get("features") or [] if not f.get("suppressed") and f.get("kind") not in FX._SOLVER]
-        if skipped:
-            return 409, {"error": "some features are planned only on the page: " + ", ".join(str(x["name"] or x["id"]) for x in skipped),
-                         "skipped": skipped}
-        if float((setup.get("stock") or {}).get("bottom") or 0) > 0:
-            return 409, {"error": "the setup leaves stock under the part, which only the page sends: plan it on the page"}
-        if any(f.get("pins") for f in setup.get("features") or []):
-            return 409, {"error": "a feature has pinned choices, which only the page sends: plan it on the page"}
-        lib = TL.load(TL.path_for(self.app))
+        mid = setup.get("machine") or S.default_machine(self.app)
+        from intent import toolsapi as TA
+        lib = TA.library_for(self.app, setup.get("machine"))  # a Haas: its control's tools (the page asks /api/tools?machine=)
         tools = TL.for_material(lib, material)
         if not tools:
             return 409, {"error": f"nothing in the tool library can cut {material}: add a cutter (studio_tool_library)"}
@@ -891,10 +918,16 @@ class Router:
         if api is None:
             return 400, {"error": "priority: fastest, balanced or accurate"}
         setup = {**setup, "stock": {**setup["stock"], "material": material}}
-        spec = FX.setup_spec(setup, tools, setup.get("machine") or S.default_machine(self.app))
+        # as the page's toJobSpec sends it: the stack (parallels, a sheet, the soft jaws OtterCNC designed),
+        # stock left under the part, keep-out areas, faces, each feature's heights and linking, the work offset
+        spec, skipped = SV.page_spec(setup, tools, mid)
+        if not spec["features"]:
+            return 409, {"error": "this setup has nothing the planner can cut" + (
+                ": " + ", ".join(str(x["name"] or x["id"]) for x in skipped) if skipped else ""), "skipped": skipped}
         for f in spec["features"]:
             f["intent"]["priority"] = api
-        return 200, {"name": job, "rev": env["rev"], "priority": alt, "spec": spec, "tools": tools, "skipped": []}
+        return 200, {"name": job, "rev": env["rev"], "priority": alt, "setup": setup.get("id"), "spec": spec,
+                     "tools": tools, "skipped": skipped}
 
     def fixtures(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
         """POST /api/jobs/<job>/fixtures: design the workholding of every setup after the first again."""

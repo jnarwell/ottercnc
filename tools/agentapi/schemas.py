@@ -127,7 +127,8 @@ def spec_json(spec: JobSpec) -> dict:
 
 # ---- motion approvals -----------------------------------------------------------------------------
 SetupVerb = Literal["choose", "toggle", "field", "next", "back", "later", "retry", "cancel", "close", "help", "goTo"]
-MotionAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.continue", "motion.resume", "motion.feed"]
+MotionAction = Literal["home", "unlock", "jog", "move", "demo", "job.run", "job.resume", "job.continue", "motion.resume",
+                       "motion.feed"]
 
 
 class Target(_Strict):
@@ -138,7 +139,8 @@ class Target(_Strict):
 
 class MotionParams(_Strict):
     """Fields per action: jog {axis, dist, feed?}; move {target, frame?, feed?, safe_z?};
-    demo {id, params?}; job.run {mode, comp?, gov?}; home / unlock / job.continue / motion.resume: none."""
+    demo {id, params?}; job.run {mode, comp?, gov?}; job.resume {from_line?, mode?, after_stop?, comp?};
+    home / unlock / job.continue / motion.resume: none."""
     axis: Literal["X", "Y", "Z"] | None = Field(None, description="jog")
     dist: float | None = Field(None, description="jog distance, mm (sign = direction)")
     feed: float | None = Field(None, gt=0, description="jog / move feed, mm/min")
@@ -147,12 +149,14 @@ class MotionParams(_Strict):
     safe_z: float | None = Field(None, description="move travel height")
     id: str | None = Field(None, description="demo id from studio_demos")
     params: dict[str, float | int | str | bool] | None = Field(None, description="demo parameters")
-    mode: Literal["air", "real"] | None = Field(None, description="job.run")
+    mode: Literal["air", "real"] | None = Field(None, description="job.run; job.resume (default: the stopped run's)")
     comp: bool | None = Field(None, description="job.run: lost-motion compensation")
     gov: bool | None = Field(None, description="job.run: acoustic feed governor")
     gov_db: float | None = Field(None, description="job.run: governor threshold, dB")
     job_id: str | None = Field(None, description="job.run: refuse unless this job is the loaded one")
     pct: float | None = Field(None, ge=10, le=200, description="motion.feed: the feed override, percent")
+    from_line: int | None = Field(None, ge=1, description="job.resume: the job.nc line (default: where it stopped)")
+    after_stop: bool | None = Field(None, description="job.resume: false = a fresh run from from_line, not the stopped one")
 
 
 NEEDS = {"jog": ("axis", "dist"), "move": ("target",), "demo": ("id",), "job.run": ("mode",), "motion.feed": ("pct",)}
@@ -167,6 +171,7 @@ def motion_body(action: str, p: MotionParams | None) -> dict:
     allowed = {"home": (), "unlock": (), "job.continue": (), "motion.resume": (),
                "jog": ("axis", "dist", "feed"), "move": ("target", "frame", "feed", "safe_z"),
                "demo": ("id", "params"), "job.run": ("mode", "comp", "gov", "gov_db", "job_id"),
+               "job.resume": ("from_line", "mode", "after_stop", "comp"),
                "motion.feed": ("pct",)}[action]
     extra = sorted(set(d) - set(allowed))
     if extra:

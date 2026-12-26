@@ -11,6 +11,15 @@ Shape of every program:
                                      program does not switch units: it alarms if Setting 9 differs,
                                      which is the check we want.
     per tool:
+      M01                            optional stop before every tool change but the first (on by
+                                     default; Program.optional_stop). Haas: "M01 works the same as
+                                     M00, except the Optional Stop feature must be on. Press
+                                     [OPTION STOP] to toggle the feature on and off" (Haas Mill
+                                     Operator's Manual, M-codes, M01 Optional Program Stop:
+                                     haascnc.com/service/codes-settings.type=mcode.machine=mill.value=M01.html,
+                                     read 2026-12-25 from Haas's indexed page; the site refuses
+                                     automated reads). With OPTION STOP off the control runs
+                                     straight through, so the stop costs nothing in production.
       T3 M06
       G00 G90 G54 X.. Y..            first XY of the tool's work, at the Z the tool change left
       S8000 M03
@@ -71,7 +80,9 @@ class HaasPost(Post):
         out = ["%", f"O{p.number:05d} {comment(p.name)}"]
         out += [comment(n) for n in self._header(p, fm)]
         out += [SAFE_START, "G20" if p.units == "inch" else "G21"]
-        for tb in p.tools:
+        for i, tb in enumerate(p.tools):
+            if i and p.optional_stop:
+                out.append("M01")   # stops only with OPTION STOP on: check the part before the next tool
             out += _Block(tb, p, fm).lines()
         out += ["M30", "%"]
         return "\n".join(out) + "\n"

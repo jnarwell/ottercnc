@@ -94,6 +94,12 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
                             approval_id=a.id, wait_s=60)
         return _finish(app, out, job)
 
+    # ---- a stopped run of the loaded program comes before the job's steps: its stop card is what the person sees
+    offer = jstat.get("stop") if jstat.get("loaded") else None
+    if offer and offer.get("line") and m["connected"] and not m["tripped"] and not m["running"]:
+        out["machine_state"] = m
+        return _stop_next(app, out, offer, job)
+
     # ---- the job document and its steps
     try:
         name, doc, rev = _pick_doc(app, job)
@@ -158,6 +164,9 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
             out["next"] = _tool("studio_write_program", "write the plan as the machine's program and load it "
                                 "(the Setup step's Job page)", job=name)
             return _finish(app, out, job)
+    haas = _haas_of(app, doc)
+    if haas:   # OtterCNC never moves a Haas: each setup is planned, written and saved for its control, in order
+        return _haas_next(app, out, name, doc, haas)
     # ---- the machine, in the order a person must follow
     if not out["machine"]:
         block("there is no machine in OtterCNC")
@@ -242,6 +251,92 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
     out["next"] = _tool("studio_request_motion", "ask the person to approve the real cut", action="job.run",
                         params={"mode": "real"}, reason="real cut after the air cut")
     return _finish(app, out, job)
+
+
+def _stop_next(app, out: dict, offer: dict, job: str | None) -> dict:
+    """A stopped run of the loaded program, whatever job (or none) it came from: the Cut page's and Control's stop
+    card (stop_logic.js stopNext): home first when the re-entry is too near a travel limit, put work zero back,
+    else ask for job.resume (air cuts and tests in place; a real cut with the person's two ticks)."""
+    def block(x: str) -> None:
+        out["blocked_by"].append(x)
+    why = offer.get("why_not") or ""
+    out["stop"] = offer
+    out["person"].append("Or start the program over from the beginning instead (the stop card's Start over)")
+    if offer.get("clean") and offer.get("home_first") and not offer.get("homed_since"):
+        block(f"resuming in place is refused: {offer['home_first']}")
+        out["next"] = _tool("studio_request_motion", "home, then restore work zero, then resume", action="home",
+                            reason="home before resuming after the stop")
+    elif not (out.get("machine_state") or {}).get("homed"):
+        block("the machine is not homed since the stop")
+        out["next"] = _tool("studio_request_motion", "home, then restore work zero, then resume", action="home",
+                            reason="home before resuming after the stop")
+    elif "work zero" in why:
+        block(f"resume: {why}")
+        out["next"] = _tool("studio_request_change", "put back the work zero the stopped run used (approval card)",
+                            action="workzero.restore", params={"axes": "xyz"}, reason="restore work zero after the stop")
+    elif why:
+        block(f"resume: {why}")
+    else:
+        if offer.get("mode") == "real":
+            out["person"].append("Switch the router on at speed, then tick on the card that it is on and that the "
+                                 "tool and stock were not touched since the stop")
+        out["next"] = _tool("studio_request_motion", f"ask the person to approve resuming the stopped {offer.get('mode')} "
+                            f"cut at line {offer['line']}", action="job.resume", params={},
+                            reason=f"resume the {offer.get('mode')} cut at line {offer['line']} after the stop")
+    return _finish(app, out, job)
+
+
+def _haas_of(app, doc: dict) -> str | None:
+    """The job's machine when it is a Haas this computer has the link of (controllers/haas_api.py), else None."""
+    from controllers import haas_api as HA
+    from studioapi import settings as SS
+    mid = ((doc.get("setups") or [{}])[0]).get("machine") or doc.get("machine") or SS.default_machine(app)
+    if not mid:
+        return None
+    try:
+        HA.load_link(str(mid), HA._root(app))
+    except Exception:  # noqa: BLE001 - no Haas link: a machine OtterCNC drives
+        return None
+    return str(mid)
+
+
+def _haas_next(app, out: dict, name: str, doc: dict, mid: str) -> dict:
+    """A Haas job after setup 1's program is written: the job's Setup and Cut steps on a Haas (job_haas.js), setup by
+    setup in the setup strip's order (the soft jaws before the setup they hold): plan it, write it, save it for the
+    control. The person loads each file, sets the tools and work offset and proves it out at the control."""
+    from studioapi import setupview as SV
+    out["haas"] = mid
+    rows = SV.summary(doc)
+    out["setups"] = rows
+    for r in rows:
+        sid = r["id"] if r["n"] > 1 else None
+        args = {"job": name, **({"setup": r["id"]} if sid else {})}
+        if r["refused"]:
+            block_txt = f"{r['name']} cannot be held: {r['refused']}"
+            out["blocked_by"].append(block_txt)
+            return _finish(app, out, name)
+        if not r["planned"]:
+            out["blocked_by"].append(f"{r['name']} is not planned yet")
+            out["next"] = _tool("studio_plan_job", f"plan {r['name']} as its Plan step does", **args)
+            return _finish(app, out, name)
+        st = SV.job_state(doc, r["id"])
+        if not r["written"] or (FR.program_stale({**doc, "job": st}) if r["n"] == 1 else None):
+            out["blocked_by"].append(f"the program for {r['name']} is not written yet")
+            out["next"] = _tool("studio_write_program", f"write {r['name']} as the Haas program", **args)
+            return _finish(app, out, name)
+        if not ((st.get("cut") or {}).get("saved") or {}).get("file"):
+            out["blocked_by"].append(f"{r['name']} is not saved for the control yet")
+            out["person"].append("At the Haas: load the saved file, put the listed tools in their pockets, set the "
+                                 "work offset and tool lengths, and prove it out (OtterCNC never moves a Haas)")
+            out["next"] = _tool("studio_request_change", f"save {r['name']} for the control (studio_haas preview shows "
+                                "it first; the person approves the card)", action="haas.save",
+                                params={"machine_id": mid, "job_id": (st.get("setup") or {}).get("job_id"), **args},
+                                reason=f"save {r['name']} for the Haas")
+            return _finish(app, out, name)
+        out["done"].append(f"{r['name']} is saved for the control ({st['cut']['saved']['file']})")
+    out["person"].append("Run each saved program at the Haas in the setup order, then measure the part "
+                         "(studio_part_check records what was measured)")
+    return _finish(app, out, name)
 
 
 def _finish(app, out: dict, job: str | None) -> dict:

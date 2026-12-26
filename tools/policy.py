@@ -3,8 +3,10 @@
 Allowed: read-only queries, dwell, and slow relative metric G1 moves on the
 run's axes (G91 G21 G94 G1: every move restates units and feed mode, so a G20 or G93 left by
 another program cannot change what F or a distance means), each step and the running excursion capped. Never: settings ($..=),
-spindle (M/S), probing, coordinate-system writes, rapids, absolute moves.
-$X (unlock), $H (home) and $J= (jog) only when granted for this session.
+spindle (M/S), coordinate-system writes, rapids, absolute moves.
+$X (unlock), $H (home) and $J= (jog) only when granted for this session. A relative probe move
+(G91 G21 G94 G38.2-G38.5, the same caps as a move) only under a probe grant (allow_probe), which
+only the probe routine (probetest.py) gives, and only where a probe is wired (service.probe_why).
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ from dataclasses import dataclass, field
 
 QUERIES = frozenset({"?", "$I", "$G", "$$", "$#"})
 MOVE = re.compile(r"^G91\s*G21\s*G94\s*G1((?:\s*[XYZ]-?\d*\.?\d+)+)\s*F(\d*\.?\d+)$")
+PROBE = re.compile(r"^G91\s*G21\s*G94\s*G38\.[2-5]((?:\s*[XYZ]-?\d*\.?\d+)+)\s*F(\d*\.?\d+)$")
 JOG = re.compile(r"^\$J=G91\s*G21((?:\s*[XYZ]-?\d*\.?\d+)+)\s*F(\d*\.?\d+)$")  # Grbl jog: cancellable
 WORD = re.compile(r"([XYZ])(-?\d*\.?\d+)")
 DWELL = re.compile(r"^G4\s*P(\d*\.?\d+)$")
@@ -40,6 +43,8 @@ class Policy:
     allow_unlock: bool = False
     allow_home: bool = False
     allow_jog: bool = False  # $J= hold-to-jog moves (jog policy only, never a test program)
+    allow_probe: bool = False  # G38.2-.5 relative probe moves (probetest.py only). The move may stop
+    # short at the trip: the offset tracks the whole move until the routine sets it from the report
     offset: dict[str, float] = field(default_factory=lambda: {"X": 0.0, "Y": 0.0, "Z": 0.0})
     # +1 / -1: the direction of the last move this policy passed on each axis (the side of the
     # lost-motion band the tool is on: set_work_zero records it). Absent = unknown.
@@ -60,7 +65,7 @@ class Policy:
             return
         if (m := DWELL.match(s)) and float(m.group(1)) <= MAX_DWELL_S:
             return
-        m = MOVE.match(s) or (JOG.match(s) if self.allow_jog else None)
+        m = MOVE.match(s) or (JOG.match(s) if self.allow_jog else None) or (PROBE.match(s) if self.allow_probe else None)
         if not m:
             raise Refused(f"not on the allow-list: {line!r}")
         feed = float(m.group(2))

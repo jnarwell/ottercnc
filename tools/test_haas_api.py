@@ -355,3 +355,44 @@ def test_spindle_load_says_when_the_cuts_are_too_light():
     few = {"6061|T2": {"n": 5, "confidence": "low", "kc_n_mm2": 700.0, "too_light": False, "why": "5 samples"}}
     with pytest.raises(NoData, match="run more"):
         HL.haas_passive({"fit": few}, {})
+
+
+def test_optional_stop_between_tools_is_on_by_default_and_can_be_turned_off(env, monkeypatch):
+    app, sim, tmp = env
+    monkeypatch.setenv("STUDIO_DATA_ROOT", str(tmp / "data"))
+    mid = _add(app, sim)["machine"]
+    job = _job(tmp)
+    base = tmp / "jobs" / "2026-12-21" / "plate"
+    import shutil
+    shutil.copytree(base / "plate-201", base / "plate-102")   # two tools: one tool change
+    code, st = call(app, "GET", f"/api/haas/{mid}/status")
+    assert code == 200 and st["optional_stop"] is True
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job})
+    lines = pv["text"].splitlines()
+    assert code == 200 and len(pv["tools"]) == 2
+    first, second = [i for i, ln in enumerate(lines) if ln.endswith(" M06")]
+    assert "M01" not in lines[:first] and "M01" in lines[first:second]   # before the change, not before the first tool
+    code, pv = call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job, "optional_stop": False})
+    assert "M01" not in pv["text"].splitlines()
+    assert call(app, "POST", f"/api/haas/{mid}/options", {"optional_stop": False}, agent="bot")[0] == 403
+    assert call(app, "POST", f"/api/haas/{mid}/options", {"optional_stop": "no"})[0] == 400
+    assert call(app, "POST", f"/api/haas/{mid}/options", {"optional_stop": False}) == (200, {"optional_stop": False})
+    assert call(app, "GET", f"/api/haas/{mid}/status")[1]["optional_stop"] is False
+    assert "M01" not in call(app, "POST", f"/api/haas/{mid}/preview", {"job_id": job})[1]["text"].splitlines()
+
+
+def test_programs_have_a_folder_before_the_person_picks_one(env, monkeypatch):
+    app, sim, tmp = env
+    monkeypatch.setenv("STUDIO_DATA_ROOT", str(tmp / "data"))
+    mid = _add(app, sim)["machine"]
+    code, st = call(app, "GET", f"/api/haas/{mid}/status")
+    want = tmp / "data" / "Haas programs" / mid
+    assert st["save_folder"] == st["default_folder"] == str(want) and want.is_dir()
+    job = _job(tmp)
+    code, out = call(app, "POST", f"/api/haas/{mid}/save", {"job_id": job, "folder": st["save_folder"]})
+    assert code == 200 and (want / "O01001.nc").exists()
+    usb = tmp / "usb"
+    usb.mkdir()
+    assert call(app, "POST", f"/api/haas/{mid}/folder", {"folder": str(usb)})[0] == 200
+    st = call(app, "GET", f"/api/haas/{mid}/status")[1]
+    assert st["save_folder"] == str(usb) and st["default_folder"] == str(want)

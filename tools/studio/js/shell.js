@@ -7,6 +7,7 @@ import { machineState } from '/twin/js/shell.js';
 import { picker, checkbox } from './ui/components.js';
 import { holdToConfirm, toast, openPop, menu } from './ui/overlay.js';
 import { haasActive } from './ws/control_haas.js';
+import { recordingOn } from './core/recstate.js';
 
 export function createShell(app) {
   const { getState, set } = app;
@@ -172,15 +173,24 @@ export function createShell(app) {
     }
     return path;
   }
+  // actions that start motion: approving one goes to Control and frames it; the rest (work zero, keep-outs,
+  // configuration, a Haas save) move nothing and stay where the person is
+  const MOVES = new Set(['home', 'jog', 'move', 'demo', 'job.run', 'job.continue', 'motion.resume', 'job.resume']);
+  // a job folder as people name it: "sim-2026-12-25/tiny1/Setup-1" -> "tiny1, setup 1"
+  const jobWords = t => String(t).replace(/(?:sim-\d{4}-\d{2}-\d{2}\/)?([^\s/]+)\/Setup-(\d+)/g, '$1, setup $2');
   function approvalCard(a) {
-    let confirmed = !a.needs_confirm;
-    const tick = a.needs_confirm ? checkbox(a.confirm_text || 'I have checked the machine', false, v => { confirmed = v; }) : null;
+    // the person's ticks, each its own box (a real cut: router on; a real resume: also tool and stock untouched)
+    const ticks = Array.isArray(a.confirms) && a.confirms.length ? a.confirms
+      : a.needs_confirm ? [{ key: 'confirm', text: a.confirm_text || 'I have checked the machine' }] : [];
+    const ticked = {};
+    const tick = ticks.length ? h('div', { class: 'stack' }, ticks.map(t => checkbox(t.text, false, v => { ticked[t.key] = v; }))) : null;
     const approve = holdToConfirm('Hold to approve', async () => {
-      if (!confirmed) { toast(`Tick "${a.confirm_text}" first`, 'bad'); return; }
+      const missing = ticks.find(t => ticked[t.key] !== true);
+      if (missing) { toast(`Tick "${missing.text}" first`, 'bad'); return; }
       const by = localStorage.getItem('studio.operator') || 'Studio operator';
       // the operator watches the machine, not another workspace, while it moves (C4/B9)
-      await showRequested(a, { go: true });
-      const r = await app.post(`/api/approvals/${encodeURIComponent(a.id)}/approve`, a.needs_confirm ? { by, confirm: true } : { by });
+      if (MOVES.has(a.action)) await showRequested(a, { go: true });
+      const r = await app.post(`/api/approvals/${encodeURIComponent(a.id)}/approve`, { by, ...Object.fromEntries(ticks.map(t => [t.key, true])) });
       if (!r.ok) { app.set({ approvalPreview: null }); app.refuse(`approve ${a.title}`, r.error); } else toast(`Approved: ${a.title}`, 'ok');
       document.getElementById('layer').replaceChildren();
       app.pollApprovals();
@@ -198,22 +208,36 @@ export function createShell(app) {
     if (pv.lines != null) facts.push(`${pv.lines} lines`);
     if (pv.mode) facts.push(pv.mode === 'real' ? 'REAL CUT (spindle on)' : 'air cut');
     if (pv.air_done === false && pv.mode === 'real') facts.push('no air cut at this zero yet');
-    const pathNote = h('div', { class: 'note' }, 'Loading the requested path…');
-    showRequested(a).then(p => { pathNote.textContent = p ? `The requested path is drawn in Control's twin (dashed amber, ${p.length} points).` : 'No path to draw for this request.'; });
+    const moves = MOVES.has(a.action);
+    const pathNote = moves ? h('div', { class: 'note dim' }, '') : null;
+    if (moves) showRequested(a).then(p => { pathNote.textContent = p ? 'The path is drawn in Control (dashed amber).' : ''; });
+    // one place per thing: what the person ticks is not repeated as a warning or a failed check, raw machine
+    // coordinates and record ids stay in what the assistant is told, and the checks that pass fold into one line
+    const tickWords = ticks.map(t => t.text.toLowerCase().slice(0, 18));
+    const isTick = txt => /\(you confirm\)/.test(txt) || /^confirm /i.test(txt) || tickWords.some(w => txt.toLowerCase().includes(w));
+    const summary = (a.summary || []).map(jobWords)
+      .filter(x => !/^MPos /.test(x) && !/\bstop-\d{6,}/.test(x) && !(pv.lines != null && facts.length && x.includes(`${pv.lines} lines`)));
+    const risks = (a.risks || []).filter(r => r.level !== 'info' && !(ticks.length && isTick(r.short || r.text)));
+    const checks = a.checklist || [];
+    const passed = checks.filter(c => c.ok === true), open = checks.filter(c => c.ok === false && !(ticks.length && isTick(c.label || c.text || '')));
+    const label = c => pretty(c.label || c.text || c.name || c.id || '');
     return h('div', { class: 'pop apvcard', role: 'dialog', 'aria-label': 'Approval requested' },
-      h('div', { class: 'ah' }, icon('agent', 18), h('div', {}, h('b', {}, pretty(a.title)), h('div', { class: 'muted' }, `${a.requested_by || 'agent'}${a.reason ? ` · ${a.reason}` : ''} · expires in ${Math.round(a.expires_in_s || 0)} s`))),
+      h('div', { class: 'ah' }, icon('agent', 18), h('div', {}, h('b', {}, jobWords(pretty(a.title))), h('div', { class: 'muted' }, `${a.requested_by || 'agent'}${a.reason ? ` · ${a.reason}` : ''} · expires in ${Math.round(a.expires_in_s || 0)} s`))),
       facts.length ? h('div', { class: 'note mono' }, facts.join(' · ')) : null,
-      h('ul', { class: 'asum' }, (a.summary || []).map(x => h('li', {}, pretty(x)))),
+      summary.length ? h('ul', { class: 'asum' }, summary.map(x => h('li', {}, pretty(x)))) : null,
       // what it could break, from the live checks (tools/agentapi/consequences.py): the assistant was told the same
       // one line each; the reason (what the assistant was told) opens under it
-      (a.risks || []).filter(r => r.level !== 'info').map(r => r.short && r.short !== r.text
+      risks.map(r => r.short && r.short !== r.text
         ? h('details', { class: 'note warn arisk', 'data-risk': r.check }, h('summary', {}, `⚠ ${pretty(r.short)}`), h('div', { class: 'muted' }, pretty(r.text)))
         : h('div', { class: 'note warn', 'data-risk': r.check }, `⚠ ${pretty(r.text)}`)),
-      a.checklist && a.checklist.length ? h('div', { class: 'achk' }, a.checklist.map(c => h('div', { class: `note ${c.ok === true ? 'ok' : c.ok === false ? 'bad' : ''}` }, `${c.ok === true ? '✓' : c.ok === false ? '✕' : '○'} ${pretty(c.label || c.text || c.name || c.id || '')}`))) : null,
+      checks.length ? h('div', { class: 'achk' },
+        open.map(c => h('div', { class: `note ${c.ok === false ? 'bad' : ''}` }, `${c.ok === false ? '✕' : '○'} ${label(c)}`)),
+        passed.length ? h('details', { class: 'note ok' }, h('summary', {}, `✓ ${passed.length} check${passed.length > 1 ? 's' : ''} pass`),
+          h('div', { class: 'muted' }, passed.map(label).join(' · '))) : null) : null,
       pathNote,
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => { showRequested(a, { go: true }); document.getElementById('layer').replaceChildren(); } }, icon('eye', 14), 'Show it in Control'),
+      moves ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { showRequested(a, { go: true }); document.getElementById('layer').replaceChildren(); } }, icon('eye', 14), 'Show it in Control') : null,
       tick, h('div', { class: 'row' }, deny, h('div', { class: 'grow' }, approve)),
-      h('div', { class: 'note dim' }, 'Approving switches to Control and frames the motion.'));
+      moves ? h('div', { class: 'note dim' }, 'Approving switches to Control and frames the motion.') : null);
   }
 
   // ---------------------------------------------------------------- status bar
@@ -221,7 +245,7 @@ export function createShell(app) {
   const cell = (cls, tip) => h('span', { class: `sb ${cls}`, 'data-tip': tip });
   const cLink = cell('', 'Server link');
   const cState = cell('', 'Machine state');
-  const cRec = cell('rec', 'Recording: every session is kept');
+  const cRec = cell('rec', 'Recording: camera frames are kept for this session');
   const cCal = cell('', 'Calibration in use');
   sb.replaceChildren(cLink, cState, cRec, cCal);
 
@@ -234,10 +258,9 @@ export function createShell(app) {
     cState.hidden = !app.mock;
     cState.replaceChildren(h('span', { class: `dot ${ms.cls}` }), 'Mock machine');
     const rec = (((s.bench || {}).camera || {}).rec) || {};
-    const on = !!(rec.recording ?? rec.on ?? rec.active);
-    cRec.hidden = !on;
+    cRec.hidden = !recordingOn(rec);
     cRec.replaceChildren(h('span', { class: 'dot' }), 'REC');
-    cRec.dataset.tip = 'Recording: camera and sound kept for this session';
+    cRec.dataset.tip = 'Recording: camera frames are kept for this session';
     // the dial's calibration matters only while a dial is read (B4: no lab notes on a fresh install)
     const cal = (s.bench || {}).cal;
     const dialOn = !!(tw.dial && tw.dial.locked) || !!(((s.bench || {}).dial || {}).locked);

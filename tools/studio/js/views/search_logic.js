@@ -4,7 +4,7 @@
 // Nothing here is computed beyond what the planner reported. Pure, tested in node.
 import { fmt } from '../core/dom.js';
 import { fmtSecs } from './flow_logic.js';
-import { fmtTol } from '../ws/units.js';
+import { fmtTol, fmtLen, lenUnit, lenText, mmInText } from '../ws/units.js';
 
 const REASON = { chatter: 'chatter', chip_max: 'chip too thick', min_chip: 'chip too thin (rubbing)', heat: 'tool heat', tool_wear: 'tool wear',
   tolerance: 'misses the tolerance', deflection: 'deflection', power: 'spindle power' };
@@ -41,7 +41,7 @@ export function whyChosen(f) {
   else parts.push(`Balanced: the fastest plan that keeps at least 25 % of the ${tol} tolerance unused, among plans at most twice the fastest's time.`);
   if (fastest && fastest !== c && fastest.time_s < c.time_s) parts.push(`The fastest on the front, ${fmtSecs(fastest.time_s)}, predicts ${um(fastest.pred_error_mm)}.`);
   if (best && best.pred_error_mm < c.pred_error_mm && f.priority !== 'accuracy') parts.push(`The most accurate, ${um(best.pred_error_mm)}, takes ${fmtSecs(best.time_s)}.`);
-  parts.push(`Chosen: ${fmtSecs(c.time_s)}, predicted ${um(c.pred_error_mm)}, T${c.tool} ${c.strategy === 'single' ? `cutting the wall at ${c.ap_mm} mm per pass, no separate finish` : String(c.strategy).replace('rough+finish', 'roughed then finished,')}.`);
+  parts.push(`Chosen: ${fmtSecs(c.time_s)}, predicted ${um(c.pred_error_mm)}, ${/^\d+$/.test(String(c.tool)) ? 'T' : ''}${c.tool} ${c.strategy === 'single' ? `cutting the wall at ${lenText(c.ap_mm, lenUnit(), 2)} per pass, no separate finish` : mmInText(String(c.strategy).replace('rough+finish', 'roughed then finished, leaving'))}.`);
   const rej = Object.entries(f.rejected || {});
   if (rej.length) parts.push(`${((f.tried || 0) - (f.feasible || 0)).toLocaleString('en')} combinations were refused, most for ${rej.slice(0, 2).map(([k]) => reasonWord(k)).join(' and ')}.`);
   return parts.join(' ');
@@ -64,13 +64,27 @@ export function frontierChart(f, { w = 320, h = 170, pad = 30 } = {}) {
     xTicks: [t0, (t0 + t1) / 2, t1].map(t => ({ x: X(t), label: fmtSecs(t) })), yTicks: [0, e1 / 2, e1].map(e => ({ y: Y(e), label: um(e) })) };
 }
 
+/** the chosen spindle speed and what set it (optimize.speed_note), or '' */
+export function speedLine(f) {
+  const v = f && f.speed;
+  if (!v || !v.rpm) return '';
+  const n = x => Math.round(x).toLocaleString('en');
+  const ceiling = `${v.material} surface-speed ceiling ${n(v.vc_max_m_min)} m/min (${v.vc_source_short || v.vc_source})`;
+  if (v.capped_by === 'machine') {
+    return `Spindle ${n(v.rpm)} rpm: the machine's maximum. The ${ceiling} would allow ${n(v.rpm_at_vc_max)} rpm on this tool.`;
+  }
+  if (v.capped_by === 'heat') return `Spindle ${n(v.rpm)} rpm: held to the ${ceiling}.`;
+  return `Spindle ${n(v.rpm)} rpm, ${n(v.vc_m_min)} m/min: the fastest plan the search found below the ${ceiling} and the machine's ${n(v.machine_max_rpm)} rpm.`;
+}
+
 const HOLDER_WORD = { 'router-collet': 'router collet', 'er-collet': 'ER collet', 'shrink-fit': 'shrink fit', other: 'holder' };
 /** the chosen tool as held: stick-out, holder, runout and its share of the tolerance, the bend's source */
-export function assemblyLine(f) {
+export function assemblyLine(f, u = lenUnit()) {
   const tk = f.chosen && f.chosen.tool;
   const a = tk != null && f.assembly ? f.assembly[tk] : null;
   if (!a) return '';
-  const held = a.stickout_mm ? `T${tk} at ${+a.stickout_mm.toFixed(1)} mm stick-out in the ${HOLDER_WORD[a.holder] || 'router collet'}` : `T${tk}`;
+  const tt = /^\d+$/.test(String(tk)) ? `T${tk}` : String(tk);   // a Haas tool is already "T6"
+  const held = a.stickout_mm ? `${tt} at ${+fmtLen(a.stickout_mm, u, 1)} ${u} stick-out in the ${HOLDER_WORD[a.holder] || 'router collet'}` : tt;
   const run = a.runout_um > 0
     ? `runout ${fmtTol(a.runout_um / 1000)} of the ±${fmtTol(f.tolerance_mm)} tolerance, and it caps the chip`
     : 'no runout measured';

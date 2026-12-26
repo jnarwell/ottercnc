@@ -111,7 +111,8 @@ def from_control(table: dict, flutes: int = 3, read_at: str = "") -> list[dict]:
             continue
         ln = t.get("length_mm")
         stick = round(min(max(3.0 * d, 10.0), 150.0), 1)
-        notes = (f"length offset H{n} {ln:.3f} mm. " if ln else "") + ASSUMED
+        # the offset itself is shown in its own column in the shop's units; the note only says where from
+        notes = (f"length offset H{n} read from the control. " if ln else "") + ASSUMED
         # the key is the T number; the name is the size only (the post writes "T2 1/4 in", not "T2 T2 ...")
         out.append(validate({"key": f"T{n}", "name": _frac_name(d), "kind": "flat", "dia_mm": round(d, 4),
                              "flutes": flutes, "stickout_mm": stick, "flute_len_mm": round(min(stick, 3.0 * d), 1),

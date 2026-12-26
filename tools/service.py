@@ -61,18 +61,28 @@ def stop_keeps_position(link, record: dict | None = None) -> bool:
     return link is not None and link.alarm is None and getattr(link, "critical", None) is None
 
 
-# ---- probing (prior_art/probing.py, P-C3). No probe is configured on this machine, and policy
-# refuses G38, so probing stays refused with this reason (the UI shows it on the Probe button).
-# Configuring one means: a probe entry in the machine profile, a policy that admits exactly the
-# probing.probe_plan lines, and the same connect / box / watchdog gates as any move.
+# ---- probing (prior_art/probing.py, P-C3). No probe is configured on a real machine, so probing
+# stays refused there with this reason (the UI shows it on the Probe button). The one exception is
+# the simulator (gserve --sim): its simulated controller has a simulated probe wired to its probe
+# input (sim.SimProbe), and gserve calls wire_sim_probe() so the probe tests run there end to end
+# through the probe routine (probetest.py: policy.allow_probe, the same connect / box / watchdog
+# gates as any move). Configuring a real one means a probe entry in the machine profile and the
+# owner's decision to turn probing on; nothing here does that.
 PROBE_CONFIGURED = False
 PROBE_WHY = ("Probing is off in this version of OtterCNC: it never sends probe moves (G38.2). Zero Z by paper "
              "or with Zero Z here meanwhile.")
+_SIM_PROBE = False
+
+
+def wire_sim_probe() -> None:
+    """gserve --sim only: the simulated controller's probe input is wired (sim.SimProbe)."""
+    global _SIM_PROBE
+    _SIM_PROBE = True
 
 
 def probe_why() -> str:
     """Empty when probing may run; otherwise why not."""
-    return "" if PROBE_CONFIGURED else PROBE_WHY
+    return "" if PROBE_CONFIGURED or _SIM_PROBE else PROBE_WHY
 
 
 STEPS_MM = (0.025, 0.1, 0.5, 1.0, 5.0, 10.0)

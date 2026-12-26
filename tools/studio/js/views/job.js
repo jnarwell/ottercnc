@@ -45,7 +45,11 @@ export function jobView(app) {
       setupId: () => sid(),
       fixtures: () => serverFixtures(),
       name: () => cur,
+      // the job's own name (the tab, the saved job and the program header say it)
+      rename: v => { app.editDoc('rename', d => Object.freeze({ ...d, name: v })); app.retitle(cur, v); },
       go: step => select(step),
+      // another setup of this job, at a step (the next setup after a saved program: one click)
+      toSetup: (id, step = 'plan') => { const c = cache.get(cur); if (!c) return; if (steps[c.step] && steps[c.step].leave) steps[c.step].leave(); c.sid = id; app.player.clear(); guide.clearCards('plan:'); c.step = step; paint(); },
       // Part's "Plan it": open Plan, which plans by itself when nothing is planned; a plan made
       // before the part changed is made again
       planNow: () => { select('plan'); const d = view(app.getState().doc); if ((d.job.stale || []).includes('plan') && Object.keys(steps.plan.results()).length) steps.plan.run(); },

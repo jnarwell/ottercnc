@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import math
 import os
+import re
 import tempfile
 
 MAX_BYTES = 30_000_000
@@ -453,8 +454,29 @@ def _to_frame(bd, fr: Frame, solid):
     return s.moved(bd.Location(fr.t))
 
 
+# names CAD programs and exporters put in PRODUCT when nobody named the part
+_NO_NAME = re.compile(r"^(compound|part|body|solid|shape|assembly|component|unnamed|untitled|default|"
+                      r"open cascade.*|product.*|part\d*|body\d*|solid\d*|\d+)$", re.I)
+_PRODUCT = re.compile(rb"PRODUCT\s*\(\s*'((?:[^']|'')*)'")
+
+
+def part_name(data_b64, name: str) -> str:
+    """What the part is called, for a new job's name: the STEP product name when the CAD program
+    wrote one, else the file name without its extension ("haas_bracket.step" -> "haas bracket")."""
+    try:
+        raw = base64.b64decode(data_b64, validate=False)[:200_000]
+    except (ValueError, TypeError):
+        raw = b""
+    for m in _PRODUCT.finditer(raw):
+        n = " ".join(m.group(1).decode("latin-1").replace("''", "'").split())
+        if n and not _NO_NAME.match(n):
+            return n[:80]
+    stem = re.sub(r"\.(step|stp)$", "", str(name or ""), flags=re.I)
+    return " ".join(stem.replace("_", " ").split())[:80] or "Part"
+
+
 def step_to_draft(data_b64, name: str) -> dict:
-    """{name, draft (the first setup, with the later ones in draft.setups), bbox, skipped,
+    """{name, part_name, draft (the first setup, with the later ones in draft.setups), bbox, skipped,
     setups (every setup's draft), unreached}."""
     bd, shape = _read(data_b64, name)
     try:
@@ -472,7 +494,7 @@ def step_to_draft(data_b64, name: str) -> dict:
     if len(sets) > 1:
         first["setups"] = sets[1:]
     sz = r["sizes"][r["first"]]
-    return {"name": name, "draft": first, "bbox": sz, "skipped": skipped, "setups": sets,
+    return {"name": name, "part_name": part_name(data_b64, name), "draft": first, "bbox": sz, "skipped": skipped, "setups": sets,
             "unreached": r["unreached"], "overcut_mm3": r["overcut_mm3"]}
 
 

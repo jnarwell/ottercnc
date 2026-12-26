@@ -18,7 +18,8 @@ from pathlib import Path
 from . import tester as T
 
 MAX_LEARN = 4
-PLAN_VERSION = 2  # a stored plan is made again when this changes (2: the prerequisite read comes first)
+PLAN_VERSION = 3  # a stored plan is made again when this changes (2: the prerequisite read comes first;
+                  # 3: a Haas is read by its connect step, not by a second step)
 FIRST = ("controller-settings", "linuxcnc-config", "haas-control")  # the read every other test builds on
 RISK_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3}
 PROBE_TESTS = {"probe-repeatability", "tool-length-sensor", "surface-map"}
@@ -94,6 +95,8 @@ def build(intake: dict, machine: dict, tests: list[dict]) -> dict:
         connected = machine.get("connection") == "haas"
         steps.append({"id": "connect", "kind": "connect", "title": "Connect and read the control", "minutes": 10.0,
                       "runs_machine": False, "note": "read only", "done": connected})
+        # connecting is the read (learn.haas_learn marks haas-control done), so it is not a step of its own
+        tests = [{**t, "status": "done"} if t["id"] == "haas-control" else t for t in tests]
     elif machine.get("connection") in (None, "profile-only"):
         steps.append({"id": "connect", "kind": "connect", "title": "Connect the machine", "minutes": 5.0,
                       "runs_machine": False, "note": "read only", "done": False})

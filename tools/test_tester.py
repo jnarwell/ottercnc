@@ -243,10 +243,13 @@ def test_plan_machinist_with_probe_and_tight_tolerance():
 
 def test_plan_haas_connects_and_reads_first_nothing_runs_without_them():
     haas_tests = [{"id": "haas-control", "title": "Read the Haas control", "minutes": 1, "risk": "none", "cuts_metal": False,
-                   "blocked_by": [], "missing_equipment": [], "score": 1, "status": None, "equipment": ["computer"]}]
+                   "blocked_by": [], "missing_equipment": [], "score": 1, "status": None, "equipment": ["computer"]},
+                  {"id": "haas-passive-load", "title": "Cutting force from spindle load", "minutes": 1, "risk": "none", "cuts_metal": False,
+                   "blocked_by": ["haas-control"], "missing_equipment": [], "score": 1, "status": None, "equipment": ["computer"]}]
     p = TP.build({"role": "machinist", "controller": "haas", "machine_type": "mill"}, {"kind": "mill", "controller": "Haas NGC", "connection": None}, haas_tests)
     assert p["haas"] and p["steps"][0]["id"] == "connect" and p["steps"][0]["runs_machine"] is False
-    assert p["steps"][1]["test_id"] == "haas-control" and p["steps"][1]["runs_machine"] is False
+    # connecting reads the control: one step, not two, and what builds on that read still follows it
+    assert [s["id"] for s in p["steps"]] == ["connect", "learn:haas-passive-load", "job"]
     assert p["steps"][-1]["title"].startswith("A program file you review") and p["steps"][-1]["note"] == "your normal prove-out"
     assert all(not s["runs_machine"] for s in p["steps"][:-1])
     assert p["want_back"][0].startswith("What the control reports")

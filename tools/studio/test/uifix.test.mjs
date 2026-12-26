@@ -148,9 +148,11 @@ test('a refusal reads in the shop units: parallel spots and depths in inches (bu
   } finally { globalThis.localStorage = prev; }
 });
 
-test('a Haas reads its steps per mm as a resolution in mm; a router keeps steps per mm (build 29 review)', async () => {
+test('a Haas reads its steps per mm as a resolution in µm, in either shop; a router keeps steps per mm (build 29 review)', async () => {
   const { shownParam } = await import('../js/views/machines_plan.js');
-  assert.deepEqual(shownParam('steps_per_mm_x', 1000, 'steps/mm', { controller: 'haas-ngc' }), { name: 'X resolution (mm)', v: 0.001, unit: 'mm' });
+  assert.deepEqual(shownParam('steps_per_mm_x', 1000, 'steps/mm', { controller: 'haas-ngc' }), { name: 'X resolution (µm)', v: 1, unit: 'µm' });
+  const { paramInUnits } = await import('../js/ws/units.js');
+  assert.deepEqual(paramInUnits(1, 'µm', 'in'), [1, 'µm']);
   const r = shownParam('steps_per_mm_x', 40, 'steps/mm', { controller: 'grbl' });
   assert.equal(r.v, 40); assert.equal(r.unit, 'steps/mm'); assert.match(r.name, /step/i);
 });

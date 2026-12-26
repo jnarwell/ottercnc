@@ -39,13 +39,14 @@ export function planView(app, plan, name, on, config = null) {
 const motionWord = s => (/cut/i.test(s.note || '') ? 'Cuts metal' : s.runs_machine ? 'Machine moves' : s.read_only === false || /machine/.test(s.note || '') ? 'At the machine' : 'Read only');
 
 // a servo control (Haas) has no steps: its steps_per_mm is the finest move a program can ask for, so it
-// reads as a resolution, 1000 per mm being 0.001 mm
+// reads as a resolution, 1000 per mm being 1 µm
 const servo = pr => /haas/i.test(String((pr && pr.controller) || ''));
 const RES = /^steps_per_mm_([xyz])$/;
 export function shownParam(k, v, unit, pr, name = x => x) {
   const m = servo(pr) && RES.exec(k);
   if (!m) return { name: name(k), v, unit };
-  return { name: `${m[1].toUpperCase()} resolution (mm)`, v: typeof v === 'number' && v > 0 ? +(1 / v).toPrecision(3) : v, unit: 'mm' };
+  // in µm, like lost motion beside it: 1 µm reads plainly in either shop (0.0000394 in does not)
+  return { name: `${m[1].toUpperCase()} resolution (µm)`, v: typeof v === 'number' && v > 0 ? +(1000 / v).toPrecision(3) : v, unit: 'µm' };
 }
 
 /** the machine's history as lines, newest first. Records written together (same minute, same

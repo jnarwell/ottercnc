@@ -44,74 +44,74 @@
    "max_rate_x_mm_min": {
     "value": 5000.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$110=5000.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). Firmware default 6000 and a compiled cap of 7000 (MAX_XY_FEEDRATE) in https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h",
+    "date": "2026-12-25"
    },
    "max_rate_y_mm_min": {
     "value": 5000.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$111=5000.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2); also '5000 as limited by grbl settings $110 and $111' Carbide 3D forum topic 71624 (2023-12-26). Firmware default 6000 and compiled cap 7000 (MAX_XY_FEEDRATE) in https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h",
+    "date": "2026-12-25"
    },
    "max_rate_z_mm_min": {
-    "value": 1000.0,
+    "value": 3000.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$112=3000.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). Compiled cap 5000 (MAX_Z_FEEDRATE) in https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h",
+    "date": "2026-12-25"
    },
    "accel_x_mm_s2": {
-    "value": 300.0,
+    "value": 500.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$120=500.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). The firmware's compiled default (https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h, DEFAULT_X_ACCELERATION) is overwritten by Carbide Motion",
+    "date": "2026-12-25"
    },
    "accel_y_mm_s2": {
-    "value": 300.0,
+    "value": 500.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$121=500.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). The firmware's compiled default (https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h, DEFAULT_Y_ACCELERATION) is overwritten by Carbide Motion",
+    "date": "2026-12-25"
    },
    "accel_z_mm_s2": {
-    "value": 150.0,
+    "value": 500.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$122=500.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). The firmware's compiled default (https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h, DEFAULT_Z_ACCELERATION) is overwritten by Carbide Motion",
+    "date": "2026-12-25"
    },
    "steps_per_mm_x": {
-    "value": 40.0,
+    "value": 80.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$100=80.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). Carbide's own firmware source has DEFAULT_X_STEPS_PER_MM 80 (https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h, 'collected directly from Carbide3d at request'), and 1/80 mm is the spec page's step length .012 mm (rounded) https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
+    "date": "2026-12-25"
    },
    "steps_per_mm_y": {
-    "value": 40.0,
+    "value": 80.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$101=80.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2). DEFAULT_Y_STEPS_PER_MM 80 in https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h; step length .012 mm on https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
+    "date": "2026-12-25"
    },
    "steps_per_mm_z": {
-    "value": 200.0,
+    "value": 160.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "$102=160.000. Carbide Motion's settings for the Shapeoko 5 Pro as three owners posted them from their machines (identical where they overlap): Carbide 3D forum topic 62976 (post 272709, 2023-05-09), Carbide 3D forum topic 66860 (post 286295, 2023-08-21), Carbide 3D forum topic 85182 (post 346852, 2025-01-01, a 2x2) (one other owner posted $102=200, Carbide 3D forum topic 64842, post 278685, 2023-06-17). DEFAULT_Z_STEPS_PER_MM 160 in https://github.com/J-eremy/grbl-shapeoko-5 grbl/defaults.h; step length .006 mm on https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
+    "date": "2026-12-25"
    },
    "travel_x_mm": {
     "value": 1237.0,
@@ -373,7 +373,7 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the 5 Pro (the spec page gives step length .012 mm X/Y and .006 mm Z, a rounded figure, so steps/mm is left at the template). Sizes, spindles and add-ons: the configure block (studioapi/configure.py), read 2026-12-24.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Carbide 3D publishes no rapid/feed rate, acceleration or steps/mm for the 5 Pro; steps/mm, max rates and accelerations are the Grbl settings Carbide Motion sends to it, as owners posted them (2023-2025), each with its source (added 2026-12-25). Sizes, spindles and add-ons: the configure block (studioapi/configure.py), read 2026-12-24. Forum sources are cited by topic and post number; their URLs are in docs/machines/shapeoko-5-pro-4x4/SOURCES.md.",
  "sources": [
   {
    "field": "controller",
@@ -384,6 +384,11 @@
    "field": "controller",
    "url": "https://my.carbide3d.com/gettingstarted/shapeoko51pro/",
    "says": "'Carbide Motion is the machine controller that operates your Shapeoko 5 Pro.'"
+  },
+  {
+   "field": "controller",
+   "url": "https://github.com/J-eremy/grbl-shapeoko-5",
+   "says": "'The current grbl that runs on the Shapeoko 5, collected directly from Carbide3d at request': Grbl 1.1h build 20190830, CPU_MAP_ATMEGA328P, DEFAULTS_SHAPEOKO, ENABLE_DUAL_AXIS on Y, USE_LINE_NUMBERS; on the wire a 5 Pro 4x4 answers 'Grbl 1.1h ['$' for help]', $I '[VER:1.1h.20190830:]' '[OPT:VN2,14,128]' (Carbide 3D forum topic 65512, 2023-07-09)"
   }
  ],
  "configure": {
@@ -632,5 +637,197 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "shapeoko-5-pro-4x4",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "stepper_open",
+   "notes": "Ball screws on every axis, not belts: 'Shapeoko 5 Pro uses ballscrews on every axis', X/Y '16mm diameter screws with a 20mm pitch', HG-15 rails on X and Y, HDZ Z unit with a ball screw and HG-15 rails (https://carbide3d.com/blog/introducing-shapeoko-5-pro/, 2022-10-31); spec page (now the 5.1 Pro): 'Ballscrew X/Y 16mm diameter, 20mm pitch with custom wiper', 'Ballscrew Z 16mm diameter, 10mm pitch', 'Linear Rails HG-15', 'Inductive sensors with Dual Y homing' (https://carbide3d.com/shapeoko/shapeoko5pro-specs/). Y is two screws, one motor each, slaved in firmware (ENABLE_DUAL_AXIS, DUAL_AXIS_SELECT Y_AXIS, https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h). Open-loop steppers: 'Your Shapeoko 5.1 Pro gantry is powered by stepper motors' (https://guides.carbide3d.com/files/pdf/shapeoko51pro_assembly_3.pdf p.3); no encoder feedback (forum, Carbide 3D forum topic 77260 post 322390). Derived, not published: 80 steps/mm x 20 mm lead = 1600 steps per screw turn (160 x 10 mm on Z), consistent with 1.8 deg motors at 8 microsteps; with that assumption a full step is 0.1 mm on X/Y and 0.05 mm on Z.",
+   "lead_mm": {
+    "X": 20,
+    "Y": 20,
+    "Z": 10
+   },
+   "screw_dia_mm": 16,
+   "rails": "HG-15"
+  },
+  "controller": {
+   "family": "grbl11",
+   "build": "Carbide 3D Grbl 1.1h (20190830) on an ATmega328P, ESP32 as the USB bridge",
+   "settings": {
+    "$0": 10,
+    "$1": 255,
+    "$2": 6,
+    "$3": 0,
+    "$4": 0,
+    "$5": 1,
+    "$6": 0,
+    "$10": 255,
+    "$11": 0.02,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 1,
+    "$23": 0,
+    "$24": 500.0,
+    "$25": 2000.0,
+    "$26": 25,
+    "$27": 1.5,
+    "$30": 24000,
+    "$31": 0,
+    "$32": 0,
+    "$100": 80.0,
+    "$101": 80.0,
+    "$102": 160.0,
+    "$110": 5000.0,
+    "$111": 5000.0,
+    "$112": 3000.0,
+    "$120": 500.0,
+    "$121": 500.0,
+    "$122": 500.0,
+    "$130": 1250.0,
+    "$131": 1250.0,
+    "$132": 155.0
+   },
+   "settings_source": "what Carbide Motion sends to a 5 Pro, posted from three machines: Carbide 3D forum topic 62976 (post 272709), Carbide 3D forum topic 66860 (post 286295), Carbide 3D forum topic 85182 (post 346852); $30=24000 is with Carbide's VFD spindle (a laser macro sets $30=1000). $130/$131=1250 on a 2x2 too: Carbide Motion's soft travel, not the machine's.",
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "planner_blocks_reported": 14,
+   "line_chars": 80,
+   "baud": 115200,
+   "banner": "Grbl 1.1h ['$' for help]",
+   "info": [
+    "[VER:1.1h.20190830:]",
+    "[OPT:VN2,14,128]"
+   ],
+   "homing": {
+    "cycles": [
+     "Z",
+     "XY"
+    ],
+    "dual_y": true,
+    "init_lock": true,
+    "dual_fail": {
+     "percent_of_x": 5.0,
+     "max_mm": 25.0,
+     "min_mm": 2.5
+    }
+   },
+   "realtime": "Grbl 1.1 set (0x18 ? ~ ! 0x84 0x85 0x90-0x9E 0xA0 0xA1)",
+   "status": {
+    "report_mask": 255,
+    "Pn_limit_letters": "X Y Z, A = second Y switch (Y2_LIMIT_REPORT)",
+    "fields": [
+     "MPos",
+     "Bf",
+     "Ln",
+     "FS",
+     "Pn",
+     "WCO",
+     "Ov"
+    ]
+   },
+   "quirks": [
+    {
+     "what": "a parenthesis comment sent to the controller locks it up until the USB connection is reopened; ';' comments work; Carbide Motion strips comments",
+     "source": "Carbide 3D forum topic 65512 (2023-07-09, firmware 1.1h.20190830); Carbide's WillAdams: 'Carbide Motion strips out comments ... We'll take a look at it the next time we dig into the firmware.' Whether it was fixed is not published; the firmware string was still 1.1h.20190830 in 2024 (Carbide 3D forum topic 83874)"
+    },
+    {
+     "what": "the controller interleaves lines of the form '(:F7:<n>:<base64>:)' with Grbl's own output (Carbide Motion's channel); a host has to ignore them",
+     "source": "logs in Carbide 3D forum topic 66860 (post 286295, 2023-08-21)"
+    },
+    {
+     "what": "$110/$111 above 7000 and $112 above 5000 are clamped by the firmware (MAX_XY_FEEDRATE, MAX_Z_FEEDRATE)",
+     "source": "https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h and grbl/settings.c"
+    },
+    {
+     "what": "no stepper enable pin (NO_STEPPER_ENABLE); motors stay energised",
+     "source": "https://github.com/J-eremy/grbl-shapeoko-5 grbl/config.h"
+    }
+   ],
+   "not_grblhal": "The stock controller is not grblHAL: Carbide's published source is Grbl 1.1h for the ATmega328P and machines report [VER:1.1h.20190830:]. grblHAL on a 5 Pro is an owner's retrofit (e.g. Sienci's SuperLongBoard), not what ships.",
+   "source": "https://github.com/J-eremy/grbl-shapeoko-5 ; Carbide 3D forum topic 65512 ; Carbide 3D forum topic 75911 (ATmega + ESP32 USB bridge, 2024-04-04)",
+   "version": "1.1h.20190830",
+   "opt": "VN2",
+   "travel_from_params": true,
+   "travel_from_params_why": "settings_source: $130/$131=1250 'on a 2x2 too: Carbide Motion's soft travel, not the machine's'"
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    11000,
+    31000
+   ],
+   "power_w": null,
+   "dial": [
+    [
+     1,
+     11000
+    ],
+    [
+     2,
+     13500
+    ],
+    [
+     3,
+     18250
+    ],
+    [
+     4,
+     24500
+    ],
+    [
+     5,
+     29250
+    ],
+    [
+     6,
+     31000
+    ]
+   ],
+   "notes": "The 5 Pro ships without a spindle ('65mm trim router or spindle, either our Carbide Compact Router or VFD Spindle', spec page). Default here: the Carbide Compact Router, dial table from https://carbide3d.com/hub/docs/carbide-compact-router/ ; Carbide publishes no wattage. The VFD options are in the configure block (65 mm 1.2 kW, 80 mm 2.2 kW, both 8,000-24,000 rpm).",
+   "source": "https://carbide3d.com/hub/docs/carbide-compact-router/"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": [
+    1231.2,
+    1244.6
+   ],
+   "top_z_mm": -101.6,
+   "strips": {
+    "count": 12,
+    "pitch_mm": 102.6,
+    "mdf_mm": [
+     75,
+     1244.6,
+     18
+    ]
+   },
+   "notes": "Hybrid T-slot table. MDF strips 1244.6 x 18 mm with holes at 25.4, 423.4, 821.2, 1219.2 mm (S5 4x4 sheet); strip width 75 mm from the 4x2/2x2 sheet (https://my.carbide3d.com/pdf/CS-S5-MDF-REFERENCE.pdf); 'T-Slot Spacing Center-to-center' 102.6 mm, 12 strips across (spec page and its 4x4 render). top_z_mm: the tool tip at Z=0 is taken as 'Clearance from table to Z axis with Hybrid Table' = 4 in above the strips (spec page); the real nose-to-tip depends on the router and stick-out. Z travel 155 mm exceeds that clearance, so at the bottom of Z the tip is below the table top (the spec's 5 in clearance without the hybrid table is the other setup)."
+  },
+  "errors": {
+   "pitch_error_x_um_per_m": {
+    "value": 166.7,
+    "unit": "um/m",
+    "kind": "vendor",
+    "bound": true,
+    "source": "'Ballscrew Accuracy +/- 50um per 300mm' https://carbide3d.com/shapeoko/shapeoko5pro-specs/ (a tolerance band, not a measured slope: 50/0.3)"
+   },
+   "pitch_error_y_um_per_m": {
+    "value": 166.7,
+    "unit": "um/m",
+    "kind": "vendor",
+    "bound": true,
+    "source": "'Ballscrew Accuracy +/- 50um per 300mm' https://carbide3d.com/shapeoko/shapeoko5pro-specs/ (a tolerance band, not a measured slope: 50/0.3)"
+   }
+  }
  }
 }

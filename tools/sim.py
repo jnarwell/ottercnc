@@ -32,6 +32,11 @@ stiffness and probe tests run start to finish:
   tool-length test asks) changes the stick-out by what the person measured.
 Results from these instruments are saved where every simulator result is (the --sim server's
 sim-runs/ folder and its own machine profiles), exactly like the simulated dial's.
+
+Any machine: `SimBench.for_studio(grbl=..., layout=...)` takes the simulated controller and the
+instruments' places from a machine profile (simmachine.build: `gserve --sim <machine id>`); with
+neither it is the Shapeoko 4 XL bench above, the constants below being its layout
+(simmachine.layout reproduces them from the 865 x 456 x 95 travel).
 """
 from __future__ import annotations
 
@@ -88,8 +93,11 @@ class SimBench:
     def __init__(self, y_contact: float = -0.3, cosine: float = 0.84, crown_x: float = 0.1,
                  noise_div: float = 0.05, backlash_mm: float = 0.0, free_deg: float = 170.0,
                  size: int = 720, fps: int = 30, realistic: bool = False, seed: int = 0,
-                 x_contact: float | None = None, crown_y: float = 0.0, in_line_only: bool = False) -> None:
-        if realistic:
+                 x_contact: float | None = None, crown_y: float = 0.0, in_line_only: bool = False,
+                 grbl=None) -> None:
+        if grbl is not None:  # a controller built elsewhere (simmachine: from a machine profile)
+            self.grbl = grbl
+        elif realistic:
             from simgrbl import SimGrbl
             self.grbl = SimGrbl(banner=False, seed=seed)
         else:
@@ -105,6 +113,8 @@ class SimBench:
         self.gauges: list[SimGauge] = []  # for_studio adds the two gauges
         self.probe: SimProbe | None = None  # for_studio wires the probe input
         self.view = "dial"  # what the camera is aimed at: "dial" or "gauge" (aim())
+        self.spin_rpm = dict(SPIN_RPM)  # the spindle's real speed at each dial setting
+        self.machine = None  # simmachine.spec.SimSpec when built from a profile (None: the Shapeoko bench)
         self.feed = FakeFeed(self.render, fps=fps)
         self._cache: dict[int, np.ndarray] = {}
         self._lcd_cache: dict[str, np.ndarray] = {}
@@ -142,15 +152,19 @@ class SimBench:
         return min(depth, PLUNGER_MM) if self.in_line_only else depth
 
     @classmethod
-    def for_studio(cls, realistic: bool = True, seed: int = 0) -> "SimBench":
+    def for_studio(cls, realistic: bool = True, seed: int = 0, grbl=None, layout: dict | None = None) -> "SimBench":
         """The bench `gserve --sim` serves: the Y- dial in front of a pin at X -30, Y -119 (tip at Y -120),
         the X+ dial to the right of a pin at X -61, Y -60 (tip at X -60). Both well inside the box,
-        with room for the scale test's 60 mm back-off from a 1 in block."""
-        b = cls(y_contact=Y_TIP[1], crown_x=Y_TIP[0], x_contact=X_TIP[0], crown_y=X_TIP[1],
-                in_line_only=True, realistic=realistic, seed=seed)
-        b.gauges = [SimGauge(b, "Y", -1, GAUGE_Y[1], GAUGE_Y[0], seed=seed),
-                    SimGauge(b, "X", +1, GAUGE_X[0], GAUGE_X[1], seed=seed + 1)]
-        b.probe = SimProbe(b, seed=seed)
+        with room for the scale test's 60 mm back-off from a 1 in block. `layout` (simmachine.layout)
+        moves every instrument for another machine's bed and travel; `grbl` is its controller."""
+        L = default_layout() if layout is None else layout
+        yt, xt, gy, gx = L["y_tip"], L["x_tip"], L["gauge_y"], L["gauge_x"]
+        b = cls(y_contact=yt[1], crown_x=yt[0], x_contact=xt[0], crown_y=xt[1],
+                in_line_only=True, realistic=realistic, seed=seed, grbl=grbl)
+        b.gauges = [SimGauge(b, "Y", -1, gy[1], gy[0], seed=seed),
+                    SimGauge(b, "X", +1, gx[0], gx[1], seed=seed + 1)]
+        b.probe = SimProbe(b, seed=seed, plate_box=tuple(L["plate_box"]), sensor=tuple(L["sensor"]),
+                           bed_z=L["bed_z"])
         if hasattr(b.grbl, "probe"):
             b.grbl.probe = b.probe
         return b
@@ -214,7 +228,7 @@ class SimBench:
 
     def audio_context(self) -> dict:
         """What simaudio needs from the simulated person: the router (rpm at its dial) and the taps."""
-        rpm = SPIN_RPM.get(self.spindle_dial) if self.spindle_dial else None
+        rpm = self.spin_rpm.get(self.spindle_dial) if self.spindle_dial else None
         return {"spindle_rpm": rpm, "tapping": self.tapping}
 
     def needle_deg(self) -> float:
@@ -328,24 +342,29 @@ class SimGauge:
 class SimProbe:
     """The simulated controller's probe input (see the module docstring)."""
 
-    def __init__(self, bench: SimBench, seed: int = 0) -> None:
+    def __init__(self, bench: SimBench, seed: int = 0, plate_box: tuple = PLATE_BOX, sensor: tuple = SENSOR,
+                 bed_z: float = BED_Z) -> None:
         self.bench = bench
         self.tool_extra_mm = 0.0  # stick-out of the tool in the collet beyond the reference tool
+        # a tool changer's tool: how much longer than the reference tool the tool in the spindle is
+        # (simmachine.tooling sets it at each change; the person's manual change is tool_extra_mm)
+        self.tool_offset_mm = 0.0
+        self.plate_box, self.sensor, self.bed_top = tuple(plate_box), tuple(sensor), float(bed_z)
         self.rng = random.Random(2000 + seed)
         self._jitter = 0.0
 
     def bed_z(self, x: float, y: float) -> float:
-        x0, y0, x1, y1 = PLATE_BOX
+        x0, y0, x1, y1 = self.plate_box
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         u, v = (x - cx) / ((x1 - x0) / 2), (y - cy) / ((y1 - y0) / 2)  # -1..1 across the plate
-        return BED_Z + BED_TILT[0] * (x - cx) + BED_TILT[1] * (y - cy) - BED_BOW_MM * (1 - 0.5 * (u * u + v * v))
+        return self.bed_top + BED_TILT[0] * (x - cx) + BED_TILT[1] * (y - cy) - BED_BOW_MM * (1 - 0.5 * (u * u + v * v))
 
     def surface_z(self, x: float, y: float) -> float | None:
         """Machine Z of what the probe input is wired to under (x, y) for the reference tool, or None."""
-        x0, y0, x1, y1 = PLATE_BOX
+        x0, y0, x1, y1 = self.plate_box
         if x0 <= x <= x1 and y0 <= y <= y1:
             return self.bed_z(x, y) + PLATE_MM
-        sx, sy, r, top = SENSOR
+        sx, sy, r, top = self.sensor
         if math.hypot(x - sx, y - sy) <= r:
             return top
         return None
@@ -356,13 +375,19 @@ class SimProbe:
 
     def contact(self, x: float, y: float, z: float) -> bool:
         s = self.surface_z(x, y)
-        return s is not None and z - self.tool_extra_mm <= s + self._jitter
+        return s is not None and z - self.tool_extra_mm - self.tool_offset_mm <= s + self._jitter
 
     def hint(self) -> dict:
-        x0, y0, x1, y1 = PLATE_BOX
+        x0, y0, x1, y1 = self.plate_box
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        return {"plate": {"box": list(PLATE_BOX), "at": [cx, cy], "top_z": round(self.bed_z(cx, cy) + PLATE_MM, 3)},
-                "sensor": {"at": [SENSOR[0], SENSOR[1]], "top_z": SENSOR[3]}}
+        return {"plate": {"box": list(self.plate_box), "at": [cx, cy], "top_z": round(self.bed_z(cx, cy) + PLATE_MM, 3)},
+                "sensor": {"at": [self.sensor[0], self.sensor[1]], "top_z": self.sensor[3]}}
+
+
+def default_layout() -> dict:
+    """The Shapeoko 4 XL bench's instrument places (the constants above), in simmachine.layout's form."""
+    return {"y_tip": Y_TIP, "x_tip": X_TIP, "gauge_y": GAUGE_Y, "gauge_x": GAUGE_X,
+            "plate_box": PLATE_BOX, "sensor": SENSOR, "bed_z": BED_Z}
 
 
 def lcd_frame(value: float, size: int = 720, s: float = LCD_SCALE, n_at: tuple[float, float] = LCD_N_AT,

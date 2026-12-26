@@ -5,6 +5,7 @@ with a spindle load that answers the cut.
   uv run python -m controllers.haas_sim [--mtc-port 8082] [--mdc-port 5051] [--host 127.0.0.1]
                                         [--capture FILE] [--speed 1.0] [--mdc-style ngc|manual]
                                         [--variant NAME] [--page current-alarm] [--no-mtc] [--no-mdc]
+                                        [--rotary HRT160] [--probe WIPS]
   or with Studio:  uv run python gserve.py --sim haas --port 8796 --no-record --no-mic
 
 Formats: haas_proto.py (MDC) and the VF-4 capture [C] for MTConnect (item ids, components,
@@ -46,6 +47,15 @@ FORBIDDEN_PORTS = (8765,)
 SIM_OPTIONS = (("optrigidtap", "RigidTapping", "ON"), ("opttsc", "ThroughSpindleCoolant", "OFF"),
                ("opthsm", "HighSpeedMachining", "ON"), ("optmacros", "Macros", "ON"),
                ("opttcpockets", "ToolChangerPockets", "20"))
+
+
+def sim_options(m: HaasMachine) -> tuple:
+    """SIM_OPTIONS with this machine's pockets, and its rotary and probe options when fitted."""
+    s = m.spec
+    out = [(i, n, str(s.tool_pockets) if i == "opttcpockets" else v) for i, n, v in SIM_OPTIONS]
+    out.append(("opt4thaxis", "FourthAxis", "ON" if s.rotary else "OFF"))
+    out.append(("optwips", "WIPS", "ON" if s.probe else "OFF"))
+    return tuple(out)
 CAPTURE_FORMAT = "otter-haas-capture/1"
 VARIANTS = Path(__file__).parent / "fixtures" / "haas_mtc"
 
@@ -120,7 +130,7 @@ def probe_xml(m: HaasMachine) -> str:
             ("lengthgeo", "LengthGeometry"), ("lengthwear", "LengthWear"), ("diamgeo", "DiameterGeometry"),
             ("diamwear", "DiameterWear"), ("pocket", "Pocket"))],
         "Controloptionsfeatures cof ControlOptionsFeatures": [("maxpurchspindlesp", "EVENT", "MESSAGE", "MaxPurchSpindleSpeed"),
-                                                              *[(i, "EVENT", "MESSAGE", n) for i, n, _ in SIM_OPTIONS]],
+                                                              *[(i, "EVENT", "MESSAGE", n) for i, n, _ in sim_options(m)]],
     }
     comps = []
     for head, its in items.items():
@@ -171,22 +181,23 @@ def current_xml(m: HaasMachine, seq: _Seq) -> str:
     dw = [tools.get(i, {}).get("diameter_wear_mm", 0.0) for i in range(1, n_t + 1)]
     # Pocket: tool number per pocket, 0 = the pocket whose tool is in the spindle, -101 empty [C]
     pockets = [(0 if i == st["tool"] else i) if i <= m.spec.tool_pockets else -101 for i in range(1, n_t + 1)]
+    mtc_mode = {"MEM": "AUTOMATIC", "MDI": "MANUAL_DATA_INPUT", "JOG": "MANUAL", "ZERO RET": "MANUAL"}.get(st["mode"], "EDIT")
     s = m.spec
     neg = [-v for v in s.travel_mm]
     offs = m.work_offsets()
     prog = st["program_name"] or st["program"]
     ctl = "".join([
-        ev("ControllerMode", "mode", "Mode", "AUTOMATIC" if st["mode"] == "MEM" else "MANUAL_DATA_INPUT"),
+        ev("ControllerMode", "mode", "Mode", mtc_mode),
         ev("Execution", "rstat", "RunStatus", exe), ev("Program", "ncprog", "Program", escape(prog)),
         ev("Message", "m30c1", "M30Counter1", str(st["parts"])), ev("Message", "aalarms", "ActiveAlarms", alarms),
-        ev("EmergencyStop", "estop", "EmergencyStop", "ARMED"),
+        ev("EmergencyStop", "estop", "EmergencyStop", "TRIGGERED" if st.get("estop") else "ARMED"),
         ev("AccumulatedTime", "lcycle", "LastCycle", f"{m.last_cycle_s:.0f}")])
     samples = ev("SpindleSpeed", "sspeed", "SpindleSpeed", f"{st['rpm']:.6f}", ' subType="ACTUAL"')
     streams = [
         ("Controller", "cont1", "MachineController", f"<Samples>{samples}</Samples><Events>{ctl}</Events><Condition>{cond}</Condition>"),
         ("Spindles", "spindles", "Spindles", f"<Events>{ev('Message', 'sp1maxpwr', 'SpindleMaxPower', f'{s.rated_power_w / 1000:.1f}')}</Events>"),
         ("Pathposition", "pathposition", "PathPosition",
-         f"<Samples>{ev('PathPosition', 'xyzact', 'XYZActual', _list(st['machine']), ' subType=\"ACTUAL\"')}</Samples>"),
+         f"<Samples>{ev('PathPosition', 'xyzact', 'XYZActual', _list(st.get('actual', st['machine'])), ' subType=\"ACTUAL\"')}</Samples>"),
         ("Linearrotary", "linearrotary", "LinearRotary",
          "<Events>" + ev("Message", "linearposlimit", "LinearPositiveLimit", "0.0,0.0,0.0,N/A,N/A,N/A")
          + ev("Message", "linearneglimit", "LinearNegativeLimit", _list(neg, "{:.1f}") + ",N/A,N/A,N/A") + "</Events>"),
@@ -198,7 +209,7 @@ def current_xml(m: HaasMachine, seq: _Seq) -> str:
             ev("Message", "pocket", "Pocket", ",".join(str(p) for p in pockets))]) + "</Events>"),
         ("Controloptionsfeatures", "cof", "ControlOptionsFeatures",
          f"<Events>{ev('Message', 'maxpurchspindlesp', 'MaxPurchSpindleSpeed', f'{s.max_rpm:.0f}')}"
-         + "".join(ev("Message", i, n, v) for i, n, v in SIM_OPTIONS) + "</Events>"),
+         + "".join(ev("Message", i, n, v) for i, n, v in sim_options(m)) + "</Events>"),
     ]
     body = "".join(f'<ComponentStream component="{c}" componentId="{i}" name="{n}">{x}</ComponentStream>' for c, i, n, x in streams)
     avail = f'<ComponentStream component="Device" componentId="dev1" name="Machine"><Events>{ev("Availability", "avail", "Availability", "AVAILABLE")}</Events></ComponentStream>'
@@ -211,18 +222,22 @@ def current_xml(m: HaasMachine, seq: _Seq) -> str:
 
 # ---------------------------------------------------------------- MDC replies
 def mdc_reply(m: HaasMachine, line: str, style: str = "ngc") -> str:
-    """One query line (without CR LF) -> reply payload. Formats per haas_proto."""
+    """One query line (without CR LF) -> reply payload. Formats per haas_proto and the manual's
+    Table T9.1 [OM]: Q100-Q104 identity and mode, Q200 tool changes, Q201 tool in use, Q300/Q301
+    power-on and motion time, Q303/Q304 last and previous cycle, Q402/Q403 the M30 counters, Q500
+    three-in-one, Q600 any macro or system variable; E writes a variable (bare 'E' as the manual
+    writes it, or '?E')."""
     s = line.strip()
-    if not s.startswith("?"):
-        return f"?, {s}"
-    body = s[1:]
-    if body.startswith("E"):  # a write: a real control sets the variable and answers '!' [M]
+    body = s[1:] if s.startswith("?") else s
+    if body.startswith("E") and body[1:2].isdigit():  # a write: the control sets the variable and answers '!' [M]
         try:
             var, val = body[1:].split()
             m.write_var(int(var), float(val))
             return "!"
         except (ValueError, KeyError):
             return "?"
+    if not s.startswith("?"):
+        return f"?, {s}"
     st = m.state()
     if body == "Q100":
         return f"SERIAL NUMBER, {m.spec.serial}"
@@ -234,6 +249,14 @@ def mdc_reply(m: HaasMachine, line: str, style: str = "ngc") -> str:
         return f"MODE, ({st['mode']})" if style == "manual" else f"MODE, {st['mode']}"
     if body == "Q201":
         return f"USING TOOL, {st['tool']}"
+    if body in ("Q200", "Q300", "Q301", "Q303", "Q304", "Q403"):
+        c = m.counters(st)
+        busy = st["execution"] == "ACTIVE"
+        return {"Q200": f"TOOL CHANGES, {c['tool_changes']}", "Q300": f"P.O. TIME, {c['power_on']}",
+                "Q301": f"C.S. TIME, {c['motion']}", "Q303": f"LAST CYCLE, {c['last_cycle']}",
+                "Q304": f"PREV CYCLE, {c['prev_cycle']}",
+                # the manual's example: '>Q403 M30 #2, 553 STATUS, BUSY (if in cycle)'
+                "Q403": f"M30 #2, {c['parts2']}" + (" STATUS, BUSY" if busy else "")}[body]
     if body == "Q402":
         return f"M30 #1, {st['parts']}"
     if body == "Q500":
@@ -351,6 +374,8 @@ class HaasSim:
             self._start("mtc")
         if mdc:
             self._start("mdc")
+        else:
+            self.machine.settings[143] = 0
 
     def _start(self, which: str) -> None:
         port = self._ports[which]
@@ -360,6 +385,8 @@ class HaasSim:
             srv = self._mdc = _TCP((self.host, port), _MdcHandler)
             srv.sim = self  # type: ignore[attr-defined]
         self._ports[which] = srv.server_address[1]  # port 0 -> the one bound, kept for a restart
+        if which == "mdc":
+            self.machine.settings[143] = self._ports["mdc"]  # Setting 143 is the MDC port [OM]
         self._spawn(lambda: srv.serve_forever(poll_interval=0.05))
 
     def set_services(self, mtc: bool | None = None, mdc: bool | None = None) -> None:
@@ -378,6 +405,7 @@ class HaasSim:
                     self._mtc = None
                 else:
                     self._mdc = None
+                    self.machine.settings[143] = 0  # 0 = MDC off [OM Setting 143]
 
     def _spawn(self, fn) -> None:
         t = threading.Thread(target=fn, daemon=True)
@@ -437,6 +465,8 @@ def from_argv(argv: list[str], prefix: str = "--") -> HaasSim:
     cap = _opt(argv, f"{prefix}capture")
     var = _opt(argv, f"{prefix}variant")
     spec = variant_spec(var) if var else MachineSpec()
+    from dataclasses import replace
+    spec = replace(spec, rotary=_opt(argv, f"{prefix}rotary"), probe=_opt(argv, f"{prefix}probe"))
     return HaasSim(HaasMachine(spec, speed=float(_opt(argv, f"{prefix}speed", "1.0"))),
                    variant=var, page=_opt(argv, f"{prefix}page", "current"),
                    mtc=f"{prefix}no-mtc" not in argv, mdc=f"{prefix}no-mdc" not in argv,

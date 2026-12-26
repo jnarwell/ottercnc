@@ -10,20 +10,20 @@
   "controller": "Grbl (Sienci LongMill MK2 defaults)",
   "params": {
    "stiffness_x_n_per_mm": {
-    "value": 40.0,
+    "value": 175.4,
     "unit": "N/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 30x30 LongMill MK2 X Axis Deflection '2.3 thou / 0.057mm' (10 N / 0.057 mm = 175 N/mm, Sienci's own test, tool tip vs wasteboard, stepper holding torque only; at 25 N the same machine read '12.3 thou / 0.313mm' = 80 N/mm)",
+    "date": "2026-12-25"
    },
    "stiffness_y_n_per_mm": {
-    "value": 40.0,
+    "value": 131.6,
     "unit": "N/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 30x30 LongMill MK2 Y Axis Deflection '3.0 thou / 0.076mm' (10 N / 0.076 mm = 132 N/mm; at 25 N '18.5 thou / 0.470mm' = 53 N/mm)",
+    "date": "2026-12-25"
    },
    "lost_motion_x_um": {
     "value": 50.0,
@@ -379,6 +379,16 @@
    "field": "controller",
    "url": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js",
    "says": "the MK2 30x30 settings in gSender's grbl/ folder; the grblHAL (SLB) defaults differ ($100-$102=800, $112=4000, $122=750) and are not used here"
+  },
+  {
+   "field": "sim",
+   "url": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md",
+   "says": "lead screws, nuts, motors, both controllers; every sim value carries its own source (docs/machines/longmill-mk2-30x30/SOURCES.md)"
+  },
+  {
+   "field": "stiffness_x_n_per_mm, stiffness_y_n_per_mm",
+   "url": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf",
+   "says": "Sienci's deflection test of a 30x30 MK2: 0.057 mm (X) and 0.076 mm (Y) at 10 N"
   }
  ],
  "configure": {
@@ -411,6 +421,14 @@
        "travel_z_mm": {
         "value": 120.0,
         "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_12x30 \"$130: '810.000', $131: '355.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "stiffness_x_n_per_mm": {
+        "value": 204.1,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 12x30 Longmill MK2 X Axis Deflection '1.9 thou / 0.049mm' (10 N / 0.049 mm)"
+       },
+       "stiffness_y_n_per_mm": {
+        "value": 131.6,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 12x30 Longmill MK2 Y Axis Deflection '3.0 thou / 0.076mm' (10 N / 0.076 mm)"
        }
       }
      },
@@ -437,6 +455,14 @@
        "travel_z_mm": {
         "value": 120.0,
         "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_30x30 \"$130: '810.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "stiffness_x_n_per_mm": {
+        "value": 175.4,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 30x30 Longmill MK2 X Axis Deflection '2.3 thou / 0.057mm' (10 N / 0.057 mm)"
+       },
+       "stiffness_y_n_per_mm": {
+        "value": 131.6,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 30x30 Longmill MK2 Y Axis Deflection '3.0 thou / 0.076mm' (10 N / 0.076 mm)"
        }
       }
      },
@@ -463,6 +489,14 @@
        "travel_z_mm": {
         "value": 120.0,
         "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MK2_48x30 \"$130: '1270.000', $131: '855.000', $132: '120.000'\" (controller max travel $130-$132)"
+       },
+       "stiffness_x_n_per_mm": {
+        "value": 138.9,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 48x30 Longmill MK2 X Axis Deflection '2.8 thou / 0.072mm' (10 N / 0.072 mm)"
+       },
+       "stiffness_y_n_per_mm": {
+        "value": 125.0,
+        "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3 table 'Tested at 10N': 48x30 Longmill MK2 Y Axis Deflection '3.2 thou / 0.080mm' (10 N / 0.08 mm)"
        }
       }
      }
@@ -617,5 +651,230 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "longmill-mk2-30x30",
+  "drive": {
+   "X": "lead_screw",
+   "Y": "lead_screw",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "screw": {
+    "diameter_mm": 8,
+    "pitch_mm": 2,
+    "starts": 4,
+    "lead_mm": 8,
+    "thread": "ACME (Sienci's word; T8 per the nut name)",
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md 'NEMA 23 steppers driving 4-start, 2mm pitch, 8mm lead, 8mm diameter ACME lead screws via anti-backlash tensioning nuts'"
+   },
+   "motor_steps_per_rev": 200,
+   "microstep": 8,
+   "full_step_mm": 0.04,
+   "dual_y": true,
+   "notes": "Every axis direct-drives an 8 mm lead screw (MK2: 'all axes are direct drive'): one full step = 8 mm / 200 = 0.04 mm, one turn = 8 mm (the period of any screw wobble). Y has a motor and screw on each rail. 200 steps/mm = 200 steps/rev x 8 microsteps / 8 mm. The 48x30's X screw is the larger T12. Sources: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-advanced/lmk2-changing-microstepping.md '200 / (1/8 x 1 x 2 x 4) = 200 steps/mm', 'MK2 LongMills: all axes are direct drive'; https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-add-ons/lmk2-spring-loaded.md (T12 on the 48x30 X)",
+   "lead_mm": 8,
+   "nut_detail": {
+    "mk2": "Delrin anti-backlash block, split nut widened by one M5 tensioning screw (adjusted by hand)",
+    "mk2_5": "T8 spring-loaded anti-backlash nut (self-tensioning), retrofits to the MK2",
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-handbook/lmk2-maintenance.md 'four Delrin anti-backlash nuts' and 'tightening this screw widens the nut'; https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-add-ons/lmk2-spring-loaded.md 'compatible with LongMill MK1 & MK2 designs, and ship by default with the MK2.5'"
+   },
+   "nut": "anti_backlash"
+  },
+  "controller": {
+   "family": "grbl11",
+   "board": "LongBoard (Arduino Uno, Grbl 1.1h, four TB6600 drivers at 1/8 microstep)",
+   "version": "1.1h",
+   "settings": {
+    "$0": 10,
+    "$1": 100,
+    "$2": 1,
+    "$4": 1,
+    "$5": 0,
+    "$6": 0,
+    "$10": 1,
+    "$11": 0.01,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 0,
+    "$23": 3,
+    "$24": 25.0,
+    "$25": 1500.0,
+    "$26": 250,
+    "$27": 1.0,
+    "$30": 30000,
+    "$31": 10000,
+    "$32": 0,
+    "$100": 200.0,
+    "$101": 200.0,
+    "$102": 200.0,
+    "$110": 4000.0,
+    "$111": 4000.0,
+    "$112": 3000.0,
+    "$120": 750.0,
+    "$121": 750.0,
+    "$122": 500.0,
+    "$3": 1,
+    "$130": 810.0,
+    "$131": 855.0,
+    "$132": 120.0
+   },
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "line_chars": 80,
+   "homing": "off by default ($22=0): limit switches are an add-on; Sienci recommends homing front-left or back-left",
+   "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grbl/longmill.js LONGMILL_MASTER_LIST_GRBL + LONGMILL_MK2_30x30 (the settings gSender restores on a MK2 30x30 with the grbl controller type); board and firmware: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md 'The LongBoard uses an Arduino Uno running grbl v1.1h powering four 4A TB6600 motor drivers'; buffers: gnea/grbl v1.1h.20190825 serial.h 'RX_BUFFER_SIZE 128', planner.h 'BLOCK_BUFFER_SIZE 16' (15 free, planner.c plan_get_block_buffer_available), protocol.h 'LINE_BUFFER_SIZE 80'; homing corner: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-add-ons/lmk2-limit-switches.md 'We recommend homing to the front left or back left corners'"
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    10000,
+    30000
+   ],
+   "power_w": 932,
+   "dial": "spindle_dial_rpm (the Makita RT0701C's, chosen in configure)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-routers-and-spindles.md AutoSpin 'uses a 1-1/4HP motor and can run between 10,000 RPM to 30,000 RPM' (1.25 hp = 932 W); the Makita RT0701C dial 1-6 is 10,000-30,000 min-1 (configure block). Sienci ships no router with the MK2."
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": [
+    820,
+    868
+   ],
+   "top_z_mm": -112.05,
+   "source": "Cutting envelope 'about: X: 820mm, Y: 868mm, Z: 126mm' on Sienci's LongMill MK2 30x30 Dimensions drawing (https://sienci.com/wp-content/uploads/2021/12/LongMill-MK2-48x30-30x30-and-12x30-dimensions.pdf, sheet 2); bed: one 3/4 in MDF sheet as mount and wasteboard (https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-assembly/lmk2-table-mounting.md 'a flat, clean piece of 3/4\" MDF to act as both your mounting surface and your wasteboard'); top_z: machine Z of the bed for a tool 26 mm out of the collet when, with Z at its bottom (-120), the collet is 0.75 in above the bed (Sienci's stiffness-test setup, https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf 'collet is 0.75\" off the wasteboard when the router mount is at its lowest position'). The router's height in its mount is the owner's choice, so this is a setup, not a machine constant."
+  },
+  "errors": {
+   "stiffness_x_n_per_mm": {
+    "value": 175.4,
+    "unit": "N/mm",
+    "kind": "vendor",
+    "points_n_mm": [
+     [
+      10,
+      0.057
+     ],
+     [
+      25,
+      0.313
+     ]
+    ],
+    "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3: 30x30 X deflection at 10 N '2.3 thou / 0.057mm', at 25 N '12.3 thou / 0.313mm'; machine at the centre, held by the steppers only; includes screw twist, nut backlash, bench flex, wheel compression and hysteresis. Not linear: 175 N/mm at 10 N, 80 N/mm at 25 N."
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 131.6,
+    "unit": "N/mm",
+    "kind": "vendor",
+    "points_n_mm": [
+     [
+      10,
+      0.076
+     ],
+     [
+      25,
+      0.47
+     ]
+    ],
+    "source": "https://sienci.com/wp-content/uploads/2022/09/Stiffness-Rating-with-Commentary.pdf p.3: 30x30 Y deflection at 10 N '3.0 thou / 0.076mm', at 25 N '18.5 thou / 0.470mm' (132 and 53 N/mm)."
+   },
+   "pitch_error_x_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "https://www.helixlinear.com/blog/what-puts-the-precision-in-precision-acme-lead-screws (2023-09-11) '± 0.004 in/ft - Standard Rolled' for inch Acme lead screws (0.004 in/ft = 333 um/m), as a bound, either sign. Sienci does not publish the LongMill screw's grade; this is the class figure for a standard rolled screw. A steps/mm calibration takes out the mean; what is left is the variation along the screw."
+   },
+   "pitch_error_y_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw on every axis)"
+   },
+   "pitch_error_z_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw on every axis)"
+   },
+   "full_step_mm": {
+    "value": 0.04,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "period of the motor's full-step error: 8 mm lead / 200 steps per rev, https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-advanced/lmk2-changing-microstepping.md 'stepper motors are 200 steps/rotation', 'all axes are direct drive', '2mm x 4 = 8mm lead'. Its amplitude is not published (left to the drive type's typical value)."
+   },
+   "screw_period_mm": {
+    "value": 8.0,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "once-per-turn period of screw wobble or eccentric error: the 8 mm lead (https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md). Amplitude not published."
+   }
+  },
+  "missing": [
+   "lost_motion (backlash) of the Delrin or spring nut: no public LongMill number found; Sienci's 2017 Mill One backlash article and its spring-nut blog refused automated reads (HTTP 403), so not used",
+   "periodic_error amplitude per turn and per full step",
+   "squareness, tram, spoilboard flatness",
+   "repeatability"
+  ],
+  "options": {
+   "slb": {
+    "controller": {
+     "family": "grblhal",
+     "board": "SuperLongBoard (SLB, STM32F412, grblHAL, four TMC2660C drivers at 1/32 microstep): standard on the MK2.5 (May 2024) and sold as an MK2 upgrade",
+     "settings": {
+      "$0": 5.0,
+      "$1": 254,
+      "$3": 6,
+      "$10": 511,
+      "$11": 0.01,
+      "$12": 0.002,
+      "$13": 0,
+      "$20": 0,
+      "$21": 0,
+      "$22": 0,
+      "$23": 11,
+      "$24": 150.0,
+      "$25": 4300.0,
+      "$26": 25,
+      "$27": 1.5,
+      "$30": 24000.0,
+      "$31": 7500.0,
+      "$100": 800.0,
+      "$101": 800.0,
+      "$102": 800.0,
+      "$110": 4000.0,
+      "$111": 4000.0,
+      "$112": 4000.0,
+      "$120": 750.0,
+      "$121": 750.0,
+      "$122": 750.0,
+      "$130": 810.0,
+      "$131": 855.0,
+      "$132": 120.0,
+      "$140": 2800,
+      "$141": 2800,
+      "$142": 2800,
+      "$150": 32,
+      "$151": 32,
+      "$152": 32
+     },
+     "rx_buffer": 1024,
+     "planner_blocks": 128,
+     "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392866a3125549f1a50e0810bcadf20/src/app/src/features/Config/assets/MachineDefaults/grblHAL/longmill.js LONGMILL_MASTER_LIST_GRBLHAL + LONGMILL_MK2_30x30 (a subset kept here: motion, homing, limits, driver current $140-$142 and microsteps $150-$152); board: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md 'SuperLongBoard 5xHAL uses an STM32F412 chip running grblHAL powering four TMC2660C motor drivers' and https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-advanced/lmk2-open-source.md (MK2.5 'introducing the SuperLongBoard 5xHAL controller'); buffers: an SLB's own $I in https://github.com/Sienci-Labs/sienciHAL/blob/e61e3103a349c7eb58d091062009ba9ab827b691/SLB_Settings_DVT_Final%20(1).txt '[OPT:VNMHSL2,128,1024,3,0]' (a Jan 2023 pre-production build, 1.1f.20230129)"
+    }
+   },
+   "vortex": {
+    "rotary": {
+     "axis": "A",
+     "option": "Sienci Vortex rotary axis (add-on)",
+     "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-advanced/lmk2-open-source.md 'Vortex Rotary Axis: Custom designed, plug-and-play rotary axis which adds another carving dimension to 3-axis CNCs.'"
+    }
+   }
+  }
  }
 }

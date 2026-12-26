@@ -32,7 +32,36 @@ def test_templates_are_named_honestly(server):  # noqa: F811
     assert lib["title"] == "Starting templates"
     for p in lib["profiles"]:
         assert p["source"] in ("template", "shared file")
-        assert "community" not in json.dumps(p).lower()
+        assert not _named_community(p), p["key"]
+
+
+SOURCE_KEYS = {"source", "sources", "url", "urls", "ref", "refs"}
+
+
+def _named_community(d, key: str = "") -> list[str]:
+    """Where a template calls itself a "community" anything: names, labels, notes. A citation is not
+    a name, so values under a source key and bare URLs are left out (community.carbide3d.com is a
+    vendor forum Studio cites, e.g. 'https://community.carbide3d.com/t/...')."""
+    if key in SOURCE_KEYS:
+        return []
+    if isinstance(d, dict):
+        return [hit for k, v in d.items() for hit in _named_community(v, str(k).lower())]
+    if isinstance(d, list):
+        return [hit for v in d for hit in _named_community(v, key)]
+    if isinstance(d, str):
+        bare = " ".join(w for w in d.split() if not w.lower().startswith(("http://", "https://")))
+        return [f"{key}: {d}"] if "community" in bare.lower() else []
+    return []
+
+
+def test_the_community_rule_catches_names_not_citations():
+    assert _named_community({"name": "Community library"})
+    assert _named_community({"configure": {"sub": "community build"}})
+    assert _named_community({"file": {"notes": "values from the community"}})
+    assert not _named_community({"params": {"x": {"source": "Carbide 3D forum, community.carbide3d.com/t/123"}}})
+    assert not _named_community({"sim": {"errors": {"lost_motion_x_um": {"source": "see thread",
+                                                                         "url": "https://community.carbide3d.com/t/1"}}}})
+    assert not _named_community({"notes": "measured: https://community.carbide3d.com/t/1 (a vendor forum)"})
 
 
 def test_import_from_a_url(server):  # noqa: F811

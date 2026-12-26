@@ -34,6 +34,16 @@ AXES = "XYZ"
 _WORD = re.compile(r"([A-Z])(-?\d*\.?\d+)")
 
 
+def rapid_rate(start, end, axes) -> float:
+    """G0's feed: as fast as the move can go with no axis past its own max rate (Grbl 1.1
+    planner.c plan_buffer_line limits the rapid rate by each moving axis's $110-112 over its
+    share of the move), so an X-only G0 runs at X's rate, not the slowest axis's."""
+    d = [e - s for s, e in zip(start, end)]
+    n = sum(v * v for v in d) ** 0.5
+    if n <= 0:
+        return min(a.max_rate_mm_min for a in axes)
+    return min(a.max_rate_mm_min / (abs(v) / n) for a, v in zip(axes, d) if v)
+
 @dataclass
 class SimConfig:
     dialect: str = "grbl11"  # grbl11 | grblhal | fluidnc
@@ -587,7 +597,7 @@ class FirmwareSim:
                 self.run, self.hold = None, None
                 self._alarm(2)
             return
-        rapid_feed = min(a.max_rate_mm_min for a in self.cfg.axes)
+        rapid_feed = rapid_rate(last, target, self.cfg.axes)
         self._enqueue([tuple(target)], rapid_feed if 0.0 in g else feed, jog, up)
         self._say("ok")
 

@@ -130,6 +130,9 @@ export function linkFirst(preset) {
   return 'usb';
 }
 
+/** the simulator can be built as this pick: a library preset (not a template or a profile file) */
+export const simulates = preset => !!(preset && preset.key && preset.source !== 'template');
+
 /** the connect page's list, from what the scan found and what this app can run */
 export function connectOptions(state, { caps = {}, desk = {}, preset = null, existing = null } = {}) {
   const f = state.found || null;
@@ -145,7 +148,9 @@ export function connectOptions(state, { caps = {}, desk = {}, preset = null, exi
   const haas = { value: 'haas', title: 'A Haas on the network', sub: 'By its IP address; OtterCNC only reads it', icon: 'fc-mill' };
   const lcnc = { value: 'lcnc', title: 'A LinuxCNC machine on the network', sub: 'Through studio-bridge on its computer', icon: 'fl-globe' };
   const simOk = !!caps.sim || (!!desk.desktop && desk.machine !== 'simulator');
-  const sim = simOk ? [{ value: 'sim', title: 'The simulator', sub: 'A simulated Shapeoko 4 XL on this computer; nothing real moves', icon: 'fl-desktop' }] : [];
+  // the simulator is built as the machine picked on the grid (a preset), else the Shapeoko 4 XL
+  const simName = simulates(preset) ? (state && preset ? configuredShort(preset, state) : shortOf(preset)) : 'Shapeoko 4 XL';
+  const sim = simOk ? [{ value: 'sim', title: 'The simulator', sub: `A simulated ${simName} on this computer; nothing real moves`, icon: 'fl-desktop' }] : [];
   const later = existing ? [] : [{ value: 'later', title: 'Not connected yet', sub: 'Connect it from Control when you are at the machine', icon: 'fl-info' }];
   const first = linkFirst(preset);
   // a Haas is reached over the network only: USB, LinuxCNC and the router simulator are not ways to it
@@ -220,13 +225,21 @@ export function machinePages(app, ctx) {
         c.set({ linked: 'restart' });
         return;
       }
+      const pre = preset(s);
+      if (simulates(pre)) {   // the simulator becomes the machine picked on the grid, in its size
+        c.say(`Building the simulator as a ${configuredShort(pre, s)}…`);
+        // a different simulated machine is a new board: let go of the old one first
+        if ((app.getState().twin || {}).connected) await app.post('/api/disconnect', {});
+        const sw = await app.post('/api/sim/machine', { preset: pre.key, config: configOf(pre, s) });
+        if (!sw.ok) fail(sw.error);
+      }
       c.say('Adding the simulator…');
       const r = await app.post('/api/studio/machines', { from: 'this-server' });
       if (!r.ok) fail(r.error);
       app.set({ settings: r.data });
-      // the machine chosen on the grid is kept too, not connected yet, so the answer is not lost
-      const pre = preset(s);
-      if (pre && !existing && !s.importedId && !(r.data.machines || []).some(m => m.name === pre.name || m.name === configuredShort(pre, s))) {
+      // a machine chosen on the grid that the simulator is not (a template) is kept too, not
+      // connected yet, so the answer is not lost
+      if (pre && !simulates(pre) && !existing && !s.importedId && !(r.data.machines || []).some(m => m.name === pre.name || m.name === configuredShort(pre, s))) {
         const r2 = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: configuredShort(pre, s), config: configOf(pre, s) });
         if (r2.ok) { app.set({ settings: r2.data }); c.set({ kept: configuredShort(pre, s) }); }
       }

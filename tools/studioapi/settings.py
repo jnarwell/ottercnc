@@ -45,6 +45,9 @@ DEFAULTS = {
     "units": "mm",           # lengths shown in the job: "mm" or "in" (stored values are always mm)
     "operator": "",          # the name Learn records with each confirmation (kept across restarts)
     "material": None,        # the material cut most (a materials key such as "6061"): new jobs start on it
+    # the machine the simulator is built as ({id: preset id, options: [names]}, POST /api/sim/machine);
+    # None: the Shapeoko 4 XL bench. A bare --sim starts as it; --sim <id> overrides it
+    "sim_machine": None,
 }
 
 
@@ -183,7 +186,7 @@ def _machine(m) -> dict:
     conn = m.get("connection") or {"kind": "profile-only"}
     if not isinstance(conn, dict) or conn.get("kind") not in CONNECTIONS:
         raise SettingsError(f"machine {mid}: connection.kind one of {', '.join(CONNECTIONS)}")
-    keep = {k: str(conn[k])[:200] for k in ("port", "host", "firmware", "label") if conn.get(k) is not None}
+    keep = {k: str(conn[k])[:200] for k in ("port", "host", "firmware", "label", "sim") if conn.get(k) is not None}
     if "port_number" in conn:
         n = conn["port_number"]
         if not isinstance(n, int) or not 0 < n < 65536:
@@ -238,6 +241,14 @@ def validate_patch(patch) -> dict:
         elif k == "material":
             if v is not None and (not isinstance(v, str) or not 0 < len(v) <= 40):
                 raise SettingsError("material: a materials key such as \"6061\", or null")
+            out[k] = v
+        elif k == "sim_machine":
+            if v is not None:
+                from learn.profile import ID_RE
+                if (not isinstance(v, dict) or set(v) - {"id", "options"} or not isinstance(v.get("id"), str)
+                        or not ID_RE.match(v["id"])):
+                    raise SettingsError("sim_machine: {id: a preset id, options?: [names]}, or null")
+                v = {"id": v["id"], "options": _str_list(v.get("options") or [], "sim_machine.options", limit=8)}
             out[k] = v
         elif k == "operator":
             if not isinstance(v, str) or len(v.strip()) > 60:

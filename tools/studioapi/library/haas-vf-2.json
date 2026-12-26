@@ -66,28 +66,28 @@
     "date": "2026-12-21"
    },
    "accel_x_mm_s2": {
-    "value": 200.0,
+    "value": 1524.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) 5.22 Equations of Motion: 'For a Haas VF-1, acceleration is about 60 inches per second per second' (60 in/s^2 = 1524 mm/s^2). VF-1, 2001, machine-level: the VF-2 shared the VF-1's frame then; not a per-axis figure for today's VF-2.",
+    "date": "2026-12-26"
    },
    "accel_y_mm_s2": {
-    "value": 200.0,
+    "value": 1524.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) 5.22 Equations of Motion: 'For a Haas VF-1, acceleration is about 60 inches per second per second' (60 in/s^2 = 1524 mm/s^2). VF-1, 2001, machine-level: the VF-2 shared the VF-1's frame then; not a per-axis figure for today's VF-2.",
+    "date": "2026-12-26"
    },
    "accel_z_mm_s2": {
-    "value": 150.0,
+    "value": 1524.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) 5.22 Equations of Motion: 'For a Haas VF-1, acceleration is about 60 inches per second per second' (60 in/s^2 = 1524 mm/s^2). VF-1, 2001, machine-level: the VF-2 shared the VF-1's frame then; not a per-axis figure for today's VF-2.",
+    "date": "2026-12-26"
    },
    "steps_per_mm_x": {
     "value": 400.0,
@@ -696,5 +696,248 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "haas-vf-2",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "servo",
+   "notes": "Brushless servos on ball screws, encoder feedback, backlash compensated in the control (Parameter 13 X BACKLASH, 'backlash correction in encoder steps', Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 305). Max thrust X 2550 lb / 11343 N, Y 2550 lb / 11343 N, Z 4200 lb / 18683 N (https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26)). Screw diameter and pitch: not published for the current VF-2; Haas service documents name 32 mm and 40/50 mm screw families without saying which machine uses which."
+  },
+  "controller": {
+   "family": "haas_ngc",
+   "settings": {
+    "143": {
+     "value": 5051,
+     "meaning": "Machine Data Collection port; 0 = off",
+     "source": "Haas Mill NGC Operator's Manual 2020, https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf (read 2026-12-26) 9.2.11 and Setting 143; 5051 is Haas's own example port"
+    },
+    "9": {
+     "value": 0,
+     "meaning": "Dimensioning (0 inch / 1 mm)",
+     "source": "ASSUMED coding, controllers/haas_proto.py SETTING_UNITS"
+    }
+   },
+   "mtconnect_port": 8082,
+   "mdc_max_clients": 2,
+   "mdc_queries": [
+    "Q100",
+    "Q101",
+    "Q102",
+    "Q104",
+    "Q200",
+    "Q201",
+    "Q300",
+    "Q301",
+    "Q303",
+    "Q304",
+    "Q402",
+    "Q403",
+    "Q500",
+    "Q600"
+   ],
+   "e_write_vars": "#1-33, 100-199, 500-699 (not 550-580 with a probe), 800-999, 2001-2800",
+   "modes": [
+    "MEM",
+    "MDI",
+    "JOG",
+    "ZERO RET",
+    "EDIT",
+    "LIST PROG"
+   ],
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "simulator": "tools/controllers/haas_sim.py (MTConnect agent + MDC server over controllers/haas_model.py)",
+   "source": "Haas Mill NGC Operator's Manual 2020, https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf (read 2026-12-26): T9.1 MDC queries (pp. 505-506), E commands, up to 2 connections, 6.13.7 macro variable table (pp. 257-263), T2.17 modes. MTConnect port 8082 and item ids from real NGC agents (controllers/fixtures/haas_mtc)."
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    0,
+    8100
+   ],
+   "power_w": 22400,
+   "dial": [],
+   "torque_nm": {
+    "value": 122,
+    "at_rpm": 2000
+   },
+   "taper": "CT or BT 40",
+   "drive": "inline direct-drive",
+   "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26): Max Rating 30 hp / 22.4 kW, Max Speed 8100 rpm, Max Torque 122 Nm @ 2000 rpm, Taper BT or CT 40, Inline Direct-Drive"
+  },
+  "tool_changer": {
+   "kind": "umbrella",
+   "pockets": 20,
+   "change_s": 4.2,
+   "chip_to_chip_s": 4.5,
+   "max_tool_dia_mm": 89,
+   "max_tool_kg": 5.4,
+   "pocket_circle_mm": 585,
+   "umbrella_travel_mm": 230,
+   "retracted_center_from_spindle_mm": 522,
+   "pocket_spacing_in": 3.6,
+   "phase_split": {
+    "slide_in": 0.15,
+    "release": 0.15,
+    "index": 0.4,
+    "clamp": 0.15,
+    "slide_out": 0.15
+   },
+   "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26): Type Carousel (SMTC optional), Capacity 20, Max Tool Diameter (full) 3.5 in / 89 mm, Max Tool Weight 12 lb / 5.4 kg, Tool-to-Tool (avg) 4.2 sec, Chip-to-Chip (avg) 4.5 sec. Haas Machine Layout Drawing VF-2/VF-2SS/VF-2TR, 1/17/2023 (6 pp.), copy at https://shop.phillipscorp.com/cdn/shop/files/vf-2_mld__1.pdf (read 2026-12-26) p. 6: 23 in / 585 mm umbrella circle, 9 in / 230 mm umbrella travel, 20.6 in / 522 mm carousel centre to spindle. Haas Mill NGC Operator's Manual 2020, https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf (read 2026-12-26) 4.13.1: 3.6 in between tools on a 20-pocket. phase_split is ASSUMED (no source times the steps)."
+  },
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": [
+    914,
+    356
+   ],
+   "nose_top_z_mm": -609.6,
+   "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+   "slots": 3,
+   "slot_w_mm": 16,
+   "slot_pitch_mm": 125.0,
+   "max_load_kg": 1361,
+   "nose_to_table_mm": [
+    102,
+    610
+   ],
+   "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26): Table 36 x 14 in / 914 x 356 mm, T-slot 5/8 in / 16 mm, T-slot centre distance 4.92 in / 125.0 mm, 3 T-slots, 3000 lb / 1361 kg, spindle nose to table 4-24 in / 102-610 mm; top_z_mm = -(Z travel + 4 in), the spindle nose at Z0 being 24 in above the table. Haas Machine Layout Drawing VF-2/VF-2SS/VF-2TR, 1/17/2023 (6 pp.), copy at https://shop.phillipscorp.com/cdn/shop/files/vf-2_mld__1.pdf (read 2026-12-26) p. 5 draws the table 14.5 in / 368 mm wide."
+  },
+  "workholding": {
+   "vise": {
+    "option": "Haas 6 in single-station fixed-jaw vise (Haas Workholding by Kurt, 05-0404HKDX6)",
+    "installed": false,
+    "jaw_width_mm": 150.0,
+    "opening_mm": 225.0,
+    "overall_length_mm": 463.75,
+    "overall_height_mm": 110.74,
+    "overall_width_mm": 187.73,
+    "body_height_mm": 73.03,
+    "jaw_height_mm": 44.07,
+    "source": "https://www.haastooling.com/p/05-0404 (read 2026-12-26)"
+   }
+  },
+  "errors": {
+   "lost_motion_x_um": {
+    "value": 5.08,
+    "unit": "um",
+    "kind": "vendor",
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 21: jog .010 and back, 'The dial indicator should read zero (0) +/- .0001 ... TOTAL DEVIATION BETWEEN THE DIAL INDICATOR AND THE CONTROL PANEL DISPLAY SHOULD NOT EXCEED .0002' (0.0002 in = 5.08 um). An acceptance limit (upper bound) for the VF series, not a measurement of one machine."
+   },
+   "lost_motion_y_um": {
+    "value": 5.08,
+    "unit": "um",
+    "kind": "vendor",
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 22, the same check and limit on Y."
+   },
+   "max_cut_mm_min": {
+    "value": 16510,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26) Max Cutting 650 in/min"
+   },
+   "rotary_backlash_arcsec": {
+    "value": 30,
+    "unit": "arcsec",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Backlash 30 arc-sec"
+   },
+   "rotary_accuracy_arcsec": {
+    "value": 15,
+    "unit": "arcsec",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Accuracy (+/-) 15 arc-sec"
+   },
+   "rotary_repeat_arcsec": {
+    "value": 10,
+    "unit": "arcsec",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Repeatability 10 arc-sec"
+   },
+   "thermal_screw_growth": {
+    "value": null,
+    "unit": "",
+    "kind": "vendor",
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 20 Thermal Growth: 'As the machine warms up, the leadscrews expand in all three linear axes ... The leadscrew will always expand away from the motor end.' Direction only; no magnitude published, so the core uses the ball-screw typical value."
+   }
+  },
+  "missing": [
+   "servo following-error limit (Parameter 9 MAX ERROR is in encoder steps; no VF-2 value published)",
+   "ball screw diameter and pitch",
+   "ballbar circularity for a VF-2 (none public found)",
+   "frame stiffness",
+   "axis acceleration for today's VF-2"
+  ],
+  "source_doc": "docs/machines/haas-vf-2/SOURCES.md",
+  "axes": {
+   "accel_x_mm_s2": {
+    "value": 1524,
+    "unit": "mm/s^2",
+    "kind": "vendor",
+    "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) 5.22 Equations of Motion: 'For a Haas VF-1, acceleration is about 60 inches per second per second' (60 in/s^2 = 1524 mm/s^2). VF-1, 2001, machine-level: the VF-2 shared the VF-1's frame then; not a per-axis figure for today's VF-2."
+   },
+   "accel_y_mm_s2": {
+    "value": 1524,
+    "unit": "mm/s^2",
+    "kind": "vendor",
+    "source": "as accel_x_mm_s2"
+   },
+   "accel_z_mm_s2": {
+    "value": 1524,
+    "unit": "mm/s^2",
+    "kind": "vendor",
+    "source": "as accel_x_mm_s2"
+   },
+   "max_rate_x_mm_min": {
+    "value": 25400,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26) Rapids on X 1000 in/min"
+   },
+   "max_rate_y_mm_min": {
+    "value": 25400,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26) Rapids on Y 1000 in/min"
+   },
+   "max_rate_z_mm_min": {
+    "value": 25400,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/vf-2/ (read 2026-12-26) Rapids on Z 1000 in/min"
+   }
+  },
+  "options": {
+   "hrt160": {
+    "rotary": {
+     "axis": "A",
+     "option": "HRT160",
+     "platter_mm": 160,
+     "center_height_mm": 127.0,
+     "max_dps": 130,
+     "backlash_arcsec": 30,
+     "accuracy_arcsec": 15,
+     "repeatability_arcsec": 10,
+     "gear_ratio": "63:1",
+     "resolution_deg": 0.001,
+     "also_fits": [
+      "HRT160SP",
+      "T5C",
+      "T5C2",
+      "T5C3",
+      "TR160-2",
+      "TRT160"
+     ],
+     "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) (HRT160 specifications); fit on the VF-2: https://www.haas.co.uk/rotary-fitting/?machine_id=1545 (read 2026-12-26) lists HRT160 under Positive Fit",
+     "max_rate_deg_min": 7800,
+     "max_rate_note": "max_dps x 60 (the same source)"
+    }
+   }
+  }
  }
 }

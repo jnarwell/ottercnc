@@ -83,7 +83,13 @@ class Twin:
             rules_error = None
         except Exception as exc:  # noqa: BLE001 - shown, and homing refuses until it is fixed
             rules, rules_error = machine_rules.GENERIC, f"keep-out settings unreadable: {exc}"
-        return [{"id": "shapeoko4xl", "name": "Shapeoko 4 XL", "kind": "router", "controller": "grbl-1.1f",
+        sm = getattr(self.app, "sim_machine", None)  # gserve --sim <id>: the machine built from that profile
+        ident = {"id": "shapeoko4xl", "name": "Shapeoko 4 XL", "kind": "router", "controller": "grbl-1.1f"} if not sm else \
+            {"id": f"sim-{sm['id']}", "name": sm["name"], "kind": sm["kind"], "controller": sm["controller"] or sm["family"],
+             "preset": sm["id"], "model3d": sm["model3d"], "tool_changer": sm["tool_changer"], "rotary": sm["rotary"]}
+        if not sm and getattr(self.app, "sim_bench", None) is not None:
+            ident["model3d"] = "shapeoko-4-xl"  # the simulated Shapeoko's own 3D model (twin/js/models/), when there is one
+        return [{**ident,
                  "travel": {"x": TRAVEL_MM["X"], "y": TRAVEL_MM["Y"], "z": TRAVEL_MM["Z"]},
                  "home": "back-right-top",
                  "keep_out": _axis_keep_out(rules),       # the page's older form: whole-axis slabs only

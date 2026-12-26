@@ -331,6 +331,22 @@ def test_sim_feed_hold_decelerates_and_resume_is_dropped_until_complete():
     assert drain(s)[-1].startswith("<Run")
 
 
+def test_sim_rapid_runs_at_the_moving_axes_rates():
+    """Grbl limits a G0 per axis: X alone at X's $110 (10000), not Z's slower $112 (1000)."""
+    from controllers.firmsim import rapid_rate
+    ax = config_for("grbl11").axes
+    assert rapid_rate((0, 0, 0), (-100, 0, 0), ax) == pytest.approx(10000.0)
+    assert rapid_rate((0, 0, 0), (0, 0, -10), ax) == pytest.approx(1000.0)
+    assert rapid_rate((0, 0, 0), (-30, -40, 0), ax) == pytest.approx(10000.0 / 0.8)  # Y's share limits it
+    c = Clock()
+    s = FirmwareSim(config_for("grbl11", homing_enabled=False), clock=c)
+    drain(s)
+    s.write(b"G53 G0 X-100\n")
+    c.t = 1.0  # 100 mm at 10000 mm/min with 500 mm/s^2: about 0.93 s; at 1000 mm/min it would be 6 s
+    s.write(b"?")
+    assert drain(s)[-1].startswith("<Idle")
+
+
 def test_sim_reset_alarms_only_while_moving():
     c = Clock()
     s = FirmwareSim(config_for("grbl11", homing_enabled=False), clock=c)

@@ -86,7 +86,7 @@ def test_mdc_only_reads_the_same_things_in_mm(sim):
 
 def test_snapshot_while_running(sim):
     r = reader(sim)
-    sim.machine.clock.t += 2.0
+    sim.machine.clock.t += 7.0  # past the first tool change (Z to the change position + 4.2 s tool-to-tool)
     s = r.snapshot()
     assert s["state"] == "Run" and s["execution"] == "ACTIVE"
     assert s["machine_mm"] and len(s["machine_mm"]) == 3

@@ -86,6 +86,26 @@ def _agent(h) -> str | None:
     return v[:80] or None
 
 
+
+def _sim_short(own: dict) -> str:
+    """The header's name for a simulated machine: its size's short name ("Shapeoko 5 Pro 2x2"),
+    else the preset's ("Haas VF-2"), else the machine's own name."""
+    from . import profiles as PR
+    pid = own.get("preset") or ""
+    try:
+        from simmachine import spec as SS
+        d, o, _f = SS._find(pid)
+        if o and o.get("short"):
+            return o["short"]
+        key = (d.get("profile") or {}).get("id") or ""
+        size = next((x for ax in (d.get("configure") or {}).get("axes") or [] if ax.get("key") == "size"
+                     for x in ax.get("options") or [] if x.get("id") == key or x.get("value") == ax.get("default")), None)
+        if size and size.get("short"):
+            return size["short"]
+    except Exception:  # noqa: BLE001 - a name; the machine works without it
+        pass
+    return PR.SHORT_NAMES.get(pid, (own["name"],))[0]
+
 class Router:
     def __init__(self, app) -> None:
         self.app = app
@@ -219,6 +239,7 @@ class Router:
     def _get(self, h, path: str, q: dict) -> bool:
         app = self.app
         if path == "/api/studio/settings":
+            self.follow_simulator()
             h._json(200, {**S.public(S.load(app)), "default_machine": S.default_machine(app)})
         elif path == "/api/assistant":
             h._json(200, self.assistant(h))
@@ -673,19 +694,7 @@ class Router:
         root = self.mroot
         st = S.load(self.app)
         if src == "this-server":
-            from twin import handle_get
-            code, ms = handle_get(self.app.twin, "/api/machines", {})
-            own = ms[0] if code == 200 and ms else {"id": "machine", "name": "Machine", "kind": "router", "controller": ""}
-            known = {m["id"].replace("-", ""): m["id"] for m in P.list_machines(root)}
-            mid = known.get(own["id"].replace("-", ""))
-            if mid and self._example_only(mid):
-                self._start_empty(mid)   # the shipped example's measurements were made on another machine
-            if not mid:
-                mid = PR.create(P.check_id(own["id"].lower()), own["name"], own.get("kind") or "router",
-                                own.get("controller") or "", root)["id"]
-                self._seed_from_model(mid)
-            name = f"{own['name']} (simulator)" if self.sim else own["name"]
-            conn = {"kind": "this-server", "label": "simulator in this Studio" if self.sim else "this Studio's machine port"}
+            mid, name, conn = self._this_server()
         elif src in ("library", "file", "url"):
             if src == "library":
                 lib = {x["key"]: x for x in PR.library(root)}
@@ -751,6 +760,54 @@ class Router:
             except Exception:  # noqa: BLE001 - equipment is a convenience; the machine is added
                 pass
         return {**out, "added": mid, "names": {mid: name}}
+
+    def _own_machine(self) -> dict:
+        from twin import handle_get
+        code, ms = handle_get(self.app.twin, "/api/machines", {})
+        return ms[0] if code == 200 and ms else {"id": "machine", "name": "Machine", "kind": "router", "controller": ""}
+
+    def _this_server(self) -> tuple[str, str, dict]:
+        """(profile id, name, connection) of the machine this server drives: on a simulator, the
+        machine being simulated (gserve --sim <id>, POST /api/sim/machine)."""
+        from learn import profile as P
+        from . import profiles as PR
+        root = self.mroot
+        own = self._own_machine()
+        known = {m["id"].replace("-", ""): m["id"] for m in P.list_machines(root)}
+        mid = known.get(own["id"].replace("-", ""))
+        if mid and self._example_only(mid):
+            self._start_empty(mid)   # the shipped example's measurements were made on another machine
+        if not mid:
+            mid = PR.create(P.check_id(own["id"].lower()), own["name"], own.get("kind") or "router",
+                            own.get("controller") or "", root)["id"]
+            self._seed_from_model(mid)
+        short = _sim_short(own)
+        name = f"{short} (simulator)" if self.sim else own["name"]
+        conn = {"kind": "this-server", "label": "simulator in this Studio" if self.sim else "this Studio's machine port",
+                **({"sim": own["id"]} if self.sim else {})}
+        return mid, name, conn
+
+    def follow_simulator(self) -> None:
+        """On a simulator, the settings' this-server machine is the machine being simulated now. It was
+        stored when it was added, so after gserve --sim <other id> or POST /api/sim/machine it named the
+        old machine (the header read "Shapeoko 4 XL (simulator)" on a 5 Pro). The old machine's profile
+        stays on disk; only the entry that says what this server drives moves."""
+        if not self.sim:
+            return
+        st = S.load(self.app)
+        here = [m for m in st["machines"] if (m.get("connection") or {}).get("kind") == "this-server"]
+        if not here:
+            return
+        own = self._own_machine()
+        if all((m["connection"].get("sim") == own["id"]) for m in here):
+            return
+        mid, name, conn = self._this_server()
+        old = {m["id"] for m in here}
+        ms = [m for m in st["machines"] if m["id"] not in old and m["id"] != mid] + [{"id": mid, "name": name, "connection": conn}]
+        patch = {"machines": ms}
+        if st.get("active_machine") in old:
+            patch["active_machine"] = mid
+        S.update(self.app, patch)
 
     def _add_bundle(self, data: dict, st: dict) -> dict:
         """Every machine in a bundle file becomes a machine (profile only), unless the same machine

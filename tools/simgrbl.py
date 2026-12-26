@@ -156,6 +156,10 @@ class SimGrbl(FakeGrbl):
         self.hold_decel_s = 0.0
         self.probe = None  # a wired probe input (see the module docstring); None: G38 is refused
         self.probe_waiting: str | None = None  # a probe line waiting for the moves before it to finish
+        # the controller's planner and RX sizes (a profile's sim.controller block may set them; the
+        # defaults are the Carbide 1.1f build's, see PLANNER_BLOCKS)
+        self.planner_blocks = PLANNER_BLOCKS
+        self.rx_bytes = 128
 
     # -- motion
     def _limits(self, deltas: list[float]) -> tuple[float, float]:
@@ -202,7 +206,7 @@ class SimGrbl(FakeGrbl):
         if self.hold_since is not None:
             now = self.hold_since  # held: the motion is frozen there
         bl = self.blocks
-        first = max(0, len(bl) - PLANNER_BLOCKS)
+        first = max(0, len(bl) - self.planner_blocks)
         while first < len(bl) - 1:  # finished blocks (not popped yet) and ones already slowing are fixed
             b = bl[first]
             if b.t_end <= now or (b.t0 <= now and not (isinstance(b.traj, ProfileTraj)
@@ -326,7 +330,22 @@ class SimGrbl(FakeGrbl):
         d = self.drives[axis]
         moving = self.blocks and self.blocks[0].t0 <= self.clock()
         i = AXES.index(axis)
+        if moving and d.p.follow_lag_s:  # a servo loop: the carriage trails the command by v / Kv
+            return self._motor_at(self.clock() - d.p.follow_lag_s)[i]
         return self.pos[i] + (d.carriage(self.clock()) - d.motor if not moving else 0.0)
+
+    def _motor_at(self, t: float) -> list[float]:
+        """The commanded (motor) position at time t, within the blocks still held."""
+        if not self.blocks or t <= self.blocks[0].t0:
+            return list(self.blocks[0].start if self.blocks else self.pos)
+        for b in self.blocks:
+            if t <= b.t_end:
+                return b.at(t)
+        return list(self.blocks[-1].end)
+
+    def _extra_axes(self) -> str:
+        """Axes past XYZ in the status report (a rotary: simmachine.tooling adds it); none here."""
+        return ""
 
     def _stop_here(self) -> None:
         """Stop at the current position, whole steps (jog cancel / reset)."""
@@ -342,7 +361,7 @@ class SimGrbl(FakeGrbl):
     def _release(self) -> None:
         """Lines waiting for a planner slot go in (and get their ok) as blocks finish."""
         self._advance()
-        while self.pending and self.planned() < PLANNER_BLOCKS:
+        while self.pending and self.planned() < self.planner_blocks:
             line, jog = self.pending.pop(0)
             self._queue(line, jog)
             self.out.put(b"ok\r\n")
@@ -388,7 +407,7 @@ class SimGrbl(FakeGrbl):
             state = self.state
         x, y, z = self.pos
         pins = "|Pn:P" if self.probe is not None and self._probe_on(self.pos) else ""
-        return (f"<{state}|MPos:{x:.3f},{y:.3f},{z:.3f}|Bf:{PLANNER_BLOCKS - self.planned()},128"
+        return (f"<{state}|MPos:{x:.3f},{y:.3f},{z:.3f}{self._extra_axes()}|Bf:{self.planner_blocks - self.planned()},{self.rx_bytes}"
                 f"|FS:0,0{pins}|Ov:{self.feed_ovr},100,100>\r\n").encode()
 
     def write(self, data: bytes) -> None:
@@ -453,7 +472,7 @@ class SimGrbl(FakeGrbl):
             self.received.append(line)
             jog = line.startswith("$J=")
             self._advance()
-            if self.pending or self.planned() >= PLANNER_BLOCKS:
+            if self.pending or self.planned() >= self.planner_blocks:
                 self.pending.append((line, jog))  # planner full: no ok until a block finishes
                 return
             self._queue(line, jog=jog)

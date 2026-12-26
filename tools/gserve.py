@@ -8,6 +8,14 @@ serves the jog/run app.
                                    (controllers/haas_sim.py): MTConnect on 127.0.0.1:8082, MDC on
                                    127.0.0.1:5051; --haas-mtc-port N, --haas-mdc-port N,
                                    --haas-capture FILE (replay a real control's recording), --haas-speed X
+  uv run python gserve.py --sim <machine id>   the simulator built from that machine's profile
+                                   (studioapi/library: haas-vf-2, longmill-mk2-30x30, ...; simmachine/):
+                                   its travel, controller dialect, drive error models and instruments;
+                                   a haas_ngc machine also gets the simulated Haas control on the network,
+                                   a linuxcnc machine (Tormach) the simulated PathPilot control behind
+                                   studio-bridge (controllers/sim_linuxcnc.py, --linuxcnc-port N, default 8886).
+                                   --sim-option NAME fits an add-on or alternative the profile lists
+                                   (an ATC, a rotary, another controller such as rts-ce)
   options: --camera "USB Camera, iPhone" (camera names in order of preference; default iPhone),
            --port N (default 8765), --twin-dir PATH (static twin page, default tools/twin),
            --positions PATH (default positions.json; --sim: sim-runs/positions/sim.json),
@@ -695,6 +703,12 @@ def make_handler(app: App):
                 return
             if agent_router.get(self, path, query):
                 return
+            if path.startswith("/api/sim/"):   # picking a simulated machine (simmachine/api.py)
+                from simmachine import api as simapi
+                got = simapi.get(app, path)
+                if got is not None:
+                    self._json(*got)
+                    return
             if path in ("/twin", "/studio"):
                 self.send_response(301)
                 self.send_header("Location", path + "/")
@@ -880,6 +894,9 @@ def make_handler(app: App):
             if agent_router.post(self, self.path, body):
                 return
             svc, p = app.svc, self.path
+            if p in ("/api/sim/machine", "/api/sim/tool"):   # simmachine/api.py
+                from simmachine import api as simapi
+                return self._json(*simapi.post(app, p, body if isinstance(body, dict) else {}))
             from twin import POSTS, handle_post
             by = self.headers.get("X-Studio-Agent") or None  # set by studio.gate for unidentified programs
             if p in POSTS:
@@ -990,13 +1007,45 @@ def _opt(argv: list[str], name: str, default: str | None = None) -> str | None:
     return default
 
 
+def controllers_describe(spec) -> dict:
+    from simmachine import controllers
+    return controllers.describe(spec)
+
+
 def _sim_kind(argv: list[str]) -> str | None:
-    """`--sim` alone is the hobby-controller simulator; `--sim haas` picks another. None without --sim."""
+    """`--sim` alone is the hobby-controller simulator ("grbl", the Shapeoko 4 XL); `--sim haas` adds the
+    simulated Haas control; `--sim <machine id>` builds the machine from its profile. None without --sim."""
     if "--sim" not in argv:
         return None
     i = argv.index("--sim")
     nxt = argv[i + 1] if i + 1 < len(argv) else ""
     return nxt if nxt and not nxt.startswith("-") else "grbl"
+
+
+def _sim_remembered(app, argv: list[str], kind: str | None) -> None:
+    """POST /api/sim/machine is remembered in Studio's settings (sim_machine), so the app, which
+    always starts a bare --sim, comes back as the machine the person picked. --sim <id> (or --sim
+    haas) on the command line is used as given and not remembered over."""
+    from simmachine import api as simapi
+    from studioapi import settings as St
+
+    def remember(sim_id, options):
+        try:
+            St.update(app, {"sim_machine": {"id": sim_id, "options": list(options or [])} if sim_id else None})
+        except (St.SettingsError, OSError) as exc:
+            app.svc.note(f"SIM: could not remember the simulated machine: {exc}")
+
+    app.remember_sim = remember
+    if kind != "grbl":
+        return
+    want = (St.load(app).get("sim_machine") or None)
+    if not want:
+        return
+    try:
+        simapi.switch(app, want["id"], want.get("options") or [])
+        print(f"simulator: built as {want['id']} (remembered; Machine > Add a machine picks another)")
+    except (ValueError, KeyError) as exc:
+        print(f"simulator: the remembered machine {want.get('id')!r} could not be built ({exc}); the Shapeoko 4 XL bench")
 
 
 def _portd_service(argv: list[str], sim: bool):
@@ -1017,12 +1066,14 @@ def _portd_service(argv: list[str], sim: bool):
 SIM_MACHINE_ID = "sim"
 
 
-def sim_positions() -> tuple[Path, str]:
+def sim_positions(sim_id: str | None = None) -> tuple[Path, str]:
     """The simulator's own saved positions (path, machine id): its own file, empty at first, never
-    a copy of the real machine's (positions belong to a machine id)."""
+    a copy of the real machine's (positions belong to a machine id). A machine built from another
+    profile (--sim <id>) keeps its own: sim-<id>."""
     d = ROOT / "sim-runs" / "positions"
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{SIM_MACHINE_ID}.json", SIM_MACHINE_ID
+    mid = SIM_MACHINE_ID if not sim_id else f"{SIM_MACHINE_ID}-{sim_id}"
+    return d / f"{mid}.json", mid
 
 
 def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
@@ -1033,11 +1084,18 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
     port = int(_opt(argv, "--port", str(PORT)))
     twin_dir = Path(_opt(argv, "--twin-dir", str(TWIN_DIR))).expanduser()
     if "--sim" in argv:
-        from sim import SimBench
-        bench = SimBench.for_studio(realistic="--ideal" not in argv)
+        from simmachine import build as simbuild
+        kind = _sim_kind(argv)
+        sim_id = None if kind in ("grbl", "haas") else kind   # None: the Shapeoko 4 XL bench, as before
+        opts = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--sim-option"]
+        bench = simbuild.bench_for(sim_id, realistic="--ideal" not in argv, options=opts)
+        simbuild.apply_process(bench)   # the homed box, positions and the twin follow the simulated travel
         runs = ROOT / "sim-runs" / time.strftime("%Y-%m-%d")
-        pos, pos_machine = sim_positions()
-        svc = _portd_service(argv, True) if "--portd" in argv else MachineService(lambda: bench.grbl, runs)
+        pos, pos_machine = sim_positions(sim_id)
+        if "--portd" in argv and sim_id is not None:
+            raise SystemExit("--portd runs portd's own simulator (the Shapeoko 4 XL): --sim <machine id> runs in this process only")
+        holder = {"bench": bench}   # simmachine.api swaps the bench in place (POST /api/sim/machine)
+        svc = _portd_service(argv, True) if "--portd" in argv else MachineService(lambda: holder["bench"].grbl, runs)
         app = App(svc, bench.feed, runs, record=False, cal_path=None, record_frames="--record-frames" in argv,
                   positions_path=Path(_opt(argv, "--positions", str(pos))).expanduser(), twin_dir=twin_dir,
                   positions_machine=pos_machine)
@@ -1047,11 +1105,17 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
             shutil.copytree(ROOT / "machines", sim_machines)   # the sim never edits the real profiles
         app.machines_root = sim_machines
         app.sim_bench = bench   # the simulated person answers prompts through it (sim.SimBench.operator)
+        app.sim_id = sim_id
+        app.sim_holder = holder
+        from simmachine import api as simapi
+        simapi.attach(app, bench)   # the twin describes the simulated machine; /api/sim/* picks another
         if "--portd" not in argv and "--ideal" not in argv:
             import service as _service   # the simulated controller's probe input is wired (sim.SimProbe)
             _service.wire_sim_probe()
         from agentapi import simjobs   # posts go to sim-runs/jobs; the real jobs are listed read-only
         simjobs.setup(app, JOBS_ROOT, ROOT / "sim-runs" / "jobs")
+        if "--portd" not in argv:
+            _sim_remembered(app, argv, kind)
         if "--no-mic" not in argv:
             from simaudio import SimAudio
             # the sound tests read recent sim audio; it is capped so an idle sim cannot fill the disk
@@ -1060,12 +1124,18 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
                                       keep_bytes=SIM_AUDIO_KEEP_BYTES, ledger=ROOT / "sim-runs" / "audio-kept.txt"))
         audio_dir = runs / "rec" / "audio"
         app.ex.audio_dir = audio_dir   # where the sound tests' analysis finds the recording
-        label = "SIMULATION (no hardware)"
-        if _sim_kind(argv) == "haas":
+        label = "SIMULATION (no hardware)" + (f": {bench.machine.name}" if sim_id else "")
+        if kind == "haas" and sim_id is None:   # the Shapeoko bench plus the simulated Haas control, as before
             from controllers import haas_sim
             app.haas_sim = haas_sim.from_argv(argv, prefix="--haas-")
+            app.sim_network = {"module": "controllers/haas_sim.py", "host": "127.0.0.1",
+                               "mtconnect_port": app.haas_sim.mtc_port, "mdc_port": app.haas_sim.mdc_port}
             label += (f"; simulated Haas: MTConnect 127.0.0.1:{app.haas_sim.mtc_port}, "
                       f"MDC 127.0.0.1:{app.haas_sim.mdc_port}")
+        elif sim_id is not None:   # the machine's own control on the network, when it has one (simmachine.controllers)
+            label += simapi.start_network(app, bench, argv)
+            if bench.machine and controllers_describe(bench.machine)["stand_in"]:
+                label += f"; serial path is a stand-in: {controllers_describe(bench.machine)['stand_in_why']}"
     else:
         if "--sim" not in argv and port != PORT and "--real-port-ok" not in argv:
             raise SystemExit("the real machine runs on port 8765 only (add --sim for a simulator)")
@@ -1116,6 +1186,8 @@ def close(app: App, svc) -> None:
     app.cam.stop()
     if getattr(app, "haas_sim", None) is not None:
         app.haas_sim.close()
+    if getattr(app, "sim_network_server", None) is not None:
+        app.sim_network_server.close()
     if app.audio is not None:
         app.audio.stop()
 
@@ -1124,7 +1196,7 @@ SIM_AUDIO_KEEP_BYTES = 1e9  # newest ~35 five-minute WAVs (about 3 h); older one
 
 KNOWN_FLAGS = {"--record-frames", "--camera", "--flutes", "--ideal", "--idle-close", "--mic", "--no-mic", "--no-record", "--port",
                "--portd-idle-close", "--portd-sock", "--portd", "--positions", "--real-port-ok", "--rpm", "--sim",
-               "--twin-dir"}
+               "--twin-dir", "--sim-option", "--linuxcnc-port"}
 
 
 def check_argv(argv: list[str]) -> None:

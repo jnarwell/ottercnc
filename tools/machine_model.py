@@ -10,6 +10,9 @@ Layers, each from a measurement (see models/*.json for values, sources and confi
                  arrival overtravel vs feed                   M4 speed
                  slow drift                                   M6 drift
                  position noise                               M1 repeatability
+                 periodic error per revolution of the driving element (screw lead, pulley or
+                   pinion circumference) and cumulative pitch (scale) error   drive type (simmachine)
+                 following lag while moving (servo position loop)             motor type (simmachine)
   loop         external force vs push-in (toe, stiffness, hysteresis, creep, first-cycle seating)
                                                               gauge cycles (machine + gauge + clamp in series)
 
@@ -56,6 +59,11 @@ class AxisParams:
     overtravel_um_by_feed: tuple[tuple[float, float], ...] = ()
     drift_um_per_min: float = 0.0
     loop: Loop = field(default_factory=Loop)
+    # drive-type terms (simmachine.drives); 0 = absent, so a model fitted before they existed is unchanged
+    rev_mm: float = 0.0  # travel per revolution of the driving element (screw lead, pulley / pinion circumference)
+    periodic_amp_um: float = 0.0  # once-per-revolution error amplitude (lead variation, runout, eccentricity)
+    pitch_error_um_per_m: float = 0.0  # cumulative lead / pitch error: the axis' scale is off by this
+    follow_lag_s: float = 0.0  # while moving the carriage trails the command by v x this (servo loop 1/Kv)
 
 
 @dataclass(frozen=True)
@@ -79,7 +87,10 @@ class MachineParams:
 
     @staticmethod
     def load(path: Path) -> "MachineParams":
-        d = json.loads(Path(path).read_text())
+        return MachineParams.from_dict(json.loads(Path(path).read_text()))
+
+    @staticmethod
+    def from_dict(d: dict) -> "MachineParams":
         axes = []
         for a in d["axes"]:
             a = dict(a)
@@ -158,7 +169,12 @@ class AxisDrive:
     def _cyclic_um(self, motor: float) -> float:
         p = self.p
         ph = 2 * math.pi * motor / p.full_step_mm
-        return p.full_step_amp_um * math.sin(ph) + p.half_step_amp_um * math.sin(2 * ph)
+        um = p.full_step_amp_um * math.sin(ph) + p.half_step_amp_um * math.sin(2 * ph)
+        if p.periodic_amp_um and p.rev_mm:  # once per revolution of the screw / pulley / pinion
+            um += p.periodic_amp_um * math.sin(2 * math.pi * motor / p.rev_mm)
+        if p.pitch_error_um_per_m:  # cumulative: grows with distance from home (machine 0)
+            um += p.pitch_error_um_per_m * motor / 1000.0
+        return um
 
     def _overtravel_um(self, feed: float) -> float:
         tab = self.p.overtravel_um_by_feed

@@ -211,7 +211,13 @@ test('first run on the simulator: every answer lands where it is used, and it en
   const saved = Object.assign({}, ...app.calls.filter(c => c[0] === 'settings').map(c => c[1]));
   assert.equal(app.settings().units, 'in');
   assert.deepEqual(posts.find(p => p[0] === '/api/connect'), ['/api/connect', {}], 'the simulator is connected, not only added');
-  assert.ok(posts.some(p => p[0] === '/api/studio/machines' && p[1].from === 'library' && p[1].name === 'Shapeoko 4 XL'), 'the chosen machine is kept too');
+  // the simulator is built as the machine chosen on the grid, in its size, before it is added; so the
+  // chosen machine is not added a second time as an unconnected entry (feat/sim-picker, 2026-12-26)
+  const sw = posts.findIndex(p => p[0] === '/api/sim/machine');
+  assert.ok(sw >= 0, 'the simulator is built as the chosen machine');
+  assert.equal(posts[sw][1].preset, 'shapeoko-4-xl');
+  assert.ok(sw < posts.findIndex(p => p[0] === '/api/studio/machines' && p[1].from === 'this-server'), 'built before it is added');
+  assert.ok(!posts.some(p => p[0] === '/api/studio/machines' && p[1].from === 'library'), 'no second entry for the same machine');
   assert.equal(saved.active_machine, 'shapeoko-4xl', 'the simulator is the active machine');
   assert.deepEqual(saved.equipment, ['tool_102', 'tool_201', 'calipers', 'dial_indicator']);
   assert.deepEqual(posts.find(p => p[0] === '/api/tools/shelf')[1], { keys: ['102', '201'] }, 'the tool library is what was picked');
@@ -271,4 +277,13 @@ test('no flow file uses a dropdown or opens the old wizard', () => {
   }
   const fr = readFileSync(join(ROOT, 'js/views/firstrun.js'), 'utf8');
   assert.ok(!/<select|h\('select'/.test(fr));
+});
+
+test('connect: the simulator is offered as the machine picked on the grid', () => {
+  const sim = (pre, s = {}) => connectOptions({ found: { serial: [] }, ...s }, { caps: { sim: true }, preset: pre }).find(o => o.value === 'sim');
+  const xc = { key: 'x-carve-pro-4x4', name: 'X-Carve Pro 4x4 (Inventables)', short: 'X-Carve Pro', kind: 'router', controller: 'grbl 1.1', source: 'published' };
+  assert.match(sim(xc).sub, /A simulated X-Carve Pro on this computer/);
+  assert.match(sim(null).sub, /A simulated Shapeoko 4 XL/, 'no pick: the default bench');
+  assert.match(sim({ key: 'template-router', source: 'template', kind: 'router', name: 'Router' }).sub, /Shapeoko 4 XL/,
+    'a template is not a machine the simulator can be built as');
 });

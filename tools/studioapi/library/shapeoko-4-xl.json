@@ -587,5 +587,237 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "shapeoko-4-xl",
+  "drive": {
+   "X": "belt",
+   "Y": "belt",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "notes": "X and Y: 15 mm GT2 belts (assembly guide v1.1, X/Y belt kits '15mm GT2 1400mm Belt'), two Y motors (one per gantry plate), V-wheels on extrusion rails (shop: 'Shapeoko 4 uses V-wheels'). Z: 'Z-Plus Z-axis assembly that's leadscrew-driven with heavy-duty linear bearings' (shop.carbide3d.com/products/shapeoko4). Motors: NEMA 23 steppers (guide 5.1, safety notes); no encoders named anywhere, so open loop. Steps/mm 40/40/200 from this machine's $100-$102; Carbide publishes no pulley tooth count or lead-screw lead, so mm/rev is not stated here."
+  },
+  "controller": {
+   "family": "grbl11",
+   "version": "1.1f.20170131",
+   "opt": "VNPR",
+   "rx_buffer": 128,
+   "planner_blocks": 14,
+   "board": "Carbide 3D controller; USB product string 'Nomad 3', VID 0x16d0 PID 0x0ad8 (2026-12-13/raw/usb-enumeration.txt); the board revision is not reported",
+   "sender": "Carbide Motion (build 618 on this machine; the guide requires Carbide Motion 5 or later)",
+   "settings": {
+    "$0": 10,
+    "$1": 255,
+    "$2": 0,
+    "$3": 5,
+    "$4": 0,
+    "$5": 0,
+    "$6": 0,
+    "$10": 255,
+    "$11": 0.02,
+    "$12": 0.01,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 1,
+    "$23": 0,
+    "$24": 100.0,
+    "$25": 2000.0,
+    "$26": 25,
+    "$27": 3.0,
+    "$30": 24000,
+    "$31": 0,
+    "$32": 0,
+    "$100": 40.0,
+    "$101": 40.0,
+    "$102": 200.0,
+    "$110": 10000.0,
+    "$111": 10000.0,
+    "$112": 1000.0,
+    "$120": 500.0,
+    "$121": 500.0,
+    "$122": 270.0,
+    "$130": 845.0,
+    "$131": 850.0,
+    "$132": 95.0
+   },
+   "notes": "$10=255: status reports MPos and buffer state. $20=0 soft limits off, $21=0 hard limits off, $22=1 homing on (inductive proximity switches). $130-$132 are not the travel: Carbide Motion keeps its own (X -865, Y -456, Z -95 here, 2026-12-17/carbide-motion-shapeoko.json). After an MDI query Carbide Motion sends 'N0G4P0.5' then '$X G92.1 G49 G10L2P1X0Y0Z0 G54 G21 G90' (same transcript). Opening the USB port resets the board (2026-12-16 log: banner + ALARM on connect).",
+   "source": "2026-12-13/raw/carbide-motion-mdi-transcript-1233.txt ($$ and $I pasted from Carbide Motion MDI, this Shapeoko 4 XL, 2026-12-13); [VER:1.1f.20170131:] [OPT:VNPR,14,128]; guide v1.1: 'The Shapeoko 4 controller ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'",
+   "travel_from_params": true,
+   "travel_from_params_why": "notes: '$130-$132 are not the travel: Carbide Motion keeps its own'"
+  },
+  "spindle": {
+   "kind": "router",
+   "model": "Carbide Compact Router",
+   "rpm": [
+    10913,
+    31625
+   ],
+   "power_w": null,
+   "dial": {
+    "1": 10913,
+    "2": 13690,
+    "3": 18263,
+    "4": 24265,
+    "5": 28563,
+    "6": 31625
+   },
+   "source": "rpm and dial: measured on this machine by sound, machines/shapeoko-4xl/profile.json spindle_dial_rpm (2026-12-19/runs/150517-sound/01-S1-spindle-dials). Carbide's published dial table is 11,000 / 13,500 / 18,250 / 24,500 / 29,250 / 31,000 and range '12,000 - 30,000' (configure block). Carbide publishes no wattage, so power_w is left empty."
+  },
+  "tool_changer": null,
+  "tool_setter": {
+   "kind": "BitSetter",
+   "at_mm": [
+    -5.5,
+    -448.5
+   ],
+   "source": "2026-12-17/carbide-motion-shapeoko.json bitSetterX/Y (this machine); shop: 'Shapeoko 4 Includes: ... Shapeoko 4 BitSetter'"
+  },
+  "rotary": null,
+  "bed": {
+   "kind": "slats",
+   "table": "hybrid: ten aluminium T-slot extrusions with ten 3/4 in MDF strips, MDF about 3 mm proud",
+   "size_mm": [
+    992.0,
+    600.0
+   ],
+   "drawing_top_z_mm": -100.0,
+   "top_z_convention": "the 3D drawing's bed height (twin/js/machine3d.js convention), not measured; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+   "source": "size: Carbide drawing S4 XL MDF LAYOUT sheet 6 (baseboard 992.00 x 600.00 mm, https://carbide3d.com/files/s4/s4_mdf_layout.pdf); strips and extrusions: assembly guide v1.1 steps 8.2-8.3; 'stand proud of the t-slots by approximately 3mm': https://carbide3d.com/shapeoko/hybrid-table/. top_z_mm: the drawing convention shared with twin/js/machine3d.js, not measured (no measurement of the bed in machine Z exists)."
+  },
+  "errors": {
+   "lost_motion_x_um": {
+    "value": 129.2,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[X].lost_motion_um (2026-12-17/runs/125112-machine/02-M2-reversal-X-, one run); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured",
+    "note": "the owner's profile carries 131.5 um (adds the 2026-12-19 blind matrix, jobs/2026-12-19/RUN.md: 'D crosses zero at comp 132 um'). X step loop measured/commanded 0.43, hysteresis up to 125 um: friction wind-up through a compliant drive rather than a clean dead band."
+   },
+   "lost_motion_y_um": {
+    "value": 3.33,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[Y].lost_motion_um (2026-12-17 runs 142722, 143317, 145909: 3.36, 3.30, 3.33); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "stiffness_x_n_per_mm": {
+    "value": 51.5,
+    "unit": "N/mm",
+    "source": "machines/shapeoko-4xl/profile.json stiffness_x_n_per_mm (2026-12-18/runs/161720-gauge, 162603-gauge)",
+    "kind": "measured",
+    "note": "machine + force gauge + clamp in series: a lower bound on the machine. The fitted model's axes[X].loop.stiffness_N_per_mm (77.0) is the Loop dataclass default, not this measurement."
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 74.2,
+    "unit": "N/mm",
+    "source": "tools/models/shapeoko4xl.json axes[Y].loop.stiffness_N_per_mm (2026-12-17/runs/163238-gauge: 73.9, 74.4)",
+    "kind": "measured",
+    "note": "gauge and clamp in series: a lower bound on the machine"
+   },
+   "Y.repeat_sigma_um": {
+    "value": 0.461,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[Y].repeat_sigma_um (2026-12-17 M1 repeat runs: 0.295, 0.733, 0.355); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "Y.full_step_amp_um": {
+    "value": 0.27,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[Y].full_step_amp_um (M3 step loop, 2026-12-17 runs 143317, 145909: 0.33, 0.22); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "Y.half_step_amp_um": {
+    "value": 0.64,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[Y].half_step_amp_um (same runs: 0.58, 0.69); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "Y.trip_A_um": {
+    "value": 8.13,
+    "unit": "um",
+    "source": "tools/models/shapeoko4xl.json axes[Y].trip_A_um (2026-12-17/runs/145909-machine/05-M5-excursion, fit rms 0.86 um); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured",
+    "note": "lag growing with run length since the last reversal; mechanism unknown"
+   },
+   "Y.trip_L_mm": {
+    "value": 6.96,
+    "unit": "mm",
+    "source": "tools/models/shapeoko4xl.json axes[Y].trip_L_mm (same run)",
+    "kind": "measured"
+   },
+   "Y.overtravel_um_by_feed": {
+    "value": [
+     [
+      10.0,
+      0.0
+     ],
+     [
+      30.0,
+      0.05
+     ],
+     [
+      100.0,
+      0.17
+     ],
+     [
+      300.0,
+      2.18
+     ],
+     [
+      600.0,
+      1.54
+     ]
+    ],
+    "unit": "[mm/min, um]",
+    "source": "tools/models/shapeoko4xl.json axes[Y].overtravel_um_by_feed (2026-12-17/runs/145909-machine/04-M4-speed); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "Y.drift_um_per_min": {
+    "value": 0.237,
+    "unit": "um/min",
+    "source": "tools/models/shapeoko4xl.json axes[Y].drift_um_per_min (2026-12-17/runs/145909-machine/06-M6-drift); dial micrometres at the indicator's nominal 12.7 um/div, gain not yet checked by the shim test (ANALYSIS.md, NEXT_TESTS.md G1)",
+    "kind": "measured"
+   },
+   "Y.loop.band_N": {
+    "value": 5.65,
+    "unit": "N",
+    "source": "tools/models/shapeoko4xl.json axes[Y].loop.band_N (163238-gauge: 5.5, 5.8)",
+    "kind": "measured"
+   },
+   "Y.loop.creep_frac": {
+    "value": 0.0207,
+    "unit": "",
+    "source": "tools/models/shapeoko4xl.json axes[Y].loop.creep_frac (163238-gauge)",
+    "kind": "measured"
+   },
+   "Y.loop.creep_tau_s": {
+    "value": 17.9,
+    "unit": "s",
+    "source": "tools/models/shapeoko4xl.json axes[Y].loop.creep_tau_s (163238-gauge)",
+    "kind": "measured"
+   },
+   "Z.lost_motion_um": {
+    "value": 40.0,
+    "unit": "um",
+    "source": "https://community.carbide3d.com/t/confirm-adjusting-102-z-axis-makes-sense/29381 (downrazor11, 2021-02-03): 'found my z-axis backlash is ~0.04mm' with '$102=199.3 for my Z-Plus', measured 'using only the mdi interface and digital calipers'",
+    "kind": "measured_public",
+    "note": "one user, calipers, the Z-Plus assembly the Shapeoko 4 uses (shop page); nothing measured on this machine's Z"
+   },
+   "chatter_lines_hz": {
+    "value": [
+     536.7,
+     1217.8,
+     3706,
+     4878.3
+    ],
+    "unit": "Hz",
+    "source": "machines/shapeoko-4xl/profile.json chatter_lines_hz (2026-12-19/chatter-map-sound-pass2.json)",
+    "kind": "measured",
+    "note": "spectral lines heard while cutting on this machine; which mode each is has not been identified"
+   }
+  },
+  "missing": [
+   "No source on this machine or in public for: X repeatability, cyclic and trip terms, X loop toe/band/creep (the fitted model's X and Z loop values are the dataclass defaults), Z anything but the public lost motion, squareness, tram, surface flatness. The core falls back to the belt / lead-screw typical values for these."
+  ]
  }
 }

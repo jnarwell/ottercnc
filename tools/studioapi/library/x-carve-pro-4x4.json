@@ -42,76 +42,76 @@
     "date": "2026-12-20"
    },
    "max_rate_x_mm_min": {
-    "value": 5000.0,
+    "value": 7620.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_X_MAX_RATE 7620.0 // mm/min. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "max_rate_y_mm_min": {
-    "value": 5000.0,
+    "value": 7620.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_Y_MAX_RATE 7620.0 // mm/min. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "max_rate_z_mm_min": {
-    "value": 1000.0,
+    "value": 2540.0,
     "unit": "mm/min",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_Z_MAX_RATE 2540.0 // mm/min. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "accel_x_mm_s2": {
-    "value": 300.0,
+    "value": 250.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_X_ACCELERATION (250.0*60*60) // = 250 mm/sec^2 (lowered from 500 mm/sec^2 in commit 3c43c80 'xcp: Reduce x-axis default acceleration', 2021-09-07). Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "accel_y_mm_s2": {
-    "value": 300.0,
+    "value": 350.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_Y_ACCELERATION (350.0*60*60) // = 350 mm/sec^2. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "accel_z_mm_s2": {
-    "value": 150.0,
+    "value": 500.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: DEFAULT_Z_ACCELERATION (500.0*60*60) // = 500 mm/sec^2. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "steps_per_mm_x": {
-    "value": 40.0,
+    "value": 42.3529,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: MICROSTEPS_XY 4 x STEP_REVS_XY 200 / MM_PER_REV_XY (10.0*34/18) '10 mm lead ball screw, 34 tooth pulley on motor, 18 tooth pulley on ball screw' = 42.3529. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "steps_per_mm_y": {
-    "value": 40.0,
+    "value": 42.3529,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: MICROSTEPS_XY 4 x STEP_REVS_XY 200 / MM_PER_REV_XY (10.0*34/18) = 42.3529. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "steps_per_mm_z": {
-    "value": 200.0,
+    "value": 160.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO: MICROSTEPS_Z 8 x STEP_REVS_Z 200 / MM_PER_REV_Z (10.0*18/18) '10 mm lead ball screw, 18 tooth pulley on motor, 18 tooth pulley on ball screw' = 160. Firmware default, not measured on a machine.",
+    "date": "2026-12-25"
    },
    "travel_x_mm": {
     "value": 1219.2,
@@ -373,12 +373,22 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Inventables publishes no rapid/feed rate, acceleration or steps/mm for the X-Carve Pro. The spindle is a VFD (8000-24000 rpm), so the router template's dial map does not describe it; set the real spindle in Studio. Sizes 4x2 and 4x4 (the configure block, studioapi/configure.py), read 2026-12-24; the spindle and the Z-probe are the same on both.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Inventables publishes no rapid/feed rate, acceleration or steps/mm for the X-Carve Pro. The spindle is a VFD (8000-24000 rpm), so the router template's dial map does not describe it; set the real spindle in Studio. Sizes 4x2 and 4x4 (the configure block, studioapi/configure.py), read 2026-12-24; the spindle and the Z-probe are the same on both. Steps/mm, max rates and accelerations replaced 2026-12-25 with the firmware's own defaults (inventables/grbl-xcp defaults.h): better than the template, still not measured. travel_z_mm stays the spec sheet's 6.5 in Z travel; the firmware's $132 default is 130 mm (sim.controller.settings).",
  "sources": [
   {
    "field": "controller",
    "url": "https://easel.com/partners/machines/inventables-x-carve-pro",
    "says": "'GRBL 1.1h (Inventables custom firmware, Grbl 1.1h-XCPd.20230214a)'; published by Easel Software, Inc., not Inventables: Inventables' own spec page names no firmware"
+  },
+  {
+   "field": "controller",
+   "url": "https://github.com/inventables/grbl-xcp",
+   "says": "Inventables' own public repo: 'Grbl 1.1h fork for the X-Carve Pro machine'; grbl/grbl.h at master acbb1d2 (2023-03-02): #define GRBL_VERSION \"1.1h-XCPd.20230214a\", the same build string Easel's page names. GPL-3.0 (COPYING, Grbl)."
+  },
+  {
+   "field": "params (steps, rates, acceleration)",
+   "url": "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h DEFAULTS_X_CARVE_PRO",
+   "says": "The firmware's factory defaults; replace the template values. Nothing here is measured."
   }
  ],
  "configure": {
@@ -502,5 +512,158 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "x-carve-pro-4x4",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "stepper_open",
+   "notes": "25 mm (1 in) ball screws, 10 mm lead, on X and Y (two Y screws, one motor each, self-squaring dual-axis homing); Z also a 10 mm lead ball screw. X and Y motors drive their screws through a 34:18 timing-belt step-up (screw turns 1.89x per motor turn; the assembly guide's Y-axis belt tensioning); Z is 18:18. Linear guides on all axes, two on X and Z. NEMA-23 steppers, 292 oz-in, open loop: TI DRV8711 drivers on the controller board, 48 V, I_FS 3.0 A, 4 microsteps on X/Y and 8 on Z; the DRV8711's back-EMF stall detect is configured but grbl-xcp never reads it. Full step = 0.0944 mm on X/Y, 0.05 mm on Z. Lost steps on fast direction changes are reported by an owner (lemming104/XCP-grblhal README), not measured.",
+   "sources": [
+    "https://inventables.com/pages/x-carve-vs-x-carve-pro",
+    "https://inventables.com/pages/x-carve-tech-specs",
+    "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/defaults.h",
+    "https://github.com/inventables/grbl-xcp/blob/acbb1d2847a19f213c2c6c7ac45ef5eddf8af615/grbl/DRV8711.c",
+    "https://xcarvepro.inventables.com/4x4/step3"
+   ],
+   "lead_mm": {
+    "X": 10,
+    "Y": 10,
+    "Z": 10
+   }
+  },
+  "controller": {
+   "family": "grbl11",
+   "variant": "grbl-xcp",
+   "version": "1.1h-XCPd.20230214a",
+   "banner": "Grbl 1.1h-XCPd.20230214a ['$' for help]",
+   "build_info": "[VER:1.1h-XCPd.20230214a:]",
+   "options": "[OPT:VMP2,15,128]",
+   "baud": 57600,
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "line_chars": 80,
+   "settings": {
+    "$0": 10,
+    "$1": 255,
+    "$2": 0,
+    "$3": 14,
+    "$4": 0,
+    "$5": 0,
+    "$6": 0,
+    "$10": 1,
+    "$11": 0.02,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 1,
+    "$23": 3,
+    "$24": 25.0,
+    "$25": 750.0,
+    "$26": 250,
+    "$27": 2.0,
+    "$30": 24000.0,
+    "$31": 0.0,
+    "$32": 0,
+    "$40": 0,
+    "$100": 42.3529,
+    "$101": 42.3529,
+    "$102": 160.0,
+    "$110": 7620.0,
+    "$111": 7620.0,
+    "$112": 2540.0,
+    "$120": 250.0,
+    "$121": 350.0,
+    "$122": 500.0,
+    "$130": 1219.2,
+    "$131": 1219.2,
+    "$132": 130.0
+   },
+   "status_buffer_field": false,
+   "homing": {
+    "cycle": [
+     "Z",
+     "XY"
+    ],
+    "dir_mask": 3,
+    "corner": "front-left-top",
+    "mpos_after": [
+     -1217.2,
+     -1217.2,
+     -2.0
+    ],
+    "pulloff_mm": 2.0
+   },
+   "dual_axis": "Y",
+   "safety_door": {
+    "input": "the HMI Pause button (feed-hold pin, CONTROL_SAFETY_DOOR_BIT = CONTROL_FEED_HOLD_BIT)",
+    "realtime": "0x84",
+    "spindle_stops": true,
+    "parking": {
+     "axis": "Z",
+     "target_mpos_mm": -5.0,
+     "pullout_mm": 5.0,
+     "pullout_rate_mm_min": 100.0,
+     "rate_mm_min": 500.0,
+     "spindle_restart_delay_s": 4.0
+    }
+   },
+   "extra_settings": {
+    "$40": "echo each received line as [echo:...] (1 on, 0 off)"
+   },
+   "sim_class": "controllers.sim_grbl_xcp.XcpSim",
+   "source": "https://github.com/inventables/grbl-xcp at acbb1d2 (2023-03-02): grbl.h, config.h, defaults.h, cpu_map.h, settings.c, report.c, planner.h, serial.h, protocol.c, limits.c; homing corner and MPos after $H: Inventables forum thread 127655 'X-Carve Pro not Homing Properly?', Inventables staff reply 2022-01-11 (URL in docs/machines/x-carve-pro-4x4/SOURCES.md)",
+   "opt": "VMP2"
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    8000,
+    24000
+   ],
+   "power_w": 1500,
+   "dial": null,
+   "control": "Grbl PWM S0-24000 ($30=24000, $31=0) to a pre-programmed VFD; ER16-A collet",
+   "source": "https://inventables.com/pages/x-carve-tech-specs; $30/$31 from defaults.h"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": null,
+   "top_z_mm": null,
+   "notes": "4x4: T-slot wasteboard with threaded inserts on five crossmembers, plus four T-slot clamps; two MDF panels in the assembly guide picture. Inventables publishes no wasteboard size or height; the 3D model's are drawn from photos.",
+   "source": "https://inventables.com/pages/x-carve-tech-specs; https://xcarvepro.inventables.com/4x4/step1"
+  },
+  "errors": {
+   "accuracy_in": {
+    "value": 0.001,
+    "unit": "in",
+    "source": "https://inventables.com/pages/x-carve-tech-specs 'Accuracy: .001in'; https://inventables.com/pages/x-carve-vs-x-carve-pro '~.001 in' (no test method given)",
+    "kind": "vendor"
+   },
+   "X.full_step_mm": {
+    "value": 0.09444,
+    "unit": "mm",
+    "source": "defaults.h: 10 mm lead x 34/18 / 200 steps per rev",
+    "kind": "vendor"
+   },
+   "Y.full_step_mm": {
+    "value": 0.09444,
+    "unit": "mm",
+    "source": "defaults.h: 10 mm lead x 34/18 / 200 steps per rev",
+    "kind": "vendor"
+   },
+   "Z.full_step_mm": {
+    "value": 0.05,
+    "unit": "mm",
+    "source": "defaults.h: 10 mm lead x 18/18 / 200 steps per rev",
+    "kind": "vendor"
+   }
+  }
  }
 }

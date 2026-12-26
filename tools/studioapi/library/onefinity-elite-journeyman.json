@@ -90,28 +90,28 @@
     "date": "2026-12-20"
    },
    "steps_per_mm_x": {
-    "value": 40.0,
+    "value": 125.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "2000 steps/rev / 16 mm/rev. Steps: https://forum.onefinitycnc.com/t/service-bulletin-for-elite-masso-stepper-motor-resolution-change/29062 '400 steps per revolution to ... 2000 steps per revolution' with DIP 1,4,5 off and 2,3,6 on, the setting https://forum.onefinitycnc.com/t/onefinity-elite-masso-motor-specs-faq/18787 ('Onefinity Elite Masso and Realtime/Redline Motor Specs FAQ', updated 7/17/25) gives for all Elite motors. Lead: https://www.onefinitycnc.com/compare-product Gen 2 Elite 'Drive Type 1616 Ball Screw on X/Y 1610 on Z'",
+    "date": "2026-12-25"
    },
    "steps_per_mm_y": {
-    "value": 40.0,
+    "value": 125.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "2000 steps/rev / 16 mm/rev. Steps: https://forum.onefinitycnc.com/t/service-bulletin-for-elite-masso-stepper-motor-resolution-change/29062 '400 steps per revolution to ... 2000 steps per revolution' with DIP 1,4,5 off and 2,3,6 on, the setting https://forum.onefinitycnc.com/t/onefinity-elite-masso-motor-specs-faq/18787 ('Onefinity Elite Masso and Realtime/Redline Motor Specs FAQ', updated 7/17/25) gives for all Elite motors. Lead: https://www.onefinitycnc.com/compare-product Gen 2 Elite 'Drive Type 1616 Ball Screw on X/Y 1610 on Z'",
+    "date": "2026-12-25"
    },
    "steps_per_mm_z": {
     "value": 200.0,
     "unit": "steps/mm",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "2000 steps/rev / 10 mm/rev. Steps: https://forum.onefinitycnc.com/t/service-bulletin-for-elite-masso-stepper-motor-resolution-change/29062 '400 steps per revolution to ... 2000 steps per revolution' with DIP 1,4,5 off and 2,3,6 on, the setting https://forum.onefinitycnc.com/t/onefinity-elite-masso-motor-specs-faq/18787 ('Onefinity Elite Masso and Realtime/Redline Motor Specs FAQ', updated 7/17/25) gives for all Elite motors. Lead: https://www.onefinitycnc.com/compare-product Gen 2 Elite 'Drive Type 1616 Ball Screw on X/Y 1610 on Z'",
+    "date": "2026-12-25"
    },
    "travel_x_mm": {
     "value": 1245.0,
@@ -379,6 +379,16 @@
    "field": "controller",
    "url": "https://www.onefinitycnc.com/compare-product",
    "says": "Controller Type: 'Redline CNC Controller powered by Realtime CNC motion software'"
+  },
+  {
+   "field": "sim.controller",
+   "url": "https://docs.realtimecnc.com/system_overview",
+   "says": "'The RTS-2 CNC controller supports closed-loop steppers stepper systems.' 'RTS-X software and firmware is closed source'"
+  },
+  {
+   "field": "sim.drive",
+   "url": "https://www.onefinitycnc.com/compare-product",
+   "says": "'1616 Ball Screw on X/Y 1610 on Z'; 'Closed Loop 2Nm X/Y Closed Loop 1.2Nm Breaking Motor on Z'"
   }
  ],
  "configure": {
@@ -631,6 +641,202 @@
      }
     ]
    }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "onefinity-elite-journeyman",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "stepper_closed",
+   "notes": "1616 ball screws (16 mm dia, 16 mm lead) on X and Y, 1610 on Z; 2 Nm closed-loop steppers X/Y, 1.2 Nm closed-loop braking stepper on Z; Y driven by two motors (Y1, Y2), squared at homing by one infrared home sensor per motor; X on a 60 mm hardened-steel shaft rail, Y on 50 mm shafts, Z-20 slider on 20 mm guide rails.",
+   "source": "https://www.onefinitycnc.com/compare-product (Drive Type, Stepper Motors, Rail Diameters, read 2026-12-25); https://www.onefinitycnc.com/product-page/gen2eliteseries ('Infrared homing sensors with automatic Y-axis squaring', '60mm hardened-steel linear shaft', '50mm hardened-steel shafts', 'Z-20 assembly with 20mm guide rails')",
+   "lead_mm": {
+    "X": 16,
+    "Y": 16,
+    "Z": 10
+   }
+  },
+  "controller": {
+   "family": "rtsx",
+   "simulator": "controllers/sim_rtsx.py",
+   "hardware": "RealTime CNC RTS-2 closed-loop motion controller (step/direction/enable/error to each motor, 5 motor outputs X Y1 Y2 Z A, 100 kHz max step rate, USB-C)",
+   "firmware": "RTS-X (closed source; firmware and the PC/Raspberry Pi software are distributed together)",
+   "host_link": "none for third-party software: jobs reach the control as files (RTS-X screen, USB drive, or the RTS-X web file manager on port 8000)",
+   "settings": {
+    "axes": "XYZ (A optional, rotary or linear)",
+    "home_corner": "front-left-top",
+    "mpos_offset_mm": [
+     1245.0,
+     838.0,
+     0.0
+    ],
+    "mpos_offset_note": "RTS-X MPos = OtterCNC MPos + this (OtterCNC homes at 0 with travel negative; RTS-X here homes at the front-left-top corner with X/Y travel positive). Elite's RTS-X defaults are not published: corner from the docs' examples and an Onefinity forum answer, see docs/machines/onefinity-elite-journeyman/SOURCES.md.",
+    "homing_order": "ZXYA",
+    "homing_required_to_run": true,
+    "travel_limits_only_when_homed": true,
+    "estop_unhomes": true,
+    "motor_error_unhomes_axis": true,
+    "work_offsets": [
+     "G54",
+     "G55",
+     "G56",
+     "G57",
+     "G58",
+     "G59",
+     "G59.1",
+     "G59.2",
+     "G59.3"
+    ],
+    "g_codes": [
+     "G0",
+     "G1",
+     "G2",
+     "G3",
+     "G4",
+     "G17",
+     "G18",
+     "G19",
+     "G20",
+     "G21",
+     "G28",
+     "G53",
+     "G54-G59.3",
+     "G90",
+     "G91",
+     "G92"
+    ],
+    "m_codes": [
+     "M0",
+     "M2",
+     "M30",
+     "M3",
+     "M4",
+     "M5",
+     "M6",
+     "M7",
+     "M8",
+     "M9",
+     "M64",
+     "M65"
+    ],
+    "no_gcode_probing": "probing is a screen routine (probe block, tool setter); no G38 in the supported list",
+    "feed_override_pct": [
+     10,
+     200
+    ],
+    "spindle_override_pct": [
+     10,
+     200
+    ],
+    "tool_numbers": [
+     1,
+     255
+    ],
+    "tool_change_modes": [
+     "disabled",
+     "manual",
+     "easy_atc"
+    ],
+    "spindle_max_rpm_commanded": 24000,
+    "step_rate_limit_hz": 100000
+   },
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "buffers_note": "Not published. The RTS-X Run screen shows a 'Toolpath Buffer' and a 'Hardware Buffer' bar; sizes unknown.",
+   "source": "https://docs.realtimecnc.com/system_overview, https://docs.realtimecnc.com/specifications, https://docs.realtimecnc.com/gcodes, https://docs.realtimecnc.com/settings, https://docs.realtimecnc.com/gs_homing, https://docs.realtimecnc.com/software_run, https://docs.realtimecnc.com/troubleshooting, https://docs.realtimecnc.com/spindle, https://docs.realtimecnc.com/software_remote (all read 2026-12-25); https://www.onefinitycnc.com/compare-product 'Redline CNC Controller powered by Realtime CNC motion software'; https://www.onefinitycnc.com/product-page/gen2eliteseries 'RealTime CNC RTS-2 closed-loop motion controller'"
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    10000,
+    30000
+   ],
+   "power_w": null,
+   "dial": [
+    10000,
+    12000,
+    17000,
+    22000,
+    27000,
+    30000
+   ],
+   "notes": "No spindle ships with the machine; this is the Makita RT0701C option (the profile's dial). The Redline 65/80 mm 1.5/2.2 kW spindles (8,000-24,000 rpm over the Redline VFD) are the configure block's other options.",
+   "source": "https://www.makitatools.com/products/details/RT0701C; https://makita.in/wp-content/uploads/2020/02/RT0700C-Manual.pdf; https://www.easel.com/partners/machines/onefinity-elite-series-gen2 'No router or spindle ships with the machine.'"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "slats",
+   "size_mm": [
+    1245,
+    838
+   ],
+   "top_z_mm": null,
+   "notes": "The bed is the owner's table or Onefinity's optional QCW frame (T-track slats); size given is the cutting area. Height of the wasteboard is not published.",
+   "source": "https://www.onefinitycnc.com/product-page/gen2eliteseries 'QCW frame and stand systems' (optional)"
+  },
+  "errors": {},
+  "dims_source": "https://forum.onefinitycnc.com/t/spec-sheets-for-gen-2-elite-series-models/36907 (Gen 2 Elite Journeyman spec drawing, posted by OnefinityCNC 2025-12-19)",
+  "options": {
+   "rts-ce": {
+    "controller": {
+     "family": "grblhal",
+     "firmware": "RTS-CE 1.0.0 (RealTime CNC, GPL-3.0-or-later, grblHAL core b0a40ea6), flashed by the owner over USB DFU in place of RTS-X",
+     "simulator": "controllers/firmsim.py dialect grblhal",
+     "rx_buffer": 1024,
+     "planner_blocks": 100,
+     "settings": {
+      "n_axis": 4,
+      "y_ganged": true,
+      "y_auto_square": true,
+      "homing_enabled_default": false,
+      "soft_limits_default": false,
+      "driver_fault_inputs": "not mapped on RTS-2 (closed-loop motor errors are not seen)",
+      "usb": "CDC-ACM 0483:5740"
+     },
+     "source": "https://github.com/RealTime-CNC/rts-ce (README, INSTALLING.md, cmake/defines.list, board/rts2_map.h, read 2026-12-25); grblHAL core b0a40ea6 stream.h 'RX_BUFFER_SIZE 1024', config.h 'DEFAULT_PLANNER_BUFFER_BLOCKS 100', 'DEFAULT_HOMING_ENABLE Off', 'DEFAULT_SOFT_LIMIT_ENABLE Off'"
+    }
+   },
+   "atc": {
+    "tool_changer": {
+     "kind": "rack",
+     "option": "Onefinity Easy ATC by RapidChange ATC (optional add-on)",
+     "pockets": 4,
+     "max_pockets": 16,
+     "change_method": "collet nut: each pocket holds a collet nut with its tool; on M6 (RTS-X Tool Change Mode 'Easy ATC') the spindle plunges into the pocket at the Engage Height and turns at the Unload RPM to thread its nut off, moves to the next pocket and turns at the Load RPM to thread that nut on; an infrared beam at the Lower and Upper Sensor heights checks the nut is gone (unload), present and seated (load), and the change aborts on a cross-threaded nut; then the tool setter measures the length",
+     "requires": [
+      "80 mm ER20 spindle (not the Makita router, not 65 mm spindles)",
+      "Redline controller (RTS-X)",
+      "tool setter"
+     ],
+     "change_s": null,
+     "geometry": "pocket pitch, cup and bar sizes in the 3D model are scaled off Onefinity's product photos (not published)",
+     "source": "https://www.onefinitycnc.com/product-page/onefinity-easy-atc-by-rapidchange-atc-redline ('Easy ATC with 4 Tool Pockets', 'Four (4) high quality, balanced Spindle collet nuts', 'Load/Unload Sensors on each Tool pocket built in', 'Compatible with: ... 80mm ER20 Spindles', 'Not Compatible with: ... 65mm Spindles, Makita Routers'); https://docs.realtimecnc.com/settings (Tool Change Mode 'Easy ATC'; 'Up to four Easy ATC magazines are supported for a total of 16 tool slots'; Engage Height, Feed Rate 'Plunge speed when loading and unloading the tool', Load RPM, Unload RPM, Sensor Heights; 'A tool setter is required for automatic tool changes')",
+     "requires_spindle": {
+      "name": "Redline 80 mm ER20 spindle, 1.5 kW",
+      "kind": "spindle",
+      "rpm": [
+       8000,
+       24000
+      ],
+      "power_w": 1500,
+      "source": "https://www.redlinecnc.com/product-page/onefinity-elite-series-air-cooled-1-5kw-80mm-dia-plug-play-spindle-kit 'Power: 1.5 KW'; 'Collet: ER20'; 'Speed: 8000-24000 R/min' (the configure block's r80 option)"
+     }
+    }
+   },
+   "a-axis": {
+    "rotary": {
+     "axis": "A",
+     "option": "Onefinity Rotary 4th Axis (optional)",
+     "source": "https://www.onefinitycnc.com/compare-product 'Rotary Support Yes'; https://docs.realtimecnc.com/settings 'Enables the fourth axis as a rotary axis (A, in degrees) or a linear axis (V ...)'"
+    }
+   }
+  },
+  "missing": [
+   "No public error figure fits the model's terms for the Gen 2 Elite. Found and not applied (see SOURCES.md): Onefinity's 'Accuracy +- .005-.001\"' (no definition), ball screw backlash 0.0015\"-0.006\" measured by owners of the original Woodworker (1610 screws, not the Elite). The core's closed-loop-stepper ball-screw typicals apply."
   ]
  }
 }

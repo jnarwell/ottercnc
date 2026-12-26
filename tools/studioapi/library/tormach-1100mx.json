@@ -66,28 +66,28 @@
     "date": "2026-12-21"
    },
    "accel_x_mm_s2": {
-    "value": 200.0,
+    "value": 762.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations (updated Dec 18, 2025), row 1100MX: X Accel 30 in/s^2; x 25.4 = 762 mm/s^2. Controller setting, not a measurement",
+    "date": "2026-12-26"
    },
    "accel_y_mm_s2": {
-    "value": 200.0,
+    "value": 762.0,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations (updated Dec 18, 2025), row 1100MX: Y Accel 30 in/s^2; x 25.4 = 762 mm/s^2. Controller setting, not a measurement",
+    "date": "2026-12-26"
    },
    "accel_z_mm_s2": {
-    "value": 150.0,
+    "value": 485.14,
     "unit": "mm/s^2",
-    "confidence": "default",
+    "confidence": "estimated",
     "sigma": null,
-    "source": "template",
-    "date": "2026-12-20"
+    "source": "https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations (updated Dec 18, 2025), row 1100MX: Z Accel 19.1 in/s^2; x 25.4 = 485.14 mm/s^2. Controller setting, not a measurement",
+    "date": "2026-12-26"
    },
    "steps_per_mm_x": {
     "value": 400.0,
@@ -366,12 +366,17 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Tormach publishes no acceleration or resolution figures on the spec page. Models PCNC 440, 440M, 770MX (both serial ranges), 1100MX and 1100M, the 1100M high-speed spindle and probing: the configure block (studioapi/configure.py), read 2026-12-24. Tormach publishes maximum feed, not rapids.",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Tormach publishes no acceleration or resolution figures on the spec page; the accelerations (2026-12-26) come from its 1100MX kinematics page and the resolution from UM10586 (sim block). Models PCNC 440, 440M, 770MX (both serial ranges), 1100MX and 1100M, the 1100M high-speed spindle and probing: the configure block (studioapi/configure.py), read 2026-12-24. Tormach publishes maximum feed, not rapids.",
  "sources": [
   {
    "field": "controller",
    "url": "https://www.tormach.com/1100mx/",
    "says": "'PathPilot is the exclusive CNC controller of Tormach and is included on all machines for free.'"
+  },
+  {
+   "field": "sim",
+   "url": "https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations",
+   "says": "1100MX: X/Y accel 30 in/s^2, max 300 IPM; Z accel 19.1 in/s^2, max 230 IPM; 'Tormach does not distinguish between maximum rapid speed and maximum feed speed'"
   }
  ],
  "configure": {
@@ -758,5 +763,174 @@
     ]
    }
   ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "tormach-1100mx",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "A": "worm_or_harmonic",
+   "motors": "servo",
+   "notes": "X, Y, Z: 'Equipped with three servo motors' (https://www.tormach.com/1100mx/); 'Axis Motor: Servo Driven' (UM10586 2.2). Ways: 'Cast iron frame and table, with hand-scraped hydrodynamic ways and tapered adjustment gibs' (https://www.tormach.com/1100mx/), not linear guides. Ball screw PN 30483 (X) is listed 'for PCNC 1100, 1100M and 1100MX' (https://tormach.com/x-axis-ball-screw-nut-pcnc-1100-30483.html); the PCNC 1100 spec gives 'Ground P4 Ball Screw with anti-backlash double ball nut' (https://tormach.com/support/mill/pcnc-1100-technical-specifications). Screw lead not published by Tormach. A: the 4th-axis tables use a stepper-style motor (NEMA 23/34 mounts, 2.8 to 5.5 A phase current, https://tormach.com/media/asset/4/t/4th_axis_comparison_0224.pdf): open loop, inferred from those rows."
+  },
+  "controller": {
+   "family": "linuxcnc",
+   "dialect": "pathpilot",
+   "simulator": "controllers/sim_linuxcnc.py",
+   "settings": {
+    "units": "inch",
+    "travel_x_in": 18.0,
+    "travel_y_in": 11.0,
+    "travel_z_in": 16.25,
+    "max_velocity_x_in_s": 5.0,
+    "max_velocity_y_in_s": 5.0,
+    "max_velocity_z_in_s": 3.8333,
+    "max_acceleration_x_in_s2": 30.0,
+    "max_acceleration_y_in_s2": 30.0,
+    "max_acceleration_z_in_s2": 19.1,
+    "resolution_in": 0.0001,
+    "tool_change_z_in": 0.0,
+    "m6": "ATC and tool in the carousel: automatic change; otherwise stop spindle, pause, operator changes the tool and presses Cycle Start (UM10586 10.4.4)",
+    "notes": "Max velocity = max feed (300 IPM X/Y, 230 IPM Z) / 60: 'Tormach does not distinguish between maximum rapid speed and maximum feed speed' (https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations). tool_change_z_in is per machine (ATC tab > Set TC POS, https://tormach.atlassian.net/wiki/spaces/1100MX/pages/3668148225/ATC+Installation+Manual+-+1100MX); 0 (Z at its top, where the install procedure sends it with 'G20 G53 G1 Z0 F20') is the sim's choice, not a Tormach default. FERROR limits, SCALE and servo tuning are not published: left out."
+   },
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "source": "https://tormach.atlassian.net/wiki/spaces/1100MX/pages/4191289370/Machine+Kinematics+Max+Feed+Travel+Limits+Accelerations (kinematics); https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 1100MX Operator's Manual v0626A (resolution, M06); PathPilot is LinuxCNC-based: https://www.tormach.com/1100mx/"
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    70,
+    10000
+   ],
+   "ranges": {
+    "low": [
+     70,
+     2000
+    ],
+    "high": [
+     250,
+     10000
+    ]
+   },
+   "power_w": 1500,
+   "taper": "BT30",
+   "transmission": "poly-V belt",
+   "source": "https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 2.1-2.2: 'Low 70 rpm to 2000 rpm', 'High 250 rpm to 10,000 rpm', '2 hp (1.5 kW)', 'BT30', 'Poly-V Belt'"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": [
+    864,
+    241
+   ],
+   "nose_top_z_mm": -438,
+   "top_z_convention": "the table top below the spindle nose with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+   "t_slots": {
+    "count": 3,
+    "width_mm": 15.9,
+    "spacing_mm": 60.3
+   },
+   "source": "https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 5.1.1: 'The machine table is 34\" x 9.5\" (864 mm x 241 mm)', 'T-Slots 5/8\" (15.9 mm) (three slots)', 'T-Slot Spacing 2-3/8\" (60.3 mm)'; top_z_mm = -(spindle-to-table maximum clearance 17.25 in, 438 mm, UM10586 2.2): the table top below the nose with Z at home. The knowledge base page says 18 in (457 mm) for the same row; the manual's figure is used."
+  },
+  "errors": {
+   "pitch_error_x_um_per_m": {
+    "value": 50.0,
+    "unit": "um/m",
+    "bound": "max",
+    "kind": "vendor",
+    "applies_to": "X, Y, Z",
+    "source": "https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 2.1.2: 'Ball Screw Positional Accuracy <= 0.0006 in./ft'; 0.0006 in/ft = 0.01524 mm / 0.3048 m = 50.0 um/m. An upper bound, not a measured error."
+   },
+   "positional_accuracy_um_per_m": {
+    "value": 108.3,
+    "unit": "um/m",
+    "bound": "max",
+    "kind": "vendor",
+    "applies_to": "X, Y, Z",
+    "source": "https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 2.1.2: 'Single Axis Positional Accuracy <= 0.0013 in./ft' ('includes additional contributing factors (like compressibility of bearings, ball screw windup, and friction)'); 0.0013 in/ft = 108.3 um/m. Upper bound."
+   },
+   "cumulative_error_x_um": {
+    "value": 20.3,
+    "unit": "um",
+    "over_mm": 889,
+    "bound": "max",
+    "kind": "vendor",
+    "source": "https://tormach.com/support/mill/pcnc-1100-technical-specifications: 'Cumulative Error: <.0008\" at 35\"' for the PCNC 1100's ball screw; the 1100MX uses the same X screw (PN 30483, https://tormach.com/x-axis-ball-screw-nut-pcnc-1100-30483.html). Applies by that part number, not stated for the 1100MX."
+   },
+   "resolution_um": {
+    "value": 2.54,
+    "unit": "um",
+    "kind": "vendor",
+    "source": "https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 2.1.2: 'Resolution 0.0001\"'"
+   },
+   "lost_motion_a_arcsec": {
+    "value": 18,
+    "unit": "arcsec",
+    "kind": "vendor",
+    "option": "microarc-4",
+    "source": "https://tormach.com/media/asset/4/t/4th_axis_comparison_0224.pdf: microARC 4 'Backlash 18 arc-sec (0.005 deg)'. For the 8 in. table the setting is the user's: 60 to 80 arc-sec recommended."
+   }
+  },
+  "assumptions": {
+   "servo loop (servo_lag_s, servo_accel_lag_s2, servo_friction_mm, ferror_limit_mm)": "not published; the controller sim uses fake_linuxcnc's synthetic closed-loop values and says so",
+   "tool_changer.change_s": "not published; the sim times the Z move to the tool change position and nothing for the tray",
+   "rotary.max_vel_deg_s": "not published; the controller sim falls back to fake_linuxcnc's 50 deg/s"
+  },
+  "options": {
+   "atc": {
+    "tool_changer": {
+     "kind": "umbrella",
+     "option": "12-Pocket Automatic Tool Changer for the 1100MX (BT30), PN 39289",
+     "pockets": 12,
+     "change_s": null,
+     "mount": "Z column",
+     "tray": "slides in to the spindle on an air cylinder and spins to the pocket",
+     "air": "90-120 psi (620-825 kPa); at least 2 cfm at 90 psi for back-to-back changes",
+     "source": "https://tormach.com/automatic-tool-changer-for-the-1100mx.html ('12 pocket, umbrella-style automatic tool changer for the 1100MX'); https://tormach.atlassian.net/wiki/spaces/1100MX/pages/3668148225/ATC+Installation+Manual+-+1100MX ('used to mount the ATC to the Z-column', 'holds up to 12 tools in a single tray', 'The tool tray spins.', air cylinder, air 90-120 psi); https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 4.7.4 (tray pushed toward the spindle; Tray In sensor). change_s: no tool change time is published (searched Tormach site, knowledge base and forum, 2026-12-25)."
+    }
+   },
+   "rotary-8in": {
+    "rotary": {
+     "axis": "A",
+     "along": "X",
+     "option": "8 in. Motorized Rotary Table, PN 30194",
+     "max_vel_deg_s": null,
+     "placement": "left side of the table (standard rotary tables), UM10586 4.7.5",
+     "source": "https://tormach.com/media/asset/4/t/4th_axis_comparison_0224.pdf (4th Axis Tables comparison 02/24: size, height, diameter, table to centreline, gear ratio, backlash, motor); https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 4.7.5 and 5.1 ('(Optional) The A-axis, which is the axis of rotation that is typically aligned to the X-axis'). Rotary speed not published.",
+     "pn": "30194",
+     "table_dia_mm": 200,
+     "centre_height_mm": 150,
+     "height_mm": 295,
+     "weight_kg": 43,
+     "gear_ratio": "1:90",
+     "backlash_arcsec": "60 to 80 recommended setting (UM10586: not below 30, not above 90)",
+     "motor": "NEMA 34, 5.5 A"
+    }
+   },
+   "microarc-4": {
+    "rotary": {
+     "axis": "A",
+     "along": "X",
+     "option": "microARC 4 rotary table, PN 38412",
+     "max_vel_deg_s": null,
+     "placement": "left side of the table (standard rotary tables), UM10586 4.7.5",
+     "source": "https://tormach.com/media/asset/4/t/4th_axis_comparison_0224.pdf (4th Axis Tables comparison 02/24: size, height, diameter, table to centreline, gear ratio, backlash, motor); https://tormach.com/docs/download/assetlink/asset_id/539 UM10586 4.7.5 and 5.1 ('(Optional) The A-axis, which is the axis of rotation that is typically aligned to the X-axis'). Rotary speed not published.",
+     "pn": "38412",
+     "table_dia_mm": 100,
+     "centre_height_mm": 80,
+     "height_mm": 145,
+     "weight_kg": 17,
+     "gear_ratio": "1:50 (Nidec-Shimpo harmonic)",
+     "backlash_arcsec": 18,
+     "resolution_arcsec": 26,
+     "motor": "custom mount, 4 A"
+    }
+   }
+  }
  }
 }

@@ -216,6 +216,8 @@ test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut u
   const line = typeof raw === 'function' ? raw({}) : raw;   // worked out when the page shows, after the pocket page
   assert.match(line, /T7: Outline/, 'the tools page names the pocket the program calls');
   assert.match(line, /T6: Hole 1/);
+  const review = f.steps.find(s => s.id === 'review').body.rows({});
+  assert.match(review.find(r => r.label === 'Tools').value, /^T7 \(/, 'the review names the pocket too');
   const haasCut = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'js/views/job_haas.js'), 'utf8');
   assert.match(haasCut, /tool_map: \{ \.\.\.\(\(\(doc\(\)\.job \|\| \{\}\)\.setup \|\| \{\}\)\.pockets/, 'Cut starts from the pockets given in Setup');
 });

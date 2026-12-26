@@ -247,6 +247,11 @@ def test_export_import_roundtrip_and_library(server):
     params = LP.load_profile(s4["added"], app.machines_root)["params"]
     assert (params["stiffness_x_n_per_mm"]["value"], params["stiffness_y_n_per_mm"]["value"]) == (14800.0, 18400.0)
     assert "Rosjordet" in params["stiffness_x_n_per_mm"]["source"]
+    # added once, each typical value is one history line: no second, unchanged copy that the page
+    # words "Read 9 settings, no changes" on a Haas nobody has connected (build 29 review)
+    same = [r["key"] for r in LP.read_history(s4["added"], app.machines_root)
+            if r.get("key") and (r.get("before") or {}).get("value") == (r.get("after") or {}).get("value")]
+    assert same == []
     # not connected, still a Haas: the page reads its family from the profile, and the Haas routes
     # (status, the Cut step's program) take it without polling an address it does not have
     st = req(port, "GET", "/api/studio/settings")[1]

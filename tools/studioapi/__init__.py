@@ -630,8 +630,13 @@ class Router:
         model = HL.model_key(str(key).removeprefix("haas-"))
         if model is None:
             return
-        P.apply_update(mid, HL.vmc_typical(model), {"event": "servo-VMC typical values", "model": model,
-                                                     "source": "learn.haas_learn.VMC_TYPICAL"}, "studio", root)
+        # only the keys this changes: a value already there (migrate_template may have run on load) would
+        # add a history line that reads like a control read that found nothing new
+        have = P.load_profile(mid, root)["params"]
+        new = {k: v for k, v in HL.vmc_typical(model).items() if (have.get(k) or {}).get("value") != v["value"]}
+        if new:
+            P.apply_update(mid, new, {"event": "servo-VMC typical values", "model": model,
+                                      "source": "learn.haas_learn.VMC_TYPICAL"}, "studio", root)
 
     @staticmethod
     def _configured(data: dict, config) -> dict:

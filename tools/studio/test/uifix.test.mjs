@@ -113,3 +113,44 @@ test('planner text follows the shop units', async () => {
   assert.equal(mmInText('rough+finish 0.1 mm', 'mm'), 'rough+finish 0.1 mm');
   assert.equal(mmInText('single, rough+finish 0.1 mm, rough+finish 0.2 mm', 'in'), 'single, rough+finish 0.0039 in, rough+finish 0.0079 in');
 });
+
+test('homing words name no corner: machines home to different corners (X-Carve front-left, build 29 review)', () => {
+  for (const f of ['js/ws/control.js', 'js/ws/control_run.js', 'js/flows/job_setup.js']) {
+    assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /back-right corner/, f);
+  }
+});
+
+test('machine values follow an inch shop: in/min and steps per inch, micrometres and forces kept (build 29 review)', async () => {
+  const { paramInUnits, nameInUnits } = await import('../js/ws/units.js');
+  assert.deepEqual(paramInUnits(5000, 'mm/min', 'in'), [196.85, 'in/min']);
+  assert.deepEqual(paramInUnits(40, 'steps/mm', 'in'), [1016, 'steps/in']);
+  assert.deepEqual(paramInUnits(5000, 'mm/min', 'mm'), [5000, 'mm/min'], 'a metric shop is unchanged');
+  assert.deepEqual(paramInUnits(2.2, 'um', 'in'), [2.2, 'um'], 'lost motion stays in µm');
+  assert.deepEqual(paramInUnits(18400, 'N/mm', 'in'), [18400, 'N/mm']);
+  assert.equal(nameInUnits('Max rate X (mm/min)', 'mm/min', 'in'), 'Max rate X (in/min)');
+  assert.equal(nameInUnits('Steps per mm on X', 'steps/mm', 'in'), 'Steps per inch on X');
+  const hist = [{ ts: '2026-12-26T10:00', key: 'max_rate_x', before: { value: 1000 }, after: { value: 2540 } }];
+  const rows = historyRows(hist, { name: k => nameInUnits('Max rate X (mm/min)', 'mm/min', 'in'), val: (v, k) => String(paramInUnits(v, 'mm/min', 'in')[0]) });
+  assert.equal(rows[0].text, 'Max rate X (in/min): 39.37 → 100', 'the history reads in the shop units');
+  const src = readFileSync(join(ROOT, 'js/views/machines.js'), 'utf8');
+  assert.match(src, /historyRows\(hist, \{ name: k => nameInUnits/, 'the machine page history goes through the units');
+});
+
+test('a refusal reads in the shop units: parallel spots and depths in inches (build 29 review)', async () => {
+  const { refusalText } = await import('../js/views/flow_logic.js');
+  const store = { 'studio.units': 'in' };
+  const prev = globalThis.localStorage;
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  try {
+    const t = refusalText({ names: ['Outline'], text: 'reaches the stock bottom over the parallel at Y 0.0 mm to 3.2 mm: move the parallels to Y 7.6 mm to 10.8 mm', add: '' });
+    assert.doesNotMatch(t, /\bmm\b/, t);
+    assert.match(t, /Y 0\.\d+ in to 0\.1\d+ in/, t);
+  } finally { globalThis.localStorage = prev; }
+});
+
+test('a Haas reads its steps per mm as a resolution in mm; a router keeps steps per mm (build 29 review)', async () => {
+  const { shownParam } = await import('../js/views/machines_plan.js');
+  assert.deepEqual(shownParam('steps_per_mm_x', 1000, 'steps/mm', { controller: 'haas-ngc' }), { name: 'X resolution (mm)', v: 0.001, unit: 'mm' });
+  const r = shownParam('steps_per_mm_x', 40, 'steps/mm', { controller: 'grbl' });
+  assert.equal(r.v, 40); assert.equal(r.unit, 'steps/mm'); assert.match(r.name, /step/i);
+});

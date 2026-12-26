@@ -287,7 +287,7 @@ export function refusalGroups(results, doc) {
 /** one group as a sentence: "Hole1 to Hole900 (900 features): <reason>. <what to add>" */
 export function refusalText(g) {
   const who = g.names.length ? `${nameList(g.names)}: ` : '';
-  return `${who}${g.text.replace(/\.$/, '')}.${g.add ? ` ${g.add}` : ''}`;
+  return mmInText(`${who}${g.text.replace(/\.$/, '')}.${g.add ? ` ${g.add}` : ''}`);   // the server's mm in the shop's units
 }
 
 export function planErrors(result, doc) {
@@ -317,7 +317,7 @@ export function planWords(result, doc, unit = tolUnit()) {
     const more = [pred, bound].filter(Boolean).join('; ');
     // what the cut does at the stock bottom and why (the server's line for each through-feature: tools/intent/stack.py)
     const bottom = ((result.stack || {}).lines || {})[fid];
-    const bt = bottom ? ` ${bottom[0].toUpperCase()}${bottom.slice(1)}.` : '';
+    const bt = bottom ? ` ${mmInText(bottom[0].toUpperCase() + bottom.slice(1))}.` : '';
     return { fid, name: f.name, ok: !misses, bottom: bottom || null,
       text: `${f.name}: ${toolWords(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${holds}${bt}`,
       detail: `${f.name}: ${passWords(c, +f.depth)}${more ? `; ${more}` : ''}.` };

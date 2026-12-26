@@ -425,7 +425,7 @@ export function createRun(app) {
     reloadJobTrack() { if (jobTrack && !(app.player.track && app.player.track.kind === 'plan')) app.player.load(jobTrack); },
     confirmHome: async () => { // the checklist is this machine's (GET /api/machines home_checklist)
       const items = await homeChecklist((app.settings() || {}).active_machine);
-      return modal({ title: 'Home?', icon: 'home', ok: 'Home', body: h('div', {}, 'Z goes up first, then X and Y run to the back-right corner.', h('ul', {}, ...items.map(t => h('li', {}, t)))) });
+      return modal({ title: 'Home?', icon: 'home', ok: 'Home', body: h('div', {}, 'Z goes up first, then X and Y run to their home switches.', h('ul', {}, ...items.map(t => h('li', {}, t)))) });
     },
   };
 }

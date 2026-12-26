@@ -83,9 +83,21 @@ def plugin(family: str):
     """controllers/sim_<family>.py's module, or None."""
     if not re.fullmatch(r"[a-z0-9_]+", family or ""):
         return None
-    if not (CONTROLLERS_DIR / f"sim_{family}.py").is_file():
+    if family not in _plugin_families():
         return None
     return importlib.import_module(f"controllers.sim_{family}")
+
+
+def _plugin_families() -> set[str]:
+    """The families with a controllers/sim_<family> module. Found by import, not by the .py file:
+    the packaged app (PyInstaller) carries the modules compiled, with no sim_*.py on disk, and a
+    file check there made every plugin machine a stand-in (build 29: the X-Carve homed back-right
+    like a Shapeoko)."""
+    import pkgutil
+    import controllers as _pkg
+    names = {m.name for m in pkgutil.iter_modules(list(_pkg.__path__))}
+    names |= {p.stem for p in CONTROLLERS_DIR.glob("sim_*.py")}
+    return {n[4:] for n in names if n.startswith("sim_")}
 
 
 def _sim_class_module(ctl: dict):
@@ -142,8 +154,8 @@ def start_network(spec, argv: list[str] | None = None):
 def families() -> dict[str, str]:
     """Every family the registry can build, and how: builtin or the plugin file."""
     out = {f: "builtin" for f in BUILTIN}
-    for p in sorted(CONTROLLERS_DIR.glob("sim_*.py")):
-        out[p.stem[4:]] = f"controllers/{p.name}"
+    for f in sorted(_plugin_families()):
+        out[f] = f"controllers/sim_{f}.py"
     return out
 
 

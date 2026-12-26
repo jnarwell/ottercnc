@@ -185,7 +185,7 @@ def test_mill_default_is_a_vise_on_parallels_and_a_through_hole_over_one_is_refu
     p = plan(d, MILL)
     assert not p.ok
     err = next(e for e in p.errors if e.startswith("Edge:"))
-    assert "over the parallel at Y 0.0 to 3.2" in err and "move the parallels to Y" in err
+    assert "over the parallel at Y 0.0 mm to 3.2 mm" in err and "move the parallels to Y" in err
     assert not any(e.startswith("Hole:") for e in p.errors)
     assert p.spec.stack.under == "parallels" and p.spec.stack.hold == "vise"
 
@@ -202,7 +202,7 @@ def test_mill_through_hole_between_the_parallels_goes_through_and_never_reaches_
 def test_the_suggested_parallel_spots_plan_clean():
     d = job({"under": "auto"}, MILL_FEATS, y=60.0, mat="6061")
     err = next(e for e in plan(d, MILL).errors if e.startswith("Edge:"))
-    spots = [(float(a), float(b)) for a, b in re.findall(r"Y (\d+\.\d) to (\d+\.\d)", err.split("move the parallels to")[1])][:2]
+    spots = [(float(a), float(b)) for a, b in re.findall(r"Y (\d+\.\d) mm to (\d+\.\d) mm", err.split("move the parallels to")[1])][:2]
     assert len(spots) == 2 and spots[0][1] + STK.PARALLEL_GAP_MM - 1e-6 <= spots[1][0], f"the two parallels overlap: {spots}"
     d2 = job({"under": "parallels", "hold": "vise", "parallels": [{"y0": a, "y1": b, "height_mm": 12.7} for a, b in spots]},
              MILL_FEATS, y=60.0, mat="6061")

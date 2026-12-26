@@ -87,3 +87,20 @@ export function feedChips(u, cont, capMm) {
   const base = u === 'in' ? (cont ? HOLD_FEEDS_IN : STEP_FEEDS_IN) : (cont ? HOLD_FEEDS : STEP_FEEDS);
   return [...new Set([...base.filter(v => v < capMm), capMm])].filter(v => v > 0);
 }
+
+/** a machine value in the shop's units: [value, unit]. Lengths, speeds, accelerations and steps per
+ *  length follow inches in an inch shop; µm (repeatability, lost motion), forces, stiffness and rpm stay as measured.
+ *  paramInUnits(5000, 'mm/min', 'in') = [196.85, 'in/min'] */
+const PER_IN = { 'mm': ['in', 1 / 25.4], 'mm/min': ['in/min', 1 / 25.4],
+  'mm/s': ['in/s', 1 / 25.4], 'mm/s^2': ['in/s²', 1 / 25.4], 'mm/s²': ['in/s²', 1 / 25.4], 'steps/mm': ['steps/in', 25.4] };
+export function paramInUnits(value, unit, u) {
+  const c = u === 'in' ? PER_IN[String(unit || '').trim()] : null;
+  if (!c || value == null || typeof value !== 'number' || !Number.isFinite(value)) return [value, unit];
+  const v = value * c[1];
+  return [+v.toPrecision(Math.abs(v) < 1 ? 3 : 5), c[0]];
+}
+/** a parameter name with its unit swapped the same way: "Max rate X (mm/min)" reads "Max rate X (in/min)" */
+export const nameInUnits = (name, unit, u) => {
+  const c = u === 'in' ? PER_IN[String(unit || '').trim()] : null;
+  return c ? String(name).replace(/\bper mm\b/, 'per inch').replace(/\(([^()]*)\)$/, (m, inner) => (inner.trim() === String(unit).trim() || /\bmm\b/.test(inner) ? `(${c[0]})` : m)) : String(name);
+};

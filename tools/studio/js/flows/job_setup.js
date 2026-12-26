@@ -212,6 +212,8 @@ export function jobSetupFlow(app, S) {
       onNext: st => { const n = Math.round(+st[key] || +S.pockets()[u.tool] || 0); if (n >= 1) S.setPocket(u.tool, n); } });
   }
   const pocketOf = k => (libTool(k) ? (S.pockets()[k] ? `T${S.pockets()[k]}` : toolWords(k)) : k);
+  // the review names a shop tool by the pocket it went in: "T7 (1/8" 2FL flat)", not its library number
+  const haasToolWords = k => { const n = libTool(k) && S.pockets && S.pockets()[k]; return n ? `T${n} (${toolWords(k).replace(/^T\d+ \(|\)$/g, '')})` : toolWords(k); };
   const toolT = haas ? (tools.length ? 'Load the plan\'s tools at the control' : 'Load the tools at the control')
     : tools.length ? `Put in ${toolWords(tools[0])}` : 'Put in the first tool';
   steps.push({ id: 'tool', title: toolT,
@@ -247,7 +249,7 @@ export function jobSetupFlow(app, S) {
         if (!r.ok && r.status !== 409) throw new Error(r.error || 'the machine did not answer');
         await until(() => tw().connected, ctx.signal, 15000, 'the machine did not answer: check the USB cable and power');
       } } });
-    steps.push({ id: 'homeok', when: () => !tw().homed, title: 'Home the machine first', line: 'Z goes up first, then X and Y run to the back-right corner. Keep the path clear and a hand near STOP.',
+    steps.push({ id: 'homeok', when: () => !tw().homed, title: 'Home the machine first', line: 'Z goes up first, then X and Y run to their home switches. Keep the path clear and a hand near STOP.',
       visual: { icon: 'fl-arrow-move' }, action: { kind: 'confirm', ok: 'Path is clear', key: 'homeok_seen' } });
     steps.push({ id: 'homing', when: st => !!st.homeok_seen && !tw().homed, title: 'Homing', line: 'Stay clear of the machine until it stops. Esc is STOP.',
       visual: { icon: 'fl-arrow-move' }, moves: true,
@@ -276,7 +278,7 @@ export function jobSetupFlow(app, S) {
       { label: 'Blank', value: `at least ${blankWords()}`, step: 'blank' },
       fx ? { label: 'Held in', value: fx.kind === 'plate' ? 'the fixture plate OtterCNC designed' : 'the soft jaws OtterCNC designed' }
         : { label: 'Under and around', value: stackWords(current(st)), step: 'under' },
-      { label: haas ? 'Tools' : 'First tool', value: tools.length ? (haas ? tools.map(toolWords).join(', ') : toolWords(tools[0])) : null, step: 'tool' },
+      { label: haas ? 'Tools' : 'First tool', value: tools.length ? (haas ? tools.map(haasToolWords).join(', ') : toolWords(tools[0])) : null, step: 'tool' },
       haas ? { label: 'Work offset', value: 'set at the control', step: 'zero' }
         : { label: 'Work zero', value: zeroWords(app), step: 'zero' },
       { label: 'Program', value: haas ? 'written' : 'written and loaded' },

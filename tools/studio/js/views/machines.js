@@ -11,10 +11,11 @@ import { toast, modal, menu } from '../ui/overlay.js';
 import { emptyState } from '../ws/mfg_sim.js';
 import { toolLibrary } from './toollib_view.js';
 import { importWords } from '../ws/toollib.js';
+import { paramInUnits, nameInUnits } from '../ws/units.js';
 import { importFromUrl, exportBundle } from './machine_extra.js';
 import { haasCard } from './machine_haas.js';
-import { keyWords, plainNote, fmtVal, fmtPm } from '../core/humane.js';
-import { planView, planList, historyRows } from './machines_plan.js';
+import { keyWords, plainNote, fmtVal } from '../core/humane.js';
+import { planView, planList, historyRows, shownParam as shownParamOf } from './machines_plan.js';
 import { openLearnTest, prettyKey as learnKey } from '../flows/learn.js';
 import { SHOP, shopFrom } from '../flows/firstrun.js';
 
@@ -29,6 +30,7 @@ const NAMES = { runner_feed_cap_xy_mm_min: 'Fastest feed on X and Y (mm/min)', r
   surface_tilt_mm_per_m: 'Bed tilt (mm per m)', surface_residual_mm: 'Bed flatness after tilt (mm)', pitch_error_x_um_per_m: 'X position error (µm per m)',
   squareness_xy_deg: 'Gantry squareness (°)', mic_clipped_dials: 'Dials where the microphone clipped', periodic_error_x_um: 'X repeating error (µm)' };
 const prettyKey = k => NAMES[k] || learnKey(k);
+const shownParam = (k, v, unit, pr) => shownParamOf(k, v, unit, pr, prettyKey);
 const unitWords = u => String(u || '').replace(/\bum\b/g, 'µm').replace(/\^2/g, '²').replace(/\^3/g, '³');
 
 export function machinesView(app) {
@@ -178,7 +180,11 @@ export function machinesView(app) {
     if (!k || !pr.params[k]) {
       const pg = st.page;
       const hist = pg ? pg.history : [];
-      const rows = historyRows(hist, { name: prettyKey, val: fmtVal });
+      // in the shop's units: an inch shop reads in/min and steps per inch, not mm/min and steps per mm
+      const unitOf = k => ((pr.params || {})[k] || {}).unit;
+      const sh = (k, v) => shownParam(k, v, unitOf(k), pr);
+      const rows = historyRows(hist, { name: k => nameInUnits(sh(k).name, sh(k).unit, app.units()),
+        val: (v, k) => fmtVal(paramInUnits(sh(k, v).v, sh(k).unit, app.units())[0]) });
       host.replaceChildren(section('l-hist0', 'History', rows.length ? h('div', { class: 'histlist' }, rows.slice(0, 20).map(r => h('div', { class: 'hrow' },
         h('small', { class: 'muted' }, r.date), h('span', r.tip ? { 'data-tip': r.tip } : {}, r.text))))
         : h('div', { class: 'empty' }, 'Nothing changed yet. A test you accept appears here.')));
@@ -190,9 +196,9 @@ export function machinesView(app) {
     const hist = st.history[k];
     host.replaceChildren(...[
       h('div', { class: 'row' }, button('Machine history', { icon: 'history', kind: 'ghost', onClick: () => { st.sel = null; paint(); } })),
-      section('l-param', prettyKey(k), h('div', { class: 'pg' },
-        h('div', { class: 'l' }, 'Value'), h('div', { class: 'v mono' }, h('b', {}, fmtVal(p.value)), ` ${unitWords(p.unit)}`),
-        h('div', { class: 'l' }, 'Uncertainty'), h('div', { class: 'v mono' }, p.sigma != null ? `± ${fmtPm(p.value, p.sigma).split(' ± ')[1] || fmtVal(p.sigma)} ${unitWords(p.unit)}` : '-'),
+      section('l-param', nameInUnits(shownParam(k, p.value, p.unit, pr).name, shownParam(k, p.value, p.unit, pr).unit, app.units()), h('div', { class: 'pg' },
+        h('div', { class: 'l' }, 'Value'), (([v, un]) => h('div', { class: 'v mono' }, h('b', {}, fmtVal(v)), ` ${unitWords(un)}`))((s => paramInUnits(s.v, s.unit, app.units()))(shownParam(k, p.value, p.unit, pr))),
+        h('div', { class: 'l' }, 'Uncertainty'), h('div', { class: 'v mono' }, p.sigma != null ? `± ${fmtVal(paramInUnits(p.sigma, p.unit, app.units())[0])} ${unitWords(paramInUnits(p.sigma, p.unit, app.units())[1])}` : '-'),
         h('div', { class: 'l' }, 'Confidence'), h('div', { class: 'v', 'data-tip': p.confidence === 'measured' ? 'from a test on this machine' : p.confidence === 'estimated' ? 'from a fit, a vendor figure or a neighbouring tool' : 'a typical value for this kind of machine' }, statusIcon(CONF_STATUS[p.confidence] || 'none'), ` ${p.confidence === 'default' ? 'typical, not measured' : p.confidence}`),
         h('div', { class: 'l' }, 'Source'), h('div', { class: 'v note' }, sourceWords(p)),
         h('div', { class: 'l' }, 'Date'), h('div', { class: 'v' }, p.confidence === 'default' ? 'not measured' : p.date || '-'))),
@@ -324,7 +330,7 @@ export function machinesView(app) {
       return h('div', { class: 'capbody' }, typical ? h('div', { class: 'row' }, toggle) : null,
         groups.length ? groups.map(([g, l]) => h('div', { class: 'capgrp' }, h('h4', {}, g), h('table', { class: 'kvt caps' },
           l.map(p => h('tr', { class: st.sel === p.key ? 'on' : '', onclick: () => { st.sel = p.key; paintInspector(); paint(); } },
-            h('td', {}, prettyKey(p.key).replace(/\s*\([^()]*(?:mm|µm|um|N|Hz|W|s²|%|°)[^()]*\)$/, '')), h('td', { class: 'n mono' }, `${fmtVal(p.value)} ${unitWords(p.unit)}`),   // the unit once, with the value
+            ...(s => [h('td', {}, nameInUnits(s.name, s.unit, app.units()).replace(/\s*\([^()]*(?:mm|in|µm|um|N|Hz|W|s²|%|°)[^()]*\)$/, '')), h('td', { class: 'n mono' }, (([v, un]) => `${fmtVal(v)} ${unitWords(un)}`)(paramInUnits(s.v, s.unit, app.units())))])(shownParam(p.key, p.value, p.unit, st.profile)),   // the unit once, with the value
             h('td', { class: 'conf' }, statusIcon(CONF_STATUS[p.confidence] || 'none'), ` ${p.confidence === 'default' ? 'typical' : p.confidence}`),
             h('td', { class: 'n' }, p.confidence === 'default' || p.age_days == null ? '' : p.age_days === 0 ? 'today' : `${p.age_days} d ago`))))))
           : h('div', { class: 'empty' }, 'Nothing measured yet. Run a test above, or show the typical values.'));

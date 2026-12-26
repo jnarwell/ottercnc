@@ -397,7 +397,7 @@ def _move_parallels(st: Stack, deep_y: list[tuple[float, float]], ymax: float) -
                     "parallels or a sacrificial sheet under the stock")
         a, b = min(fits, key=lambda ab: min(abs(ab[0] - y0), abs(ab[1] - w - y0)))
         ny = a if abs(a - y0) <= abs(b - w - y0) else b - w
-        spots.append(f"Y {ny:.1f} to {ny + w:.1f}")
+        spots.append(f"Y {ny:.1f} mm to {ny + w:.1f} mm")
         used.append((ny, ny + w))
     return f"move the parallels to {' and '.join(spots)}, clear of the through-cuts"
 
@@ -427,14 +427,14 @@ def check(st: Stack | None, spec, jobs) -> tuple[list[str], list[str]]:
         if hit and st.fixture is not None and st.fixture[0] == "softjaws":
             # the "parallels" are the ledges of jaws OtterCNC designed: nothing to move, the cut has to come off them
             for fid, ks in hit.items():
-                which = ", ".join(f"Y {st.parallels[k][0]:.2f} to {st.parallels[k][1]:.2f}" for k in sorted(ks))
+                which = ", ".join(f"Y {st.parallels[k][0]:.2f} mm to {st.parallels[k][1]:.2f} mm" for k in sorted(ks))
                 errs.append(f"{fid}: goes through the part over the soft jaws' ledge at {which} (the part sits on the ledge "
                             "and can lie its clearance either way in the pocket): the cut would go into the jaw. Move the "
                             "feature in from the part's face, or hold this setup another way")
         elif hit:
             fix = _move_parallels(st, deep, ymax)
             for fid, ks in hit.items():
-                which = ", ".join(f"Y {st.parallels[k][0]:.1f} to {st.parallels[k][1]:.1f}" for k in sorted(ks))
+                which = ", ".join(f"Y {st.parallels[k][0]:.1f} mm to {st.parallels[k][1]:.1f} mm" for k in sorted(ks))
                 errs.append(f"{fid}: reaches the stock bottom over the parallel at {which}: {fix}")
     if st.hold == "vise":
         jaw = -st.above_jaws_mm

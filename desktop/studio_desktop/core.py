@@ -463,10 +463,47 @@ class Controller:
             done.wait(15)
             assert str(seen.get("status")) == "200", f"the window has no person session: {seen}"
             term = self.smoke_terminal()
-            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}, terminal {term}")
+            picked = self.smoke_picked_sim()
+            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}, "
+                                    f"terminal {term}, {picked}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))
         self.shell.on_ui(self.shell.request_quit)
+
+    def smoke_picked_sim(self) -> str:
+        """The setup picker's path in the packaged app: the simulator built as the X-Carve Pro 4x4,
+        connected and homed, must home front-left with its whole travel allowed. Build 29 homed it
+        back-right: its controller simulator (controllers/sim_grbl_xcp) was not found in the app."""
+        seen: dict = {}
+        done = threading.Event()
+        js = """
+            const post = async (u, d) => { const r = await fetch(u, {method: 'POST',
+                headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d || {})});
+                return [r.status, await r.json()]; };
+            const sw = await post('/api/sim/machine', {preset: 'x-carve-pro-4x4', config: {size: '4x4'}});
+            if (sw[0] !== 200) return JSON.stringify({error: 'switch ' + sw[0] + ' ' + JSON.stringify(sw[1])});
+            await post('/api/connect');
+            await post('/api/home');
+            let s = {};
+            for (let i = 0; i < 120; i++) {
+                s = await (await fetch('/api/status')).json();
+                if (s.homed && String(s.state || '').startsWith('Idle')) break;
+                await new Promise(r => setTimeout(r, 250));
+            }
+            await post('/api/disconnect');
+            return JSON.stringify({controller: sw[1].controller_sim, mpos: s.mpos, box: s.box});
+        """
+        self.shell.on_ui(self.shell.run_js, JsCall(js, {}),
+                         lambda res, err: (seen.update(res=res, err=err), done.set()))
+        done.wait(60)
+        got = json.loads(str(seen.get("res") or "{}") or "{}")
+        assert not got.get("error") and got.get("mpos"), f"picked simulator: {seen}"
+        x, box = got["mpos"][0], got.get("box") or {}
+        assert got.get("controller") == "controllers/sim_grbl_xcp.py", f"X-Carve controller: {got}"
+        assert x < -1000, f"the X-Carve homed at X {x}, not front-left: {got}"
+        bx = box.get("X") or [0, 0]
+        assert bx[1] - bx[0] > 1000, f"the X-Carve's allowed X box is {bx}: {got}"
+        return f"picked X-Carve homed X {x:.1f}, box X {bx[0]:.1f} to {bx[1]:.1f}"
 
     def smoke_terminal(self) -> str:
         """The Terminal pane's path from the window: its WebSocket (CSP connect-src, the page's

@@ -33,13 +33,27 @@ HOME_TIMEOUT_S = 120.0  # 865 mm at the 2000 mm/min seek is ~26 s; Grbl alarms i
 HOMED_EXCURSION_MM = 1000.0  # once homed the region below, not the 150 mm cap, governs
 
 
+def home_end(axis: str, at: float) -> str:
+    """Which end an axis homed to, from where homing left it. Machine coordinates run from -travel
+    to 0 either way (Grbl without HOMING_FORCE_SET_ORIGIN): homing to the positive end (the
+    Shapeoko's back-right-top, $23=0) leaves the axis a pull-off below 0; homing to the negative
+    end leaves it a pull-off above -travel. Read from the position itself, so a real machine
+    over USB needs no setting read first."""
+    return "negative" if at < -TRAVEL_MM[axis] / 2.0 else "positive"
+
+
 def homed_box(home: tuple[float, float, float], rules=None) -> dict[str, tuple[float, float]]:
     """Where the machine may go after homing, in machine coordinates: the travel (ends kept off,
     never back into the switches) with the machine's slab keep-out zones cut off. rules: a
     machine_rules.Rules; None = no zones (machine_rules.GENERIC)."""
     box = {}
     for i, a in enumerate("XYZ"):
-        box[a] = (-TRAVEL_MM[a] + END_MARGIN_MM, min(home[i] + 2.0, -1.0))
+        if home_end(a, home[i]) == "negative":
+            # an axis that homes to its negative end (Grbl $23 bit set: the X-Carve Pro's X and Y,
+            # front-left): Grbl puts its home near -travel, so the switch side is the low bound
+            box[a] = (max(home[i] - 2.0, -TRAVEL_MM[a] + 1.0), -END_MARGIN_MM)
+        else:
+            box[a] = (-TRAVEL_MM[a] + END_MARGIN_MM, min(home[i] + 2.0, -1.0))
     out, _rest = machine_rules.homed(box, machine_rules.GENERIC if rules is None else rules)
     return out
 
@@ -458,8 +472,9 @@ class MachineService:
         return box
 
     def home(self) -> dict:
-        """Grbl homing ($H, what Carbide Motion's Initialize sends): Z up first, then X and
-        Y to the back-right switches. Then every move is held inside homed_box()."""
+        """Grbl homing ($H, what Carbide Motion's Initialize sends): the controller's own cycle (the
+        Shapeoko: Z up, then X and Y to the back-right switches; the X-Carve Pro: X and Y front-left).
+        Then every move is held inside homed_box()."""
         self._begin("homing")
         try:
             link = self._need_link()
@@ -467,7 +482,7 @@ class MachineService:
             wd = self.wd
             self.work_zero, self.work_zero_side = dict(NO_ZERO), dict(NO_ZERO)  # machine coordinates are about to change
             self.bump_epoch("homing")
-            self.note("HOMING ($H): Z up, then X/Y to the back-right corner")
+            self.note("HOMING ($H): to the machine's home switches (the controller's homing cycle)")
             if wd is not None:
                 wd.homing = "silent"
             try:
@@ -489,7 +504,8 @@ class MachineService:
             link.policy = self.jog_policy
             self.homes += 1
             self.lost_since_home = False
-            self.note(f"homed: MPos {s.mpos}; allowed X {self.box['X'][0]:.0f}..{self.box['X'][1]:.0f}, "
+            ends = ", ".join(f"{a} {home_end(a, s.mpos[i])} end" for i, a in enumerate("XYZ"))
+            self.note(f"homed ({ends}): MPos {s.mpos}; allowed X {self.box['X'][0]:.0f}..{self.box['X'][1]:.0f}, "
                       f"Y {self.box['Y'][0]:.0f}..{self.box['Y'][1]:.0f} ({rules.label()}), "
                       f"Z {self.box['Z'][0]:.0f}..{self.box['Z'][1]:.0f}")
             return {"mpos": s.mpos, "box": self.box}

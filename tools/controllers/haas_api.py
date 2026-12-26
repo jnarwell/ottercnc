@@ -324,8 +324,17 @@ def _job_dirs(app, job_id: str) -> list[Path]:
     return sorted(dirs, key=lambda p: (rank.get(p.name, len(rank)), p.name))
 
 
-def _units(b: dict, ctl: dict) -> str:
-    return b.get("units") or ("inch" if ctl.get("units") == "inch" else "mm")
+def _units(b: dict, ctl: dict, app=None) -> str:
+    """the program's units: what Cut asked for, else the control's Setting 9 once read, else the units the
+    person chose for OtterCNC (a Haas not read yet should not default an inch shop to mm)"""
+    if b.get("units"):
+        return b["units"]
+    if ctl.get("units") in ("inch", "mm"):
+        return ctl["units"]
+    if app is None:
+        return "mm"
+    from studioapi import settings as S
+    return "inch" if S.load(app).get("units") == "in" else "mm"
 
 
 TOOL_DIA_SLACK_MM = 0.1  # a T number the person gave may differ this much from the planned size (wear, a measured tool)
@@ -374,7 +383,7 @@ def build(app, mid: str, b: dict):
     dirs = _job_dirs(app, b["job_id"])
     meta = FJ.plan_meta(dirs)
     prog = FJ.build_program(dirs, name=str(b.get("name") or meta["name"] or dirs[0].parent.name),
-                            number=int(b.get("number") or load_link(mid, root)["next_program"]), units=_units(b, ctl),
+                            number=int(b.get("number") or load_link(mid, root)["next_program"]), units=_units(b, ctl, app),
                             work_offset=str(b.get("work_offset") or "G54"), tool_map=b.get("tool_map") or {},
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
@@ -419,7 +428,7 @@ def preview(app, mid: str, b: dict) -> dict:
     root = _root(app)
     dirs = _job_dirs(app, b["job_id"])
     meta = FJ.plan_meta(dirs)
-    head = {"units": _units(b, HL.load_control(mid, root) or {}), "plan_name": meta["name"],
+    head = {"units": _units(b, HL.load_control(mid, root) or {}, app), "plan_name": meta["name"],
             "made_for": other_machine(mid, meta["machines"])}
     try:
         prog, post, text, _ = build(app, mid, b)

@@ -111,6 +111,9 @@ export function setupStep(app, job) {
       for (const s of job.doc().setups) for (const f of s.features) names[f.id] = f.name;
       return toolUses(result(), names);
     },
+    // a Haas whose tool table OtterCNC has not read: the pocket the person put each plan tool in, kept on the job
+    pockets: () => ({ ...(((job.doc().job || {}).setup || {}).pockets || {}) }),
+    setPocket: (tool, n) => job.setJob(`setup: ${tool} in pocket ${n}`, j => ({ ...j, setup: { ...(j.setup || {}), pockets: { ...((j.setup || {}).pockets || {}), [tool]: n } } })),
     tick: k => tick(k), reach: () => reach0(), haasOffset: () => haasOffset(),
     replan: () => job.replan(), planWhy: () => job.planWhy(),
     margin: () => (job.doc().setups[0].stock || {}).sides || 0,

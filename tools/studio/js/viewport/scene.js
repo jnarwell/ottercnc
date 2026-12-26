@@ -6,7 +6,7 @@
 // simulations move only a translucent ghost tool.
 import * as THREE from '/twin/vendor/three.module.js';
 import { OrbitControls } from '/twin/vendor/OrbitControls.js';
-import { buildFor } from '/twin/js/machines3d.js';
+import { buildFor, loadModel, modelId } from '/twin/js/machines3d.js';
 import { machineDims } from '/twin/js/machine3d.js';
 import { vmcDims } from '/twin/js/vmc3d.js';
 import { studioEnvironment, floor, stockModel, ghostTool, clampModels } from '/twin/js/fixtures3d.js';
@@ -394,10 +394,14 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
       st.dirty = true;
     },
     /** draw another machine: kind 'router' | 'mill' | 'lathe', its travel and what the control said */
-    setMachine(nextKind, nextTravel, nextInfo = {}) {
+    async setMachine(nextKind, nextTravel, nextInfo = {}) {
       const key = JSON.stringify([nextKind, nextTravel, nextInfo]);
       if (key === st.machineKey) return;
       st.machineKey = key;
+      // the machine's own model (twin/js/models/<id>.js) is loaded before it is drawn; a later call
+      // that asked for another machine meanwhile wins
+      await loadModel(modelId(nextInfo));
+      if (st.machineKey !== key) return;
       scene.remove(machine.root);
       machine.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
       for (const o of Object.values(floorParts)) scene.remove(o);

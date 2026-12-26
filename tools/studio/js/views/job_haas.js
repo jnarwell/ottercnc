@@ -25,7 +25,7 @@ export function haasCut(app, job) {
     st.status = r.ok ? r.data : null;
     st.err = r.ok ? '' : r.error;
     const ss = st.status || {};
-    st.form = { folder: ss.save_folder || '', number: ss.next_program || 1001, units: null, work_offset: 'G54', tool_map: {}, rpm: {},
+    st.form = { folder: ss.save_folder || '', number: ss.next_program || 1001, units: null, work_offset: 'G54', tool_map: { ...(((doc().job || {}).setup || {}).pockets || {}) }, rpm: {},
       optional_stop: ss.optional_stop !== false };
     if (!st.desk) { const d = await app.get('/api/desktop'); st.desk = d.ok ? d.data : { desktop: false }; }
     await refresh();

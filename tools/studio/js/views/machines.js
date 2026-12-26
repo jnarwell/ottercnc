@@ -288,7 +288,7 @@ export function machinesView(app) {
             mine && st.conf && (st.conf.configurable || []).length ? button('Change configuration', { icon: 'setup', kind: 'ghost', tip: 'Its size, spindle and add-ons: travel and spindle limits follow', onClick: () => changeConfiguration() }) : null,
             mine ? button('Get more from this machine', { icon: 'wizard', kind: 'ghost', tip: 'What this controller offers, what is turned off, and how to turn it on', onClick: () => app.openGetMore({ machine: st.machine }) }) : null, more)),
         h('div', { class: 'note' }, [caps && caps.kind, caps && (caps.controller || 'controller not set'), conn].filter(Boolean).join(' · ')),
-        st.conf && (st.conf.summary || []).length ? h('div', { class: 'note', 'data-config': '' }, st.conf.summary.map(r => r.value).join(' · ')) : null,
+        st.conf && (st.conf.summary || []).length ? h('div', { class: 'note', 'data-config': '' }, st.conf.summary.map(r => r.value).filter(v => v && v !== 'None').join(' · ')) : null,
         h('p', { class: 'cando' }, canDo),
         h('div', { class: 'covm', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(ps.length), 'aria-valuenow': String(meas), 'aria-label': 'Values measured' },
           h('div', { class: 'mbar' }, h('i', { style: { width: `${Math.round(pct * 100)}%` } })), h('span', {}, `${meas} of ${ps.length} values measured`))),
@@ -336,7 +336,12 @@ export function machinesView(app) {
     return {
       start: id => { app.track('plan_step', id); startTest(id); },
       connect: () => { app.track('plan_step', 'connect'); const mine = (app.settings().machines || []).find(m => m.id === st.machine); app.openAddMachine(mine && mine.connection && mine.connection.kind === 'profile-only' ? { machine: mine.id } : {}); },
-      job: () => { app.track('plan_step', 'job'); app.newJob(); },
+      // a job is planned for the active machine: starting one from this machine's plan makes it the active one first
+      job: async () => {
+        app.track('plan_step', 'job');
+        if (app.settings().active_machine !== st.machine) await app.saveSettings({ active_machine: st.machine });
+        app.newJob();
+      },
     };
   }
   function plan() {

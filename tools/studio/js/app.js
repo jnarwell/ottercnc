@@ -15,6 +15,7 @@ import { createToolbar } from './ui/toolbar.js';
 import { createLayout } from './ui/layout.js';
 import { createPlayer } from './ui/player.js';
 import { createScene } from './viewport/scene.js';
+import { machineModel } from './viewport/modelref.js';
 import { createViewCube } from './viewport/viewcube.js';
 import { profileOnly } from './ws/dro.js';
 import { createShell } from './shell.js';
@@ -388,14 +389,9 @@ export async function start({ mock }) {
     if (key === modelFor) return;
     modelFor = key;
     clearSamples();
-    const pr = m ? await get(`/api/learn/${m.id}/profile`) : { ok: false };
-    const prof = pr.ok && pr.data ? pr.data : null;
-    const kind = prof && ['mill', 'lathe'].includes(prof.kind) ? prof.kind : 'router';
-    if (kind === 'router') { scene.setMachine('router', travel); return; }
-    const v = k => ((prof.params || {})[k] || {}).value;
-    let info = {};
-    if (m.connection && m.connection.kind === 'haas') { const c = await get(`/api/haas/${m.id}/control`); if (c.ok) info = modelInfo(c.data); }
-    scene.setMachine(kind, { X: v('travel_x_mm'), Y: v('travel_y_mm'), Z: v('travel_z_mm') }, info);
+    // the machine's own 3D model when it has one (viewport/modelref.js), else the generic router / VMC
+    const mm = await machineModel(m, get, { haasInfo: modelInfo });
+    await scene.setMachine(mm.kind, mm.travel || travel, mm.info);
   }
   app.syncMachineModel = () => { modelFor = null; return syncMachineModel(); };
   async function pollStatus() {

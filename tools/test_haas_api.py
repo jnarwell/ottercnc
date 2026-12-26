@@ -396,3 +396,14 @@ def test_programs_have_a_folder_before_the_person_picks_one(env, monkeypatch):
     assert call(app, "POST", f"/api/haas/{mid}/folder", {"folder": str(usb)})[0] == 200
     st = call(app, "GET", f"/api/haas/{mid}/status")[1]
     assert st["save_folder"] == str(usb) and st["default_folder"] == str(want)
+
+
+def test_program_units_follow_the_shop_until_the_control_is_read(monkeypatch):
+    """an inch shop with a Haas not read yet gets an inch program; the control's Setting 9 wins once read"""
+    from studioapi import settings as S
+    monkeypatch.setattr(S, "load", lambda app: {"units": "in"})
+    assert A._units({}, {}, app=object()) == "inch"
+    assert A._units({}, {"units": "mm"}, app=object()) == "mm", "the control's own units win"
+    assert A._units({"units": "mm"}, {}, app=object()) == "mm", "what Cut asked for wins"
+    monkeypatch.setattr(S, "load", lambda app: {"units": "mm"})
+    assert A._units({}, {}, app=object()) == "mm"

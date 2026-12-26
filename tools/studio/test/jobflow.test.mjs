@@ -198,3 +198,24 @@ test('the job bar has no machine picker, quantity or priority, and no dropdown',
   const head = src.slice(src.indexOf('function header('), src.indexOf('function pickMaterial('));
   assert.doesNotMatch(head, /picker\(|stepper\(|segmented\(|<select|'select'/);
 });
+
+test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut use that number (build 28 review)', () => {
+  const { S, app } = rig({ haas: true });
+  const pockets = {};
+  S.toolUses = () => [{ tool: '102', features: ['Outline'] }, { tool: 'T6', features: ['Hole 1'] }];
+  S.pockets = () => ({ ...pockets });
+  S.setPocket = (t, n) => { pockets[t] = n; };
+  const f = jobSetupFlow(app, S);
+  const order = ids(f);
+  assert.ok(order.includes('pk_102'), 'a tool from the shop library asks which pocket it is in');
+  assert.ok(!order.includes('pk_T6'), 'a tool read from the control is already its pocket');
+  assert.ok(order.indexOf('pk_102') < order.indexOf('tool') && order.indexOf('tool') < order.indexOf('post'), 'asked before the program is written');
+  f.steps.find(s => s.id === 'pk_102').onNext({ pk_102: '7' });
+  assert.deepEqual(pockets, { 102: 7 });
+  const raw = f.steps.find(s => s.id === 'tool').line;
+  const line = typeof raw === 'function' ? raw({}) : raw;   // worked out when the page shows, after the pocket page
+  assert.match(line, /T7: Outline/, 'the tools page names the pocket the program calls');
+  assert.match(line, /T6: Hole 1/);
+  const haasCut = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'js/views/job_haas.js'), 'utf8');
+  assert.match(haasCut, /tool_map: \{ \.\.\.\(\(\(doc\(\)\.job \|\| \{\}\)\.setup \|\| \{\}\)\.pockets/, 'Cut starts from the pockets given in Setup');
+});

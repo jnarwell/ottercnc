@@ -117,7 +117,10 @@ export function jobSetupFlow(app, S) {
   const blankWords = () => sizeText([fr().x, fr().y, fr().z], u, 1);
   const res = S.result();
   const tools = S.tools();
-  const state = { ...answersFrom(base, u), margin: fromMm(S.margin(), u), fxpick: fx ? fx.pick : null };
+  // a metric margin shown in an inch shop as a round inch value (5 mm reads 0.2, not 0.1969); it is only
+  // written back when the person changes it, so the plan keeps the exact value until then
+  const niceIn = v => { if (v == null || u !== 'in') return v; const r2 = Math.round(v * 100) / 100; return Math.abs(r2 - v) < 0.004 ? r2 : Math.round(v * 1000) / 1000; };
+  const state = { ...answersFrom(base, u), margin: niceIn(fromMm(S.margin(), u)), fxpick: fx ? fx.pick : null };
   const current = st => stackFromAnswers(base, st, fr(), u);
   const changed = st => !fx && stackKey(current(st)) !== startKey;
   const view3d = (opts = {}) => ({ view: (el, ctx) => stockView(el, app, () => S.at(fx ? null : current(ctx.state)), opts) });
@@ -143,7 +146,7 @@ export function jobSetupFlow(app, S) {
       line: 'Cut the fixture first: it is its own setup, and no cut of this one goes into it.',
       visual: opts.length > 1 ? null : view3d(),
       body: opts.length > 1 ? { type: 'choice', key: 'fxpick', options: opts.map(o => ({ value: o.value, title: o.label })) } : null,
-      action: opts.length > 1 ? null : { kind: 'confirm', ok: 'Held' },
+      action: opts.length > 1 ? null : { kind: 'confirm', ok: 'It is held' },
       onNext: st => {
         if (st.fxpick && st.fxpick !== fx.pick) S.job.feature({ op: 'hold', setup: s0.id, pick: st.fxpick }, `held with ${st.fxpick}`).then(() => S.job.paint());
         S.tick('stack');
@@ -184,7 +187,7 @@ export function jobSetupFlow(app, S) {
       } } });
   steps.push({ id: 'clamp', title: haas ? 'Hold it as shown' : 'Clamp it down clear of the cut',
     line: S.clampWords() || 'Put what holds it where the 3D view shows it: the plan keeps every move off it.',
-    visual: view3d(), action: { kind: 'confirm', ok: haas ? 'Held' : 'Held down' },
+    visual: view3d(), action: { kind: 'confirm', ok: haas ? 'It is held' : 'Held down' },
     canContinue: () => (S.clampWarn() ? 'The camera sees a clamp inside the toolpath: move it, or plan again around it.' : true),
     later: S.clampWarn() ? { label: 'Plan around them', set: { replanClamps: true } } : null,
     onNext: haas ? tick('stack') : tick('stack', 'clamps') });
@@ -196,12 +199,25 @@ export function jobSetupFlow(app, S) {
   }
 
   // ---------------------------------------------------------------- the tool
+  // a Haas runs tools by pocket number. A tool from the control's own table is already T<pocket>; a tool
+  // from the shop's library (102 = 1/8" flat) is not, so ask which pocket it went in, once per tool
+  const uses = haas && S.toolUses ? S.toolUses() : [];
+  const libTool = k => !/^T\d+$/.test(String(k));
+  for (const u of uses.filter(x => libTool(x.tool))) {
+    const key = `pk_${u.tool}`;
+    steps.push({ id: key, title: `Which pocket is ${toolWords(u.tool)} in?`,
+      line: `Load it in the tool changer with its length offset (H) set. The program calls it by this pocket number (${u.features.join(', ')}).`,
+      visual: { icon: 'fl-wrench' },
+      body: { type: 'field', key, number: true, min: 1, max: 200, placeholder: String(S.pockets()[u.tool] || 1) },
+      onNext: st => { const n = Math.round(+st[key] || +S.pockets()[u.tool] || 0); if (n >= 1) S.setPocket(u.tool, n); } });
+  }
+  const pocketOf = k => (libTool(k) ? (S.pockets()[k] ? `T${S.pockets()[k]}` : toolWords(k)) : k);
   const toolT = haas ? (tools.length ? 'Load the plan\'s tools at the control' : 'Load the tools at the control')
     : tools.length ? `Put in ${toolWords(tools[0])}` : 'Put in the first tool';
   steps.push({ id: 'tool', title: toolT,
     // a Haas plans with the control's own tool table, so the T numbers are the pockets he already has
     line: haas ? (S.toolUses && S.toolUses().length
-      ? `${S.toolUses().map(u => `${u.tool}: ${u.features.join(', ')}`).join('. ')}. Each in its pocket with its length offset (H) set; the program calls them by these numbers.`
+      ? () => `${S.toolUses().map(u => `${pocketOf(u.tool)}: ${u.features.join(', ')}`).join('. ')}. Each in its pocket with its length offset (H) set; the program calls them by these numbers.`
       : `${tools.length ? `${tools.map(toolWords).join(', ')}, ` : ''}each with its length offset (H) set. The program calls them by these numbers.`)
       : tools.length > 1 ? `It is the first of ${tools.length}. Cut says when to change to ${tools.slice(1).map(toolWords).join(', then ')}.` : 'Tighten it with the stickout your tool library gives.',
     visual: { icon: 'fl-wrench' }, action: { kind: 'confirm', ok: haas ? 'Tools are loaded' : 'Tool is in' }, onNext: tick('tool') });

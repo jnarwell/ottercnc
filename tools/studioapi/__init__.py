@@ -277,6 +277,10 @@ class Router:
             st = S.load(app)
             h._json(200, PR.export_bundle([m["id"] for m in st["machines"]], self.mroot, st["equipment"],
                                           TL.load(TL.path_for(app))))
+        elif path.startswith("/api/studio/machines/") and path.endswith("/model"):
+            from learn import profile as P
+            mid = P.check_id(path[len("/api/studio/machines/"):-len("/model")])
+            h._json(200, self.machine_model(mid))
         elif path.startswith("/api/studio/machines/") and path.endswith("/configuration"):
             from learn import profile as P
             from . import configure as CF
@@ -808,6 +812,38 @@ class Router:
         if st.get("active_machine") in old:
             patch["active_machine"] = mid
         S.update(self.app, patch)
+
+    def machine_model(self, mid: str) -> dict:
+        """Which 3D model the viewport draws for a machine (twin/js/machines3d.js loadModel): the
+        simulator's own machine for the this-server entry on a simulator; else the machine the
+        profile was made from (its configuration's library key and size, else its id, without the
+        simulator's "sim-" prefix). {} when none is known: the viewport draws its generic model."""
+        from simmachine import api as simapi, spec as SS
+        from . import configure as CF
+        st = S.load(self.app)
+        m = next((x for x in st["machines"] if x["id"] == mid), None)
+        if m is not None and (m.get("connection") or {}).get("kind") == "this-server" and self.sim:
+            own = self._own_machine()
+            if own.get("model3d"):
+                return {k: own.get(k) for k in ("model3d", "preset", "tool_changer", "rotary")} | {"from": "simulator"}
+        ids = []
+        try:
+            key, choice = CF.model_of(mid, self.mroot)
+            if key:
+                ids.append(simapi.machine_for(key, choice or {}))
+        except Exception:  # noqa: BLE001 - a profile with no configuration
+            pass
+        ids += [mid, mid[4:] if mid.startswith("sim-") else None]
+        for i in ids:
+            if not i:
+                continue
+            try:
+                sp = SS.spec_for(i)
+            except Exception:  # noqa: BLE001 - not a machine the library knows
+                continue
+            return {"model3d": sp.model3d, "preset": i, "tool_changer": sp.tool_changer, "rotary": sp.rotary,
+                    "from": "profile"}
+        return {}
 
     def _add_bundle(self, data: dict, st: dict) -> dict:
         """Every machine in a bundle file becomes a machine (profile only), unless the same machine

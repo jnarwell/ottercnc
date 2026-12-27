@@ -465,11 +465,23 @@ class Controller:
             assert str(seen.get("status")) == "200", f"the window has no person session: {seen}"
             term = self.smoke_terminal()
             picked = self.smoke_picked_sim()
+            stays = self.smoke_awake()
             self.smoke_result(True, f"health ok, page ready in {t_page:.1f} s, ws {state.get('ws')}, "
-                                    f"terminal {term}, {picked}")
+                                    f"terminal {term}, {picked}, {stays}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))
         self.shell.on_ui(self.shell.request_quit)
+
+    def smoke_awake(self) -> str:
+        """The packaged app can keep this computer awake for a job (tools/awake.py). macOS and
+        Windows must accept it; a Linux without systemd-inhibit has nothing to ask."""
+        import awake
+        a = awake.Awake()
+        a.on()
+        held = a.held
+        a.off()
+        assert held or sys.platform not in ("darwin", "win32"), "could not keep the computer awake"
+        return "stays awake for a job" if held else "no way to stay awake here"
 
     def smoke_picked_sim(self) -> str:
         """The setup picker's path in the packaged app: the simulator built as the X-Carve Pro 4x4,

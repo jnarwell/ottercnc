@@ -513,8 +513,8 @@
         "source": "https://knowledgebase.tormach.com/770mx/machine-specifications X/Y 300 IPM (7.6 m/min), Z 230 IPM (5.8 m/min); maximum feed, no rapid published"
        },
        "max_rate_z_mm_min": {
-        "value": 5800.0,
-        "source": "https://knowledgebase.tormach.com/770mx/machine-specifications X/Y 300 IPM (7.6 m/min), Z 230 IPM (5.8 m/min); maximum feed, no rapid published"
+        "value": 6350.0,
+        "source": "https://github.com/tormach/Repair-Information Tormach 770MX Operator's Manual UM10587 v1223A p. 30 (tormach/Repair-Information on GitHub): Z-Axis 250 IPM (6.3 m/min) = 6350 mm/min. Tormach's knowledge base (knowledgebase.tormach.com/770mx/machine-specifications) says Z 230 IPM; the versioned manual is used"
        },
        "spindle_max_rpm": {
         "value": 10000.0,

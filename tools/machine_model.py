@@ -219,6 +219,9 @@ class AxisDrive:
 
 
 # ---------------------------------------------------------------- loop (push-in -> force)
+REVERSAL_MM = 0.002  # a push that changes by less is drift and scatter, not the machine turning round
+
+
 class ForceLoop:
     """Force read at the tool for a push past contact, with toe, hysteresis, creep and
     first-cycle seating. Feed it the push (mm past contact, >= 0) and the time."""
@@ -227,8 +230,9 @@ class ForceLoop:
         self.lp = lp
         self.peak = 0.0  # push at the last turn-around (mm)
         self.loading = True
-        self.last = 0.0
+        self.turn = 0.0  # furthest push this way (mm): a reversal is a move back from here
         self.seated = False
+        self.hold_x = 0.0
         self.hold_t: float | None = None
         self.hold_F = 0.0
 
@@ -247,19 +251,20 @@ class ForceLoop:
         x = push_mm * 1000.0
         if self.seated:
             x -= lp.seat_um  # the first load left a permanent set
-        if push_mm > self.last + 1e-9:
-            if not self.loading:
-                self.loading = True
-            self.peak = max(self.peak, push_mm)
-            self.hold_t = None
-        elif push_mm < self.last - 1e-9:
-            if self.loading:
-                self.loading = False
-                self.peak = self.last
-                if self.last * 1000 > lp.seat_um + lp.toe_um:
+        if self.loading:
+            if push_mm < self.turn - REVERSAL_MM:
+                self.loading, self.peak = False, self.turn
+                if self.peak * 1000 > lp.seat_um + lp.toe_um:
                     self.seated = True  # takes effect on the next load
-            self.hold_t = None
-        self.last = push_mm
+                self.turn = push_mm
+            else:
+                self.turn = max(self.turn, push_mm)
+        elif push_mm > self.turn + REVERSAL_MM:
+            self.loading, self.turn = True, push_mm
+        else:
+            self.turn = min(self.turn, push_mm)
+        if abs(push_mm - self.hold_x) > REVERSAL_MM:
+            self.hold_t, self.hold_x = None, push_mm  # it moved: the creep starts again
         f = self._envelope(x)
         if not self.loading:  # unloading curve sits band_N below, closing at the peak and zero
             xp = self.peak * 1000.0

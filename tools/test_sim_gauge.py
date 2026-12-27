@@ -74,7 +74,7 @@ def test_gauge_test_measures_the_model_loop_through_the_camera(tmp_path, monkeyp
         s = gaugetest.GaugeTest(svc, reader, tmp_path / "runs", cap_n=15.0, spec=TouchSpec()).run()
         assert s["ok"], s.get("error")
         k = s["cycles"][-1]["stiffness_N_per_um"] * 1000.0
-        assert k == pytest.approx(b.grbl.params.axis("Y").loop.stiffness_N_per_mm, rel=0.2)
+        assert k == pytest.approx(b.grbl.params.axis("Y").loop.stiffness_N_per_mm, rel=0.1)
         assert abs(s["center"]["seat_side_mm"] + 0.05) <= 0.07  # found the seat (the V also pulls the carriage inside its play)
     finally:
         b.feed.stop()
@@ -105,7 +105,7 @@ def test_stiffness_y_then_x_back_to_back_both_pass(tmp_path, monkeypatch):
             s = gaugetest.GaugeTest(svc, reader, tmp_path / "runs", cap_n=50.0, spec=SETUPS[setup][1]).run()  # the Learn run's cap
             assert s["ok"], f"{setup}: {s.get('error')}"
             k = s["cycles"][-1]["stiffness_N_per_um"] * 1000.0
-            assert k == pytest.approx(b.grbl.params.axis(g.axis).loop.stiffness_N_per_mm, rel=0.25), setup
+            assert k == pytest.approx(b.grbl.params.axis(g.axis).loop.stiffness_N_per_mm, rel=0.1), setup
     finally:
         b.feed.stop()
         if svc.wd is not None:

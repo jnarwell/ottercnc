@@ -6,6 +6,7 @@ goes through approvals, never directly.
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import os
 import threading
@@ -165,7 +166,7 @@ class Client:
                 return Reply(r.status, self._decode(r.read(), r.headers.get("Content-Type", "")))
         except urllib.error.HTTPError as e:
             return Reply(e.code, self._decode(e.read(), e.headers.get("Content-Type", "") if e.headers else ""))
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             if _retry and self._rediscover():
                 return self._req(method, path, body, query, timeout, _retry=False)
             if self.data_root is not None and discovered_url(self.data_root) is None:
@@ -200,7 +201,7 @@ class Client:
                 return r.status, r.read(), r.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
             return e.code, e.read(), e.headers.get("Content-Type", "") if e.headers else ""
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             raise StudioError(f"cannot reach Studio at {self.url}: {getattr(e, 'reason', e)}") from e
 
     # ---- approvals

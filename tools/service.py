@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import awake
 import machine_rules
 import speeds
 import stoprec
@@ -213,6 +214,7 @@ class MachineService:
         self.work_zero_side: dict[str, tuple | None] = dict(NO_ZERO)
         self.zref_mxy: tuple[float, float] | None = None  # machine XY where work Z zero was set
         self.st = ServiceState()
+        self.awake = awake.Awake()
         self._lock = threading.Lock()
         # Bumped whenever what an air cut proved may no longer hold: STOP / trip, re-arm, homing,
         # un-homing, a work-zero change or restore, connect / disconnect. The job runner keys its
@@ -245,8 +247,10 @@ class MachineService:
         if not self._lock.acquire(blocking=False):
             raise Busy(f"busy: {self.st.busy}")
         self.st.busy = what
+        self.awake.on()  # a computer that sleeps now leaves the tool standing in the stock
 
     def _end(self) -> None:
+        self.awake.off()
         self.st.busy = None
         self._lock.release()
 

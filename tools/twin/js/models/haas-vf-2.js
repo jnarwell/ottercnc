@@ -3,10 +3,13 @@
 // offers machine solid models (STL, Parasolid) on haascnc.com product pages, but their licence could
 // not be read (the site refuses automated reads), so no Haas CAD is used or shipped here: everything
 // is built from the drawing's dimensions. docs/machines/haas-vf-2/SOURCES.md has every number.
+// The preset's other sizes (VF-1, VF-2SS, VF-2YT, VF-3, VF-4) draw from the same model with their own
+// table, heights and enclosure from their own Haas pages and drawings (SIZES below).
 //
 // Moving groups the simulator drives: saddle (Y) carrying the table (X), the spindle head (Z), the
-// umbrella tool changer (slides in X and indexes), and the optional HRT160 platter (A). Options from
-// info: { rotary: 'HRT160', vise: true, pockets, taper, model }.
+// umbrella tool changer (slides in X and indexes) or the SS's side mount (carousel and double arm), and
+// the optional HRT160 platter (A). Options from info: { rotary: 'HRT160', vise: true, pockets, taper,
+// model, preset, tool_changer: {kind, pockets}, changer }.
 //
 // Frames (mm), as vmc3d.js: the spindle axis is fixed at world x = 0, y = 0; the spindle nose (gauge
 // line) is at world z = machine Z. The table carries the machine-coordinate frame: workOffset() =
@@ -51,29 +54,73 @@ const MLD = {
   // umbrella changer [MLD p6]: 23 in (585 mm) tool circle, 9 in (230 mm) travel, centre 20.6 in (522 mm) from the spindle retracted
   umbrella: { toolCircle: 585, housingR: 331, travel: 230, retracted: 522, bottomAboveTable: 444 },
 };
+// The other VF sizes (configure options of the haas-vf-2 preset), each from its own Haas page [UK <model>] and
+// layout drawing; docs/machines/haas-vf-2/SOURCES.md, section "Other VF sizes", has each number. Anything a
+// size does not give is the VF-2's. table: [L, W]; floorToTable, roof (enclosure top), operating (top of the
+// Z cable carrier or spindle at Z home) and width (enclosure) are heights and widths printed on the drawing;
+// encDepth: the enclosure's depth (front to the back wall); changer: 'side_mount' for the SS's 30+1 SMTC.
+const SIZES = {
+  'VF-1': { travel: [508, 406, 508], table: [660, 356], slots: 3, slotPitch: 125.0, floorToTable: 866, roof: 1791,
+    operating: 2831, width: 2301, encDepth: 1189 }, // [UK vf-1]; MLD VF-1 11/9/2021 p. 3
+  'VF-2': { travel: [762, 406, 508] },
+  'VF-2SS': { travel: [762, 406, 508], changer: 'side_mount' }, // the VF-2/VF-2SS/VF-2TR drawing [MLD]
+  'VF-2YT': { travel: [762, 508, 508], table: [914, 457], slots: 3, slotPitch: 125.0, floorToTable: 889 }, // [UK vf-2yt]; MLD VF-2YT Rev B 2016 p. 1
+  'VF-3': { travel: [1016, 508, 635], table: [1219, 457], slots: 5, slotPitch: 80.0, noseMin: 4.2 * IN, floorToTable: 940,
+    roof: 2004, operating: 3093, width: 3099, encDepth: 1467 }, // [UK vf-3]; width: Haas UK MLD VF-3 Rev A 2014 p. 1; table height, roof,
+  // operating height and depth ASSUMED the VF-4's (MLD VF-4/4SS 1/2022 p. 3): no Haas VF-3 drawing printing them was read
+  'VF-4': { travel: [1270, 508, 635], table: [1321, 457], slots: 5, slotPitch: 80.0, noseMin: 4.2 * IN, floorToTable: 940,
+    roof: 2004, operating: 3093, width: 3128, encDepth: 1467 }, // [UK vf-4]; MLD VF-4_4SS 1/17/2022 pp. 1, 3
+};
+// the SS's 30+1 side mount [MLD p. 6]: the double arm's tool circle 20.9 in (530 mm), its hub 10.07 in (256 mm)
+// left of and 2.7 in (69 mm) behind the spindle; 30-SMTC HEIGHT 86.2 in (2190 mm) [MLD p. 1]. The pocket circle
+// (641 mm, 12 deg) is not on this drawing: it is the Super Mini Mill's (same arm and hub), as haas-mini-mill.js
+const SMTC = { pocketCircle: 641, pitchDeg: 12, armCircle: 530, hub: [-256, 69], top: 2190, cover: [-1000, -190] };
+
+/** Which VF this is: info.model ('VF-3'), info.preset ('haas-vf-3'), else the size whose travel this is. */
+export function sizeOf(travel = {}, info = {}) {
+  const pick = t => Object.keys(SIZES).find(k => k.toLowerCase() === String(t || '').toLowerCase().replace(/^haas[ -]/, ''));
+  const byName = pick(info.model) || pick(info.preset);
+  if (byName) return byName;
+  const t = [+travel.X, +travel.Y, +travel.Z];
+  return Object.keys(SIZES).find(k => !SIZES[k].changer && SIZES[k].travel.every((v, i) => !t[i] || v === t[i])) || 'VF-2';
+}
+
 const HRT160 = { platter: 160, centre: 127.0, body: [260, 200, 210] }; // [UK HRT160] platter 160 mm, centre height 127 mm. The housing size is NOT sourced (Haas's HRT160 dimension sheet was not read): a box that clears the platter, marked as such in SOURCES.md
 const VISE = { L: 463.75, W: 187.73, H: 110.74, body: 73.03, jaw: 150.0, jawH: 44.07 }; // Haas 6 in vise 05-0404 [haastooling]
 
-/** Frame dimensions for this travel (mm). The VF-2's own sizes; other travels scale the table. */
+/** Frame dimensions for this travel (mm). The VF-2's own sizes, or another VF size's (SIZES); a travel that
+ * is no VF size scales the VF-2's table and enclosure. */
 export function dims(travel = {}, info = {}) {
-  const tx = +travel.X || MLD.travel[0], ty = +travel.Y || MLD.travel[1], tz = +travel.Z || MLD.travel[2];
-  const deck = -(tz + MLD.noseMin);
-  const floor = deck - MLD.floorToTable;
-  const top = floor + MLD.roof;
-  const tableL = Math.round(tx + (MLD.table[0] - MLD.travel[0])), tableW = Math.round(ty * (MLD.table[1] / MLD.travel[1]));
-  const width = MLD.width + Math.max(0, tx - MLD.travel[0]); // a longer table needs a wider enclosure
+  const size = sizeOf(travel, info), S = SIZES[size];
+  const tx = +travel.X || S.travel[0], ty = +travel.Y || S.travel[1], tz = +travel.Z || S.travel[2];
+  const L = { roof: S.roof || MLD.roof, floorToTable: S.floorToTable || MLD.floorToTable, noseMin: S.noseMin || MLD.noseMin,
+    operating: S.operating || MLD.operating };
+  L.lift = L.roof - MLD.roof; // the roof cabinets and the column top ride on a taller enclosure
+  const deck = -(tz + L.noseMin);
+  const floor = deck - L.floorToTable;
+  const top = floor + L.roof;
+  const tableL = S.table ? S.table[0] : Math.round(tx + (MLD.table[0] - MLD.travel[0]));
+  const tableW = S.table ? S.table[1] : Math.round(ty * (MLD.table[1] / MLD.travel[1]));
+  const width = S.width || MLD.width + Math.max(0, tx - MLD.travel[0]); // a longer table needs a wider enclosure
   const xin = width / 2;
-  const front = MLD.front - Math.max(0, ty - MLD.travel[1]) / 2, back = MLD.back + Math.max(0, ty - MLD.travel[1]) / 2;
+  const front = MLD.front - Math.max(0, ty - MLD.travel[1]) / 2;
+  const colY = S.encDepth ? front + S.encDepth : MLD.sideBack; // the enclosure's back wall and the column's ways
+  const back = Math.max(MLD.back + Math.max(0, ty - MLD.travel[1]) / 2, colY + (MLD.back - MLD.sideBack));
+  const tcKind = String((info.tool_changer && info.tool_changer.kind) || info.changer || '').toLowerCase();
+  const changer = tcKind === 'side' || tcKind === 'side_mount' ? 'side_mount' : tcKind === 'umbrella' ? 'umbrella' : (S.changer || 'umbrella');
+  const sup = changer === 'side_mount';
+  const pockets = sup ? 30 : +info.pockets || +(info.tool_changer && info.tool_changer.pockets) || 20;
   return {
     kind: 'vmc', model3d: id, travel: { X: tx, Y: ty, Z: tz }, deck, floor, top, front, back, depth: back - front,
-    width, cx: 0, xin, colY: MLD.sideBack,
-    table: { L: tableL, W: tableW, slots: MLD.slots, pitch: MLD.slotPitch, slotW: MLD.slotW },
+    width, cx: 0, xin, colY, size, layout: L,
+    table: { L: tableL, W: tableW, slots: S.slots || MLD.slots, pitch: S.slotPitch || MLD.slotPitch, slotW: MLD.slotW },
     taper: /BT/i.test(info.taper || '') ? 'BT40' : 'CAT40',
-    changer: 'umbrella', pockets: +info.pockets || 20, model: info.model || 'VF-2',
+    changer, pockets, model: info.model || size,
     rotary: info.rotary ? String(info.rotary).toUpperCase() : null, vise: !!info.vise,
-    umbrella: { ...MLD.umbrella },
-    frame: { c: [-120, (front + back) / 2 - 200, floor + 1300], r: 0.43 * Math.hypot(width + 900, back - front + 300, MLD.operating + 100) },
-    span: Math.max(width + 900, back - front, MLD.operating),
+    umbrella: sup ? null : { ...MLD.umbrella },
+    smtc: sup ? { ...SMTC } : null,
+    frame: { c: [-120, (front + back) / 2 - 200, floor + 1300], r: 0.43 * Math.hypot(width + 900, back - front + 300, L.operating + 100) },
+    span: Math.max(width + 900, back - front, L.operating),
   };
 }
 
@@ -133,15 +180,19 @@ function decal(parent, draw, x, y, z, w, h, facing = 'front') {
   return m;
 }
 
-function vf2Logo(g, w, h) {
+function vfLogo(num) {
+  return (g, w, h) => vf2Logo(g, w, h, num);
+}
+
+function vf2Logo(g, w, h, num = '2') {
   g.clearRect(0, 0, w, h);
   g.fillStyle = '#c8102e';
   g.font = `italic 900 ${h * 0.86}px Arial Black, Arial, sans-serif`;
   g.textBaseline = 'middle';
   g.fillText('VF', w * 0.02, h * 0.52);
   g.fillStyle = '#2a2f36';
-  g.font = `900 ${h * 0.9}px Arial, sans-serif`;
-  g.fillText('2', w * 0.6, h * 0.52);
+  g.font = `900 ${h * (num.length > 1 ? 0.62 : 0.9)}px Arial, sans-serif`;
+  g.fillText(num, w * 0.6, h * 0.52, w * 0.4);
 }
 
 function haasMark(g, w, h) {
@@ -168,21 +219,24 @@ function pendantScreen(g, w, h) {
 // ---------------------------------------------------------------- the machine
 export function build(travel = {}, info = {}) {
   const d = dims(travel, info);
+  const L = d.layout;
   const { deck, floor, top, front, xin, table: T } = d;
   const tx = d.travel.X, ty = d.travel.Y;
   const fz = z => floor + z; // heights above the floor, as the drawing gives them
 
   const root = new THREE.Group(), base = new THREE.Group(), saddle = new THREE.Group(), table = new THREE.Group(),
-    head = new THREE.Group(), changer = new THREE.Group(), carousel = new THREE.Group(), enclosure = new THREE.Group(),
-    rotary = new THREE.Group(), platter = new THREE.Group(), vise = new THREE.Group();
+    head = new THREE.Group(), changer = new THREE.Group(), carousel = new THREE.Group(), arm = new THREE.Group(),
+    enclosure = new THREE.Group(), rotary = new THREE.Group(), platter = new THREE.Group(), vise = new THREE.Group();
   root.name = `Haas ${d.model}`;
   base.name = 'Base, column and covers'; saddle.name = 'Saddle (Y)'; table.name = 'Table (X)'; head.name = 'Spindle head (Z)';
-  changer.name = 'Umbrella tool changer (slide, X)'; carousel.name = 'Carousel (index)'; enclosure.name = 'Enclosure';
+  const sup = d.changer === 'side_mount';
+  changer.name = sup ? 'Side-mount tool changer' : 'Umbrella tool changer (slide, X)'; arm.name = 'Double arm (side mount)'; carousel.name = 'Carousel (index)'; enclosure.name = 'Enclosure';
   rotary.name = 'HRT160 rotary (A option)'; platter.name = 'A platter'; vise.name = 'Haas 6 in vise (option)';
   root.add(base, saddle, head, changer, enclosure);
   saddle.add(table);
   table.add(rotary, vise);
   changer.add(carousel);
+  if (sup) changer.add(arm);
 
   const sheet = mat(0xe3e6e9, 0.12, 0.5), sheetDark = mat(0x2b3037, 0.25, 0.55),
     trim = mat(0x41474f, 0.3, 0.45), casting = mat(0x8d949c, 0.35, 0.58), castingDark = mat(0x5c636b, 0.35, 0.6),
@@ -194,7 +248,7 @@ export function build(travel = {}, info = {}) {
   const ghost = new THREE.MeshStandardMaterial({ color: 0xe3e6e9, transparent: true, opacity: 0.2, roughness: 0.5, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
 
   const tcx = -tx / 2, tcy = -ty / 2; // the table's centre, machine coordinates
-  const colY = MLD.sideBack; // the column's front face (ways) at the enclosure's back
+  const colY = d.colY; // the column's front face (ways) at the enclosure's back
 
   // ---- base casting, chip pans and the floor-level skirt
   const baseTop = deck - 230;
@@ -258,9 +312,9 @@ export function build(travel = {}, info = {}) {
   yFront.userData.solo = yBack.userData.solo = true;
 
   // ---- column: casting behind the head, the Z ways and bellows
-  const colTop = fz(2240), colH = colTop - baseTop, colRoof = fz(MLD.roof) - baseTop;
+  const colTop = fz(2240 + L.lift), colH = colTop - baseTop, colRoof = fz(L.roof) - baseTop;
   rbox(base, casting, 0, colY + 360, baseTop + colRoof / 2, 700, 720, colRoof, 30); // below the roof: the full casting
-  rbox(base, sheetDark, 0, colY + 260, (fz(MLD.roof) + colTop) / 2, MLD.headW, 520, colTop - fz(MLD.roof), 30); // above it, no wider than the head [MLD p3 front view]
+  rbox(base, sheetDark, 0, colY + 260, (fz(L.roof) + colTop) / 2, MLD.headW, 520, colTop - fz(L.roof), 30); // above it, no wider than the head [MLD p3 front view]
   for (const s of [-1, 1]) {
     rbox(base, castingDark, s * 370, colY + 400, baseTop + colRoof * 0.45, 50, 600, colRoof * 0.9, 12);
     box(base, steel, s * 200, colY - 8, (baseTop + colTop) / 2, 44, 16, colH - 80);
@@ -276,7 +330,7 @@ export function build(travel = {}, info = {}) {
 
   // ---- spindle head (Z): 432 mm wide body from 138 mm above the nose to its top, the nose casting in front
   // the head rises through the roof: its top at Z home is the operating height less the carrier [MLD p1, p3]
-  const hz0 = MLD.headBottom, hz1 = (MLD.operating - MLD.carrier) - (MLD.floorToTable + d.travel.Z + MLD.noseMin), yF = MLD.headFront;
+  const hz0 = MLD.headBottom, hz1 = (L.operating - MLD.carrier) - (L.floorToTable + d.travel.Z + L.noseMin), yF = MLD.headFront;
   rbox(head, sheetDark, 0, (yF + colY) / 2, (hz0 + hz1) / 2, MLD.headW, colY - yF, hz1 - hz0, 40);
   rbox(head, casting, 0, colY - 30, (hz0 + hz1) / 2, 520, 80, hz1 - hz0 + 40, 14); // Z saddle on the ways
   rbox(head, red, 0, yF + 6, hz1 - 60, MLD.headW + 4, 20, 50, 8); // red band on the head cover
@@ -323,34 +377,66 @@ export function build(travel = {}, info = {}) {
   function setTool(tool) { drawTool(toolGroup, tool); }
   setTool(null);
 
-  // ---- umbrella tool changer [MLD p6]: carousel centre at spindle Y, 522 mm left of the spindle
-  // retracted, sliding 230 mm in X to put a pocket under the spindle; 20 pockets on a 585 mm circle.
-  const U = d.umbrella, R = U.toolCircle / 2, n = d.pockets;
+  const n = d.pockets, pocketHolders = [];
   const tcZ = 0; // world Z of the nose at the tool change position (machine Z0)
-  changer.position.set(-U.retracted, 0, tcZ);
-  // the slide and its bracket hang from the roof structure on the left
-  rbox(base, castingDark, -U.retracted + 80, colY - 120, fz(MLD.roof) - 140, 520, 200, 120, 14);
-  box(base, steel, -U.retracted + 140, colY - 200, fz(MLD.roof) - 220, 560, 40, 30);
-  const dome = new THREE.SphereGeometry(U.housingR + 10, 40, 10, 0, Math.PI * 2, 0, Math.PI / 2.4);
-  dome.rotateX(Math.PI / 2);
-  addMesh(carousel, dome, sheet, 0, 0, 40);
-  cyl(carousel, castingDark, 0, 0, 22, U.housingR, 26, 'z', 48);
-  cyl(carousel, steel, 0, 0, 200, 40, 340, 'z', 20); // the carousel's shaft up to the slide
-  const pocketHolders = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2; // pocket i+1 at angle a in the carousel's frame
-    const px = R * Math.cos(a), py = R * Math.sin(a);
-    const fork = box(carousel, trim, px, py, 2, 66, 44, 22);
-    fork.rotation.z = a;
-    const h = holder(carousel, px, py, -4);
-    const tg = new THREE.Group(); h.add(tg);
-    if (i % 3 !== 1) drawTool(tg, { dia: 6 + (i % 5) * 3 });
-    pocketHolders.push(h);
+  const U = d.umbrella;
+  if (!sup) {
+    const R = U.toolCircle / 2;
+    // ---- umbrella tool changer [MLD p6]: carousel centre at spindle Y, 522 mm left of the spindle
+    // retracted, sliding 230 mm in X to put a pocket under the spindle; 20 pockets on a 585 mm circle.
+    changer.position.set(-U.retracted, 0, tcZ);
+    // the slide and its bracket hang from the roof structure on the left
+    rbox(base, castingDark, -U.retracted + 80, colY - 120, fz(L.roof) - 140, 520, 200, 120, 14);
+    box(base, steel, -U.retracted + 140, colY - 200, fz(L.roof) - 220, 560, 40, 30);
+    const dome = new THREE.SphereGeometry(U.housingR + 10, 40, 10, 0, Math.PI * 2, 0, Math.PI / 2.4);
+    dome.rotateX(Math.PI / 2);
+    addMesh(carousel, dome, sheet, 0, 0, 40);
+    cyl(carousel, castingDark, 0, 0, 22, U.housingR, 26, 'z', 48);
+    cyl(carousel, steel, 0, 0, 200, 40, 340, 'z', 20); // the carousel's shaft up to the slide
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2; // pocket i+1 at angle a in the carousel's frame
+      const px = R * Math.cos(a), py = R * Math.sin(a);
+      const fork = box(carousel, trim, px, py, 2, 66, 44, 22);
+      fork.rotation.z = a;
+      const h = holder(carousel, px, py, -4);
+      const tg = new THREE.Group(); h.add(tg);
+      if (i % 3 !== 1) drawTool(tg, { dia: 6 + (i % 5) * 3 });
+      pocketHolders.push(h);
+    }
+    // the cabinet over the umbrella on the left of the roof, to the 92.3 in line [MLD p3]
+    { const [x0, x1] = MLD.tcCoverX, [y0, y1] = MLD.tcCoverY;
+      rbox(enclosure, sheet, (x0 + x1) / 2, front + (y0 + y1) / 2, fz((L.roof + (MLD.tcCoverTop + L.lift)) / 2), x1 - x0, y1 - y0, (MLD.tcCoverTop + L.lift) - L.roof, 14);
+      box(enclosure, trim, -490, front + y0 - 2, fz((L.roof + (MLD.tcCoverTop + L.lift)) / 2), 4, 4, (MLD.tcCoverTop + L.lift) - L.roof - 40); } // the panel joint in the front view
+  } else {
+    // ---- the SS's 30+1 side mount [MLD p1, p6]: a 30-pocket carousel standing upright (YZ plane) over the
+    // left of the roof under its cover (30-SMTC HEIGHT 86.2 in, 2190 mm); the double arm's hub 256 mm left of
+    // and 69 mm behind the spindle swaps tools on a 530 mm circle at the nose with Z at the change position.
+    // The pocket circle (641 mm, 12 deg) is the Super Mini Mill's (as haas-mini-mill.js; same arm and hub).
+    const S = d.smtc, R = S.pocketCircle / 2;
+    const ccz = fz(S.top) - R - 55;
+    carousel.position.set(S.hub[0] - 120, S.hub[1] + 60, ccz);
+    cyl(carousel, castingDark, 0, 0, 0, R + 20, 40, 'x', 48);
+    cyl(carousel, steel, -30, 0, 0, 60, 30, 'x', 24);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2; // pocket i+1; pocket 1 at the bottom (the hand-off), then round
+      const g = new THREE.Group(); g.position.set(40, R * Math.sin(a), -R * Math.cos(a)); carousel.add(g);
+      const h = holder(g, 0, 0, 0);
+      h.rotation.y = -Math.PI / 2; // horizontal, the taper into the disc, the tool toward the machine
+      const tg = new THREE.Group(); h.add(tg);
+      if (i % 4 !== 2) drawTool(tg, { dia: 6 + (i % 5) * 2 });
+      pocketHolders.push(g);
+    }
+    const [cx0, cx1] = S.cover; // its cover: the umbrella cabinet's footprint [MLD p3], up to the SMTC height
+    rbox(enclosure, sheetDark, (cx0 + cx1) / 2, S.hub[1] + 60, fz((L.roof + S.top) / 2), cx1 - cx0, 760, S.top - L.roof, 12);
+    arm.position.set(S.hub[0], S.hub[1], tcZ);
+    cyl(arm, castingDark, 0, 0, 60, 70, 120, 'z', 24);
+    cyl(arm, steel, 0, 0, 300, 30, 420, 'z', 16);
+    rbox(arm, trim, 0, 0, 4, S.armCircle + 60, 70, 30, 12);
+    for (const s of [-1, 1]) {
+      const m = addMesh(arm, new THREE.TorusGeometry(40, 10, 6, 20, Math.PI * 1.3), trim, s * S.armCircle / 2, 0, 4);
+      m.rotation.z = s > 0 ? -0.65 * Math.PI : 0.35 * Math.PI;
+    }
   }
-  // the cabinet over the umbrella on the left of the roof, to the 92.3 in line [MLD p3]
-  { const [x0, x1] = MLD.tcCoverX, [y0, y1] = MLD.tcCoverY;
-    rbox(enclosure, sheet, (x0 + x1) / 2, front + (y0 + y1) / 2, fz((MLD.roof + MLD.tcCoverTop) / 2), x1 - x0, y1 - y0, MLD.tcCoverTop - MLD.roof, 14);
-    box(enclosure, trim, -490, front + y0 - 2, fz((MLD.roof + MLD.tcCoverTop) / 2), 4, 4, MLD.tcCoverTop - MLD.roof - 40); } // the panel joint in the front view
 
   // ---- enclosure: skirt, walls (upper parts ghosted), roof (ghosted, open over the head), doors slid open
   const yMid = (front + colY) / 2, encD = colY - front + 20;
@@ -363,11 +449,11 @@ export function build(travel = {}, info = {}) {
   for (const s of [-1, 1]) {
     const x = s * (xin - 15);
     rbox(enclosure, sheet, x, yMid, fz((MLD.plinth + MLD.sill) / 2), 30, encD, MLD.sill - MLD.plinth, 6);
-    const up = new THREE.Mesh(new THREE.BoxGeometry(14, encD - 40, MLD.roof - MLD.sill), ghost);
-    up.position.set(x, yMid, fz((MLD.sill + MLD.roof) / 2));
+    const up = new THREE.Mesh(new THREE.BoxGeometry(14, encD - 40, L.roof - MLD.sill), ghost);
+    up.position.set(x, yMid, fz((MLD.sill + L.roof) / 2));
     enclosure.add(up);
-    for (const z of [MLD.sill + 10, MLD.roof - 12]) rbox(enclosure, sheet, x, yMid, fz(z), 34, encD, 24, 6);
-    for (const y of [front + 30, colY - 20]) rbox(enclosure, sheet, x, y, fz((MLD.sill + MLD.roof) / 2), 34, 50, MLD.roof - MLD.sill, 6);
+    for (const z of [MLD.sill + 10, L.roof - 12]) rbox(enclosure, sheet, x, yMid, fz(z), 34, encD, 24, 6);
+    for (const y of [front + 30, colY - 20]) rbox(enclosure, sheet, x, y, fz((MLD.sill + L.roof) / 2), 34, 50, L.roof - MLD.sill, 6);
   }
   // right side door (24.1 in wide, 32.2 to 55.6 in), its window
   const [sdW, sdB, sdT] = MLD.sideDoor;
@@ -375,26 +461,30 @@ export function build(travel = {}, info = {}) {
   sd.rotation.z = Math.PI / 2; sd.position.set(xin + 4, front + 230 + sdW / 2, fz((sdB + sdT) / 2));
   pane(enclosure, glass, xin + 4, front + 230 + sdW / 2, fz((sdB + sdT) / 2), sdW - 120, sdT - sdB - 120, 'x');
   // back wall behind the table zone, then the column and the cabinets behind
-  rbox(enclosure, sheet, 0, colY + 6, fz(MLD.roof / 2), 2 * xin, 16, MLD.roof, 4);
+  rbox(enclosure, sheet, 0, colY + 6, fz(L.roof / 2), 2 * xin, 16, L.roof, 4);
   rbox(enclosure, sheet, xin * 0.55, d.back - 260, fz(880), 760, 500, 1720, 14); // control cabinet, right rear
   rbox(enclosure, sheetDark, xin * 0.55 - 381, d.back - 260, fz(880), 4, 420, 1600, 2);
   { const [x0, x1] = MLD.eesX, [y0, y1] = MLD.eesY; // EES (electrical) cabinet on the roof, right [MLD p3]
-    rbox(enclosure, sheet, (x0 + x1) / 2, front + (y0 + y1) / 2, fz((MLD.roof + MLD.eesBody) / 2), x1 - x0, y1 - y0, MLD.eesBody - MLD.roof, 12);
-    rbox(enclosure, sheet, (x0 + x1) / 2 - 25, front + (y0 + y1) / 2, fz((MLD.eesBody + MLD.eesTop) / 2), 250, 300, MLD.eesTop - MLD.eesBody, 8);
-    const bar = box(enclosure, trim, (x0 + x1) / 2 - 40, front + y0 - 4, fz((MLD.roof + MLD.eesBody) / 2 + 30), 40, 6, 300); bar.rotation.y = 0.45; } // the sloped bar in the front view
+    rbox(enclosure, sheet, (x0 + x1) / 2, front + (y0 + y1) / 2, fz((L.roof + (MLD.eesBody + L.lift)) / 2), x1 - x0, y1 - y0, (MLD.eesBody + L.lift) - L.roof, 12);
+    rbox(enclosure, sheet, (x0 + x1) / 2 - 25, front + (y0 + y1) / 2, fz(((MLD.eesBody + L.lift) + (MLD.eesTop + L.lift)) / 2), 250, 300, (MLD.eesTop + L.lift) - (MLD.eesBody + L.lift), 8);
+    const bar = box(enclosure, trim, (x0 + x1) / 2 - 40, front + y0 - 4, fz((L.roof + (MLD.eesBody + L.lift)) / 2 + 30), 40, 6, 300); bar.rotation.y = 0.45; } // the sloped bar in the front view
   // front: the left panel with the VF-2 badge, the two-door frame, the right column that carries the pendant
-  const doorZ0 = MLD.sill, doorZ1 = MLD.roof - 40;
+  const doorZ0 = MLD.sill, doorZ1 = L.roof - 40;
   const sideW = (2 * xin - MLD.doorZone) / 2;
   for (const s of [-1, 1]) {
-    rbox(enclosure, sheet, s * (xin - sideW / 2), front, fz((MLD.plinth + MLD.roof) / 2), sideW, 60, MLD.roof - MLD.plinth, 10);
+    rbox(enclosure, sheet, s * (xin - sideW / 2), front, fz((MLD.plinth + L.roof) / 2), sideW, 60, L.roof - MLD.plinth, 10);
   }
   rbox(enclosure, sheet, 0, front, fz((MLD.plinth + MLD.sill) / 2), MLD.doorZone, 60, MLD.sill - MLD.plinth, 6); // apron under the doors
   box(enclosure, trim, 0, front - 32, fz(MLD.sill - 30), MLD.doorZone, 4, 18);
-  rbox(enclosure, sheet, 0, front, fz(MLD.roof - 20), 2 * xin, 64, 40, 6); // header
-  decal(enclosure, vf2Logo, -(xin - sideW / 2), front - 32, fz(1590), 300, 150);
-  box(enclosure, black, -(xin - sideW / 2), front - 32, fz(1480), 380, 4, 60); // the badge's dark tray (58.3 in) [MLD p3]
+  rbox(enclosure, sheet, 0, front, fz(L.roof - 20), 2 * xin, 64, 40, 6); // header
   // two sliding doors with windows, slid open to the sides so the work stays in view
   const doorW = MLD.doorZone / 2 + 80;
+  // the badge sits on the left panel; on the wide VF-3 / VF-4 the slid-open door would cover it there, so it
+  // moves out to the panel's bare part
+  const doorOuter = MLD.doorOpen / 2 + doorW - 40;
+  const logoX = xin > doorOuter + 400 ? -(xin + doorOuter) / 2 : -(xin - sideW / 2);
+  decal(enclosure, vfLogo(String(d.size).replace(/^VF-/, '')), logoX, front - 32, fz(1590), 300, 150);
+  box(enclosure, black, logoX, front - 32, fz(1480), 380, 4, 60); // the badge's dark tray (58.3 in) [MLD p3]
   for (const s of [-1, 1]) {
     const dx = s * (MLD.doorOpen / 2 + doorW / 2 - 40);
     framePanel(enclosure, sheet, dx, front - 42, fz((doorZ0 + doorZ1) / 2), doorW, doorZ1 - doorZ0, 20, { w: doorW - 130, h: doorZ1 - doorZ0 - 220, cz: 30 });
@@ -404,7 +494,7 @@ export function build(travel = {}, info = {}) {
   // roof: ghosted, open where the head and the umbrella cover come through
   for (const [x0, x1] of [[-xin, MLD.tcCoverX[0]], [MLD.headW / 2 + 30, xin]]) {
     const r = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, encD - 40, 8), ghost);
-    r.position.set((x0 + x1) / 2, yMid, fz(MLD.roof));
+    r.position.set((x0 + x1) / 2, yMid, fz(L.roof));
     enclosure.add(r);
   }
   // the control pendant, front right, 55.5 in centre, 3.5 in in front of the face [MLD p3]
@@ -439,9 +529,9 @@ export function build(travel = {}, info = {}) {
   rbox(enclosure, sheet, -(xin - 360), front - MLD.trayOut / 2 + 30, fz(620), 360, MLD.trayOut - 60, 160, 8); // its narrower lower part (top view)
   box(enclosure, trim, -(xin - 360), front - MLD.trayOut - 1, fz(MLD.trayTop - 120), 440, 4, 6);
   // work light
-  rbox(enclosure, mat(0xfafbfc, 0, 0.3), xin * 0.45, colY - 140, fz(MLD.roof) - 60, 480, 50, 26, 8);
+  rbox(enclosure, mat(0xfafbfc, 0, 0.3), xin * 0.45, colY - 140, fz(L.roof) - 60, 480, 50, 26, 8);
 
-  for (const g of [base, saddle, table, head, carousel, enclosure, pend, rotary, vise]) batch(g);
+  for (const g of [base, saddle, table, head, carousel, arm, enclosure, pend, rotary, vise]) batch(g);
 
   // ---- motion
   let tip = [NaN, NaN, NaN], aDeg = 0;
@@ -478,11 +568,19 @@ export function build(travel = {}, info = {}) {
   function setToolChanger(s = {}) {
     Object.assign(tcState, s);
     const { phase, u } = tcState;
-    const engaged = -(U.retracted - U.travel); // carousel centre with a pocket under the spindle
     const k = phase === 'slide_in' ? u : phase === 'slide_out' ? 1 - u : ['release', 'index', 'clamp'].includes(phase) ? 1 : 0;
-    changer.position.x = -U.retracted + (engaged + U.retracted) * k;
-    // the pocket at the change position points at the spindle (+X from the carousel centre)
-    carousel.rotation.z = -((+tcState.pocket || 1) - 1) * (2 * Math.PI / n);
+    if (!sup) {
+      const engaged = -(U.retracted - U.travel); // carousel centre with a pocket under the spindle
+      changer.position.x = -U.retracted + (engaged + U.retracted) * k;
+      // the pocket at the change position points at the spindle (+X from the carousel centre)
+      carousel.rotation.z = -((+tcState.pocket || 1) - 1) * (2 * Math.PI / n);
+    } else {
+      // the carousel turns the pocket to the hand-off; the arm turns from its park to grip, swaps 180 deg in index
+      carousel.rotation.x = ((+tcState.pocket || 1) - 1) * (2 * Math.PI / n);
+      const swap = phase === 'index' ? u : ['clamp', 'slide_out'].includes(phase) ? 1 : 0;
+      const park = Math.PI / 2, aim = Math.atan2(-d.smtc.hub[1], -d.smtc.hub[0]);
+      arm.rotation.z = park + (aim - park) * k + Math.PI * swap;
+    }
     // the holder of the tool in the spindle is not in its pocket; during release..index both are in pockets
     const inSpindle = ['release', 'index'].includes(phase) ? null : phase === 'clamp' || phase === 'slide_out' ? tcState.to : (tcState.spindle ?? tcState.to);
     pocketHolders.forEach((h, i) => { h.visible = inSpindle !== i + 1; });
@@ -494,7 +592,7 @@ export function build(travel = {}, info = {}) {
     root, dims: d, setTip, setTool, setAxes, setToolChanger,
     workOffset: () => [-tip[0], -tip[1], 0],
     toolWorld: () => [0, 0, tip[2]],
-    toolChanger: () => ({ ...tcState, slide_x: changer.position.x }),
-    parts: { base, saddle, table, head, changer, carousel, enclosure, rotary, platter, vise },
+    toolChanger: () => ({ ...tcState, slide_x: changer.position.x, arm_deg: (arm.rotation.z * 180) / Math.PI }),
+    parts: { base, saddle, table, head, changer, carousel, arm, enclosure, rotary, platter, vise },
   };
 }

@@ -1,0 +1,753 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "x-carve-1000mm",
+  "name": "Inventables X-Carve 1000mm",
+  "kind": "router",
+  "controller": "Grbl 1.1g (Inventables build 1.1g.20170629-Inventables, X-Controller)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 8000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_X_MAX_RATE 8000.0 // mm/min; the same figure is Inventables' 'Rapid rate Recommended defaults' (https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve). Not measured.",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 8000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_Y_MAX_RATE 8000.0 // mm/min; the same figure is Inventables' 'Rapid rate Recommended defaults' (https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve). Not measured.",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 500.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_Z_MAX_RATE 500.0 // mm/min; the same figure is Inventables' 'Rapid rate Recommended defaults' (https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve). Not measured.",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_X_ACCELERATION (500.0*60*60) = 500 mm/s^2 (the comment beside it says 25 mm/sec^2; the value is 500). Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "accel_y_mm_s2": {
+    "value": 500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_Y_ACCELERATION (500.0*60*60) = 500 mm/s^2 (the comment beside it says 25 mm/sec^2; the value is 500). Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "accel_z_mm_s2": {
+    "value": 50.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): DEFAULT_Z_ACCELERATION (50.0*60*60) = 50 mm/s^2 (the comment beside it says 25 mm/sec^2; the value is 50). Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_x": {
+    "value": 40.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): MICROSTEPS_XY 8 x STEP_REVS_XY 200 / MM_PER_REV_XY (2.0*20) '2mm belt pitch, 20 pulley teeth' = 40. Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_y": {
+    "value": 40.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): MICROSTEPS_XY 8 x STEP_REVS_XY 200 / MM_PER_REV_XY (2.0*20) = 40. Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_z": {
+    "value": 188.9466,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h DEFAULTS_X_CARVE_1000MM (Inventables' Grbl 1.1g release; config.h selects this block): MICROSTEPS_Z 2 x STEP_REVS_Z 200 / MM_PER_REV_Z 2.117 'ACME 3/8-12 Leadscrew' = 188.947. Firmware default, not measured.",
+    "date": "2026-12-27"
+   },
+   "travel_x_mm": {
+    "value": 750.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 750.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 65.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": null,
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "The original belt-drive Inventables X-Carve (500, 750 and 1000 mm rails; sold until Inventables sunset the belt kits), not the X-Carve Pro. Values marked 'estimated' are Inventables' published figures or its firmware's defaults, each with its source; 'default' values are typical for the kind. Nothing here is measured. Work areas are Inventables' own (archived 2018 page); Easel's machine page gives larger ones (300, 550, 800 mm), listed in docs/machines/x-carve-1000mm/SOURCES.md. The spindle changed over the years (DeWalt 611, then a Makita router), so it is a choice, not a default.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://github.com/inventables/grbl",
+   "says": "Inventables' own repo, 'Inventables X-Carve specific Grbl versions'; release v1.1g (2018-08-16): grbl.h GRBL_VERSION \"1.1g\", GRBL_VERSION_BUILD \"20170629-Inventables\". GPL-3.0 (Grbl)."
+  },
+  {
+   "field": "controller",
+   "url": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve",
+   "says": "'Electronics: X-Controller with Grbl Installed (USB)'"
+  },
+  {
+   "field": "params (work area, rapid rates)",
+   "url": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve",
+   "says": "Technical Specs, Work Area and Rapid rate, Inventables' X-Carve page archived 2018-05-22"
+  },
+  {
+   "field": "params (steps, rates, acceleration)",
+   "url": "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h",
+   "says": "DEFAULTS_X_CARVE_1000MM, the firmware's factory defaults. Nothing here is measured."
+  }
+ ],
+ "configure": {
+  "model": "X-Carve",
+  "sub": "Inventables, belt",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "500mm",
+      "title": "500 mm rails",
+      "sub": "250 x 250 mm work area",
+      "footprint_mm": [
+       250.0,
+       250.0
+      ],
+      "id": "x-carve-500mm",
+      "name": "Inventables X-Carve 500mm",
+      "short": "X-Carve 500",
+      "params": {
+       "travel_x_mm": {
+        "value": 250.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 500mm rails: 'X-axis: 250mm Y-axis: 250mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_y_mm": {
+        "value": 250.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 500mm rails: 'X-axis: 250mm Y-axis: 250mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_z_mm": {
+        "value": 65.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 500mm rails: 'X-axis: 250mm Y-axis: 250mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       }
+      },
+      "facts": [
+       {
+        "what": "machine footprint",
+        "value": "750 x 500 x 350 mm",
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Machine Footprint, 500mm rails (X includes the side board that carries the X-Controller)"
+       }
+      ]
+     },
+     {
+      "value": "750mm",
+      "title": "750 mm rails",
+      "sub": "500 x 500 mm work area",
+      "footprint_mm": [
+       500.0,
+       500.0
+      ],
+      "id": "x-carve-750mm",
+      "name": "Inventables X-Carve 750mm",
+      "short": "X-Carve 750",
+      "params": {
+       "travel_x_mm": {
+        "value": 500.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 750mm rails: 'X-axis: 500mm Y-axis: 500mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_y_mm": {
+        "value": 500.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 750mm rails: 'X-axis: 500mm Y-axis: 500mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_z_mm": {
+        "value": 65.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 750mm rails: 'X-axis: 500mm Y-axis: 500mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       }
+      },
+      "facts": [
+       {
+        "what": "machine footprint",
+        "value": "1000 x 750 x 350 mm",
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Machine Footprint, 750mm rails (X includes the side board that carries the X-Controller)"
+       }
+      ]
+     },
+     {
+      "value": "1000mm",
+      "title": "1000 mm rails",
+      "sub": "750 x 750 mm work area",
+      "footprint_mm": [
+       750.0,
+       750.0
+      ],
+      "id": "x-carve-1000mm",
+      "name": "Inventables X-Carve 1000mm",
+      "short": "X-Carve 1000",
+      "params": {
+       "travel_x_mm": {
+        "value": 750.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_y_mm": {
+        "value": 750.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       },
+       "travel_z_mm": {
+        "value": 65.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Work Area, 1000mm rails: 'X-axis: 750mm Y-axis: 750mm Z-axis: 65mm' (Inventables' own X-Carve page, archived 2018-05-22)"
+       }
+      },
+      "facts": [
+       {
+        "what": "machine footprint",
+        "value": "1250 x 1000 x 350 mm",
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Technical Specs, Machine Footprint, 1000mm rails (X includes the side board that carries the X-Controller)"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "dw611",
+      "title": "DeWalt 611 router",
+      "sub": "16,000-27,000 rpm, 1-1/4 HP",
+      "icon": "fc-router",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 27000.0,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve Spindle: 'Model: DeWalt 611 Amps: 7.0Amps Horsepower: 1-1/4HP No load speed: 16,000-27,000rpm'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 16000,
+        "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve 'No load speed: 16,000-27,000rpm'"
+       },
+       {
+        "what": "mount",
+        "value": "X-Carve DeWalt 611 Spindle Mount (SKU 30610-01) in the kit",
+        "source": "https://x-carve-instructions.inventables.com/1000mm/ Bill of Materials, DeWalt 611 Spindle and Mount: 30610-01 X-Carve DeWalt 611 Spindle Mount"
+       }
+      ]
+     },
+     {
+      "value": "makita",
+      "title": "Makita router",
+      "sub": "10,000-30,000 rpm, 800 W",
+      "icon": "fc-router",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 30000.0,
+        "source": "https://inventables.com/pages/x-carve-vs-x-carve-pro X-Carve column: 'Makita router', '1.25hp (800W)', '10,000-30,000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 800.0,
+        "source": "https://inventables.com/pages/x-carve-vs-x-carve-pro X-Carve column: '1.25hp (800W)'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 10000,
+        "source": "https://inventables.com/pages/x-carve-vs-x-carve-pro '10,000-30,000 RPM'"
+       },
+       {
+        "what": "when",
+        "value": "the router on the last belt X-Carve kits (Inventables' current comparison page)",
+        "source": "https://inventables.com/pages/x-carve-vs-x-carve-pro"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "zprobe",
+      "title": "Z-probe",
+      "sub": "Easel's machine setup",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "setup",
+        "value": "Easel's machine setup ends by enabling the z-probe and testing its continuity",
+        "source": "https://x-carve-instructions.inventables.com/1000mm/step11/ 'The last step is enabling up the z-probe.'"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "x-carve-1000mm",
+  "drive": {
+   "X": "belt",
+   "Y": "belt",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "rev_mm": {
+    "X": 40.0,
+    "Y": 40.0,
+    "Z": 2.117
+   },
+   "nut": "standard",
+   "notes": "X and Y: open-ended GT2 belts, 6.35 mm wide, fixed at the rail ends and wrapped round a 20-tooth pulley on each motor (40 mm per motor turn), with smooth idlers; the two Y motors ride on the gantry side plates, one per side; Delrin V-wheels on MakerSlide rails (1000 mm kit: two MakerSlide 1000 mm for Y, one MakerSlide Extra Wide 1000 mm for X). Z: ACME 3/8-12 lead screw (2.117 mm per turn) in a Delrin nut, turned by the Z motor through a closed GT2 80-tooth belt and 20-tooth pulleys (1:1 per the firmware's MM_PER_REV_Z). Motors: NEMA 23 steppers, 140 oz-in in the 1000 mm kit BOM, open loop: the X-Controller drives them by step and direction through four Toshiba TB6600HG drivers (schematic 32039 Rev E in Inventables' X-Controller CAD), 8 microsteps on X/Y and 2 on Z (defaults.h). Full step = 0.2 mm on X/Y, 0.0106 mm on Z.",
+   "sources": [
+    "https://inventables.com/pages/x-carve-vs-x-carve-pro",
+    "https://x-carve-instructions.inventables.com/1000mm/step1/",
+    "https://x-carve-instructions.inventables.com/1000mm/step4/",
+    "https://x-carve-instructions.inventables.com/1000mm/step2c/04leadscrew/",
+    "https://github.com/inventables/grbl/blob/v1.1g/grbl/defaults.h",
+    "https://easel.com/partners/machines/inventables-x-carve-pre2021"
+   ]
+  },
+  "controller": {
+   "family": "grbl11",
+   "variant": "inventables-grbl",
+   "version": "1.1g.20170629-Inventables",
+   "banner": "Grbl 1.1g ['$' for help]",
+   "build_info": "[VER:1.1g.20170629-Inventables:]",
+   "options": "[OPT:VMP+,15,128]",
+   "opt": "VMP+",
+   "baud": 115200,
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "line_chars": 80,
+   "board": "X-Controller (ATmega328P, CPU_MAP_ATMEGA328P), USB",
+   "settings": {
+    "$0": 10,
+    "$1": 255,
+    "$2": 0,
+    "$3": 3,
+    "$4": 0,
+    "$5": 0,
+    "$6": 0,
+    "$10": 1,
+    "$11": 0.02,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 1,
+    "$23": 3,
+    "$24": 25.0,
+    "$25": 750.0,
+    "$26": 250,
+    "$27": 1.0,
+    "$30": 12000.0,
+    "$31": 0.0,
+    "$32": 0,
+    "$100": 40.0,
+    "$101": 40.0,
+    "$102": 188.9466,
+    "$110": 8000.0,
+    "$111": 8000.0,
+    "$112": 500.0,
+    "$120": 500.0,
+    "$121": 500.0,
+    "$122": 50.0,
+    "$130": 740.0,
+    "$131": 790.0,
+    "$132": 100.0
+   },
+   "status_buffer_field": false,
+   "homing": {
+    "cycle": [
+     "Z",
+     "XY"
+    ],
+    "dir_mask": 3,
+    "corner": "front-left-top",
+    "mpos_after": [
+     -739.0,
+     -789.0,
+     -1.0
+    ],
+    "pulloff_mm": 1.0,
+    "notes": "Corner from $23=3 (X and Y home toward their negative ends, Z up); the guide puts the Y switch on the left gantry plate and the X switch on the carriage, but does not say which end each one strikes."
+   },
+   "safety_door": {
+    "input": "the feed-hold pin (ENABLE_SAFETY_DOOR_INPUT_PIN; cpu_map.h CONTROL_SAFETY_DOOR_BIT = Uno A1, shared with feed hold)",
+    "realtime": "0x84",
+    "spindle_stops": true,
+    "parking": {
+     "axis": "Z",
+     "target_mpos_mm": -5.0,
+     "pullout_mm": 5.0,
+     "pullout_rate_mm_min": 100.0,
+     "rate_mm_min": 500.0,
+     "spindle_restart_delay_s": 1.0
+    }
+   },
+   "sim_class": "controllers.sim_grbl_xcarve.XCarveSim",
+   "source": "https://github.com/inventables/grbl release v1.1g (2018-08-16, Inventables' 'X-Carve specific Grbl versions'): grbl.h GRBL_VERSION \"1.1g\", GRBL_VERSION_BUILD \"20170629-Inventables\"; config.h DEFAULTS_X_CARVE_1000MM, CPU_MAP_ATMEGA328P, BAUD_RATE 115200, ENABLE_M7, ENABLE_SAFETY_DOOR_INPUT_PIN, PARKING_ENABLE; defaults.h; report.c; planner.h; serial.h. Easel's page names the same release: 'GRBL 1.1g, Inventables' fork for the X-Controller' (https://easel.com/partners/machines/inventables-x-carve-pre2021)."
+  },
+  "spindle": {
+   "kind": "router",
+   "model": "DeWalt 611",
+   "rpm": [
+    16000,
+    27000
+   ],
+   "power_w": null,
+   "dial": null,
+   "control": "manual: Easel's machine setup says to choose 'Manual' spindle control (https://x-carve-instructions.inventables.com/1000mm/step11/); $30=12000 is the firmware's PWM scale only",
+   "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve 'DeWalt 611 ... 1-1/4HP No load speed: 16,000-27,000rpm' (the Makita router of later kits is the configure option)"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": null,
+   "top_z_mm": null,
+   "notes": "MDF waste board with M5 threaded inserts on a 12 x 12 grid (1000 mm kit, 144 inserts) on five 20 x 20 mm extrusions; sizes in the 3D model are from Inventables' CAD (see SOURCES.md).",
+   "source": "https://x-carve-instructions.inventables.com/1000mm/step1/"
+  },
+  "errors": {
+   "accuracy_mm": {
+    "value": 0.13,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "https://web.archive.org/web/20180522155114/https://www.inventables.com/technologies/x-carve 'A properly tuned and calibrated machine should get to a resolution of ~0.075mm to 0.13mm.'; https://inventables.com/pages/x-carve-vs-x-carve-pro 'Accuracy ~.005 in.' (no test method given)"
+   },
+   "X.full_step_mm": {
+    "value": 0.2,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "defaults.h: 2 mm pitch x 20 teeth / 200 steps per rev"
+   },
+   "Y.full_step_mm": {
+    "value": 0.2,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "defaults.h: 2 mm pitch x 20 teeth / 200 steps per rev"
+   },
+   "Z.full_step_mm": {
+    "value": 0.010585,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "defaults.h: 2.117 mm per turn / 200 steps per rev"
+   }
+  },
+  "missing": [
+   "belt stretch, lost motion, stiffness, squareness: no public measurement of a stock belt X-Carve found",
+   "Z axis mechanical travel (only the 65 mm work-area Z is published; the firmware's $132 is 100 mm)",
+   "firmware travel for the 750 mm rails (defaults.h has 500 mm and 1000 mm blocks only)",
+   "the current set on the X-Controller's TB6600HG drivers",
+   "spindle dial to rpm maps for the DeWalt 611 and the Makita router (Inventables publishes none)"
+  ],
+  "assumptions": {
+   "$22": "1: homing on. The firmware default is 0; Easel's machine setup asks 'Does your machine have homing switches?' and the 1000 mm kit BOM includes the Home Switch Kit (https://x-carve-instructions.inventables.com/1000mm/step11/).",
+   "travel": "a size's work area from Inventables' page sets the simulated travel; the 1000 mm firmware $130/$131 (740/790 mm) are kept as $$ reports them"
+  }
+ }
+}

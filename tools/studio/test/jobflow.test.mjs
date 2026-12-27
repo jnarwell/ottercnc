@@ -243,7 +243,7 @@ test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut u
   assert.ok(order.includes('pk_102'), 'a tool from the shop library asks which pocket it is in');
   assert.ok(!order.includes('pk_T6'), 'a tool read from the control is already its pocket');
   assert.ok(order.indexOf('pk_102') < order.indexOf('tool') && order.indexOf('tool') < order.indexOf('post'), 'asked before the program is written');
-  assert.match(f.steps.find(s => s.id === 'pk_102').title, /^Which pocket is the 1\/8" .*flat in\?$/, 'the cutter, not T102: on a Haas T is the pocket');
+  assert.match(f.steps.find(s => s.id === 'pk_102').title, /^Which T number is the 1\/8" .*flat\?$/, 'the cutter, not T102; and no pocket is assumed (a TM-1 has no changer)');
   f.steps.find(s => s.id === 'pk_102').onNext({ pk_102: '7' });
   assert.deepEqual(pockets, { 102: 7 });
   assert.equal(jobSetupFlow(app, S).state.pk_102, 7, 'set up again: the pocket given before is filled in');

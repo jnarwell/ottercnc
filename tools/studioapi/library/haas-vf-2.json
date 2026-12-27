@@ -366,7 +366,7 @@
   }
  },
  "equipment": [],
- "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Standard VF-2 (8100 rpm inline spindle), not the VF-2SS. Max cutting feed 650 in/min / 16.5 m/min is published but has no profile key. haascnc.com machine pages refused automated reads; the figures are from Haas Automation UK's VF-2 page and Haas's VF Series Small flyer. Models VF-1 to VF-4 and VF-2SS, spindle options and WIPS: the configure block (studioapi/configure.py), read 2026-12-24 from haas.co.uk and Haas's spindle torque-chart binder (2020).",
+ "notes": "Preset from the manufacturer's published specifications (read 2026-12-21). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Standard VF-2 (8100 rpm inline spindle), not the VF-2SS. Max cutting feed 650 in/min / 16.5 m/min is published but has no profile key. haascnc.com machine pages refused automated reads; the figures are from Haas Automation UK's VF-2 page and Haas's VF Series Small flyer. Models VF-1 to VF-4 and VF-2SS, spindle options and WIPS: the configure block (studioapi/configure.py), read 2026-12-24 from haas.co.uk and Haas's spindle torque-chart binder (2020). VF-2YT added and each size's own table, spindle and changer (its option's sim block) read 2026-12-27 from haas.co.uk and Haas's layout drawings (docs/machines/haas-vf-2/SOURCES.md).",
  "sources": [
   {
    "field": "controller",
@@ -418,6 +418,27 @@
        "max_rate_z_mm_min": {
         "value": 25400.0,
         "source": "https://www.haas.co.uk/machines/vf-1/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         660,
+         356
+        ],
+        "nose_top_z_mm": -609.6,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 125.0,
+        "max_load_kg": 1361,
+        "nose_to_table_mm": [
+         102,
+         610
+        ],
+        "floor_to_table_mm": 866,
+        "source": "https://www.haas.co.uk/machines/vf-1/ (read 2026-12-27): Table 26 x 14 in / 660 x 356 mm, T-slot 5/8 in / 16 mm, centre distance 4.92 in / 125.0 mm, 3 T-slots, 3000 lb / 1361 kg, spindle nose to table 4-24 in / 102-610 mm. Haas Machine Layout Drawing VF-1, 11/9/2021, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-1-mld_11_2021.pdf (read 2026-12-27) p. 3: table height 2'-11\" / 866 mm."
        }
       }
      },
@@ -495,6 +516,177 @@
         "value": 35600.0,
         "source": "https://www.haas.co.uk/machines/vf-2ss/ FEEDRATES Rapids on X/Y/Z 1400 in/min / 35.6 m/min"
        }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         914,
+         356
+        ],
+        "nose_top_z_mm": -609.6,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 125.0,
+        "max_load_kg": 680,
+        "nose_to_table_mm": [
+         102,
+         610
+        ],
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ (read 2026-12-27): Table 36 x 14 in / 914 x 356 mm, T-slot 5/8 in / 16 mm, centre distance 4.92 in / 125.0 mm, 3 T-slots, Max Weight on Table 1500 lb / 680 kg, spindle nose to table 4-24 in / 102-610 mm."
+       },
+       "spindle": {
+        "kind": "spindle",
+        "rpm": [
+         0,
+         12000
+        ],
+        "power_w": 22400,
+        "dial": [],
+        "torque_nm": {
+         "value": 122,
+         "at_rpm": 2000
+        },
+        "taper": "CT or BT 40",
+        "drive": "inline direct-drive",
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ (read 2026-12-27): SPINDLE Max Rating 30 hp / 22.4 kW, Max Speed 12000 rpm, Max Torque 90 ft-lb / 122 Nm @ 2000 rpm, Inline Direct-Drive, BT or CT 40; SPINDLE (OPT) 15000 rpm"
+       },
+       "tool_changer": {
+        "kind": "side_mount",
+        "pockets": 30,
+        "plus_spindle": 1,
+        "change_s": 1.6,
+        "chip_to_chip_s": 2.2,
+        "max_tool_dia_mm": 76,
+        "max_tool_dia_adjacent_empty_mm": 127,
+        "max_tool_len_mm": 279,
+        "max_tool_kg": 5.4,
+        "arm_tool_circle_mm": 530,
+        "arm_hub_from_spindle_mm": [
+         -256,
+         69
+        ],
+        "tool_changer_top_mm": 2190,
+        "pocket_circle_mm": 641,
+        "pocket_pitch_deg": 12,
+        "source": "https://www.haas.co.uk/machines/vf-2ss/ (read 2026-12-27): TOOL CHANGER Type SMTC, Capacity 30+1, Max Tool Diameter (full) 3 in / 76 mm, (adjacent empty) 5 in, Max Tool Length (from gage line) 11 in / 279 mm, Max Tool Weight 12 lb (the page's metric column says 5 kg), Tool-to-Tool (avg) 1.6 sec, Chip-to-Chip (avg) 2.2 sec. Haas Machine Layout Drawing VF-2/VF-2SS/VF-2TR, 1/17/2023, copy at https://shop.phillipscorp.com/cdn/shop/files/vf-2_mld__1.pdf (read 2026-12-26) p. 6: TOOL CL ARC 20.9 in / 530 mm, arm hub 10.07 in / 256 mm left of and 2.7 in / 69 mm behind the spindle; p. 1: 30-SMTC HEIGHT 86.2 in / 2190 mm. pocket_circle_mm and pocket_pitch_deg are NOT on the VF-2 drawing: taken from Haas Machine Layout Drawing SUPER MINI MILL, 1/10/2024, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/sminimill_mld_01_2024.pdf (read 2026-12-26, docs/machines/haas-mini-mill/SOURCES.md) p. 5 (641 mm, 12 deg), whose 30+1 SMTC has the same 530 mm arm and 256 / 69 mm hub."
+       },
+       "errors": {
+        "lost_motion_x_um": {
+         "value": 5.08,
+         "unit": "um",
+         "kind": "vendor",
+         "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 21: jog .010 and back, 'The dial indicator should read zero (0) +/- .0001 ... TOTAL DEVIATION BETWEEN THE DIAL INDICATOR AND THE CONTROL PANEL DISPLAY SHOULD NOT EXCEED .0002' (0.0002 in = 5.08 um). An acceptance limit (upper bound) for the VF series, not a measurement of one machine."
+        },
+        "lost_motion_y_um": {
+         "value": 5.08,
+         "unit": "um",
+         "kind": "vendor",
+         "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 22, the same check and limit on Y."
+        },
+        "max_cut_mm_min": {
+         "value": 21158,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/vf-2ss/ (read 2026-12-27) Max Cutting 833 in/min / 21.2 m/min"
+        },
+        "rotary_backlash_arcsec": {
+         "value": 30,
+         "unit": "arcsec",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Backlash 30 arc-sec"
+        },
+        "rotary_accuracy_arcsec": {
+         "value": 15,
+         "unit": "arcsec",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Accuracy (+/-) 15 arc-sec"
+        },
+        "rotary_repeat_arcsec": {
+         "value": 10,
+         "unit": "arcsec",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) Repeatability 10 arc-sec"
+        },
+        "thermal_screw_growth": {
+         "value": null,
+         "unit": "",
+         "kind": "vendor",
+         "source": "Haas VF-Series Service Manual 96-8100 rev C, June 2001, https://www.haascnc.com/content/dam/haascnc/en/service/manual/service/english---vf-series-service-manual---2001.pdf (read 2026-12-26) p. 20 Thermal Growth: 'As the machine warms up, the leadscrews expand in all three linear axes ... The leadscrew will always expand away from the motor end.' Direction only; no magnitude published, so the core uses the ball-screw typical value."
+        }
+       },
+       "missing": [
+        "servo following-error limit (Parameter 9 MAX ERROR is in encoder steps; no VF-2 value published)",
+        "ball screw diameter and pitch",
+        "ballbar circularity for a VF-2 (none public found)",
+        "frame stiffness",
+        "axis acceleration for today's VF-2",
+        "the VF-2SS's own lost-motion limit (the VF-series service manual's limit is kept)"
+       ],
+       "assumptions": {
+        "changer_phases": "the 1.6 s side-mount tool-to-tool reported as the same five phases as the umbrella (controllers/haas_model.py): no public source times the arm's steps",
+        "smtc_pocket_circle": "the 30+1 carousel's pocket circle and pitch are the Super Mini Mill's (641 mm, 12 deg): the VF-2 drawing gives the arm and hub, which match the Super Mini Mill's, but not the pocket circle"
+       }
+      }
+     },
+     {
+      "value": "vf-2yt",
+      "title": "VF-2YT",
+      "sub": "30\" x 20\" x 20\"",
+      "footprint_mm": [
+       762.0,
+       508.0
+      ],
+      "id": "haas-vf-2yt",
+      "name": "Haas VF-2YT",
+      "short": "Haas VF-2YT",
+      "params": {
+       "travel_x_mm": {
+        "value": 762.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ TRAVELS X 30\" / 762 mm, Y 20\" / 508 mm, Z 20\" / 508 mm"
+       },
+       "travel_y_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ TRAVELS X 30\" / 762 mm, Y 20\" / 508 mm, Z 20\" / 508 mm"
+       },
+       "travel_z_mm": {
+        "value": 508.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ TRAVELS X 30\" / 762 mm, Y 20\" / 508 mm, Z 20\" / 508 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 25400.0,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         914,
+         457
+        ],
+        "nose_top_z_mm": -609.6,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 125.0,
+        "max_load_kg": 1361,
+        "nose_to_table_mm": [
+         102,
+         610
+        ],
+        "floor_to_table_mm": 889,
+        "source": "https://www.haas.co.uk/machines/vf-2yt/ (read 2026-12-27): Table 36 x 18 in / 914 x 457 mm, T-slot 5/8 in / 16 mm, centre distance 4.92 in / 125 mm, 3 T-slots, 3000 lb / 1361 kg, spindle nose to table 4-24 in / 102-610 mm. Haas UK, MLD-VF-2YT_2SSYT Rev B (March 2016), https://www.haas.co.uk/wp-content/uploads/2019/10/VF-2YT_Dimensions.pdf (read 2026-12-27) p. 1: table height 35 in / 889 mm."
+       }
       }
      },
      {
@@ -532,6 +724,27 @@
        "max_rate_z_mm_min": {
         "value": 25400.0,
         "source": "https://www.haas.co.uk/machines/vf-3/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
+       }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         1219,
+         457
+        ],
+        "nose_top_z_mm": -741.7,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 5,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 80.0,
+        "max_load_kg": 1588,
+        "nose_to_table_mm": [
+         107,
+         742
+        ],
+        "floor_to_table_mm": 940,
+        "source": "https://www.haas.co.uk/machines/vf-3/ (read 2026-12-27): Table 48 x 18 in / 1219 x 457 mm, T-slot 5/8 in / 16 mm, centre distance 3.15 in / 80.0 mm, 5 T-slots, 3,500 lb / 1,588 kg, spindle nose to table 4.2-29.2 in / 107-742 mm. TABLE HEIGHT 37 in / 940 mm: ASSUMED the VF-4's (Haas Machine Layout Drawing VF-4/4SS 1/2022, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-4_4ss_mld_01_2022.pdf (read 2026-12-27) p. 3; same nose-to-table range and table width): no VF-3 drawing with a table height was read from Haas."
        }
       }
      },
@@ -571,6 +784,27 @@
         "value": 25400.0,
         "source": "https://www.haas.co.uk/machines/vf-4/ FEEDRATES Rapids on X/Y/Z 1000 in/min / 25.4 m/min"
        }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         1321,
+         457
+        ],
+        "nose_top_z_mm": -741.7,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 5,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 80.0,
+        "max_load_kg": 1588,
+        "nose_to_table_mm": [
+         107,
+         742
+        ],
+        "floor_to_table_mm": 940,
+        "source": "https://www.haas.co.uk/machines/vf-4/ (read 2026-12-27): table 52 x 18 in / 1321 x 457 mm, T-slot 5/8 in / 16 mm, centre distance 3.15 in / 80.0 mm, 5 T-slots, 3500 lb / 1588 kg (the page prints the table rows under its SPINDLE heading), spindle nose to table 4.2-29.2 in / 107-742 mm. Haas Machine Layout Drawing VF-4_4SS, 1/17/2022, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/vf-4_4ss_mld_01_2022.pdf (read 2026-12-27) p. 3: STANDARD TABLE HEIGHT 37 in / 940 mm."
+       }
       }
      }
     ]
@@ -597,6 +831,7 @@
        "size": [
         "vf-1",
         "vf-2",
+        "vf-2yt",
         "vf-3",
         "vf-4"
        ]
@@ -620,6 +855,7 @@
        "size": [
         "vf-1",
         "vf-2",
+        "vf-2yt",
         "vf-3",
         "vf-4"
        ]

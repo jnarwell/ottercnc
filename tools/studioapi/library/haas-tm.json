@@ -1,0 +1,995 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "haas-tm",
+  "name": "Haas TM-1",
+  "kind": "mill",
+  "controller": "Haas control",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on X 200 in/min / 5.1 m/min",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on Y 200 in/min / 5.1 m/min",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on Z 200 in/min / 5.1 m/min",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_y_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_z_mm_s2": {
+    "value": 150.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_x": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_y": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_z": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "travel_x_mm": {
+    "value": 762.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 406.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 406.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {},
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 3,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.002
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": 5600.0,
+    "unit": "W",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) SPINDLE Max Rating 7.5 hp / 5.6 kW",
+    "date": "2026-12-27"
+   },
+   "spindle_max_rpm": {
+    "value": 4000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) SPINDLE Max Speed 4000 rpm",
+    "date": "2026-12-27"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from Haas's published specifications for the Toolroom Mills, read 2026-12-27 on haas.co.uk, Haas's 2026-07 Model Guide and Haas's Machine Layout Drawings TM-1/1P (3/15/2022) and TM-2/TM-2P (3/6/2023). Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Sizes: TM-1 and TM-2 (no tool changer), TM-1P and TM-2P (10-pocket umbrella). Y travel is 16 in as Haas's current pages and Model Guide give it; Haas's 2018 flyer and the 2022 TM-1 drawing still show the older 12 in. Not here: the TM-0, TM-3 and the -EDU versions.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://www.haas.co.uk/machines/tm-1/",
+   "says": "User-friendly Haas control; HaasConnect remote monitoring"
+  }
+ ],
+ "configure": {
+  "model": "Haas TM",
+  "sub": "Toolroom mill",
+  "axes": [
+   {
+    "key": "size",
+    "title": "Which model is it?",
+    "line": "The P models add the 10-pocket tool changer, the 6,000 rpm spindle and twice the rapids; the TM-2 has 10 in more X.",
+    "options": [
+     {
+      "value": "tm-1",
+      "title": "TM-1",
+      "sub": "30\" x 16\" x 16\", no changer",
+      "footprint_mm": [
+       762.0,
+       406.0
+      ],
+      "id": "haas-tm",
+      "name": "Haas TM-1",
+      "short": "Haas TM-1",
+      "params": {
+       "travel_x_mm": {
+        "value": 762.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)"
+       },
+       "travel_z_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 30\" x 16\" x 16\" (xyz)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       }
+      }
+     },
+     {
+      "value": "tm-1p",
+      "title": "TM-1P",
+      "sub": "30\" x 16\" x 16\", 10-pocket",
+      "footprint_mm": [
+       762.0,
+       406.0
+      ],
+      "id": "haas-tm-1p",
+      "name": "Haas TM-1P",
+      "short": "Haas TM-1P",
+      "params": {
+       "travel_x_mm": {
+        "value": 762.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1P 30\" x 16\" x 16\" (xyz)"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1P 30\" x 16\" x 16\" (xyz)"
+       },
+       "travel_z_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) TRAVELS X 30\" / 762 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1P 30\" x 16\" x 16\" (xyz)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "spindle_max_rpm": {
+        "value": 6000.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) SPINDLE Max Speed 6000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 5600.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) SPINDLE Max Rating 7.5 hp / 5.6 kW"
+       }
+      },
+      "sim": {
+       "spindle": {
+        "kind": "spindle",
+        "rpm": [
+         0,
+         6000.0
+        ],
+        "power_w": 5600,
+        "dial": [],
+        "torque_nm": {
+         "value": 45,
+         "at_rpm": 1200
+        },
+        "taper": "CT or BT 40",
+        "drive": "direct speed, belt drive",
+        "lubrication": "grease packed",
+        "cooling": "air cooled",
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27): SPINDLE Max Rating 7.5 hp / 5.6 kW, Max Speed 6000 rpm, Max Torque 33 ft-lb / 45 Nm @ 1200 rpm, Direct Speed Belt Drive, BT or CT 40, Grease packed, Air Cooled"
+       },
+       "tool_changer": {
+        "kind": "umbrella",
+        "pockets": 10,
+        "change_s": 5.7,
+        "chip_to_chip_s": 6.5,
+        "max_tool_dia_mm": 89,
+        "max_tool_kg": 5.4,
+        "pocket_circle_mm": 384,
+        "umbrella_travel_mm": 203,
+        "retracted_center_from_spindle_mm": 395,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27): TOOL CHANGER Type Carousel, Capacity 10, Max Tool Diameter (full) 3.5\" / 89 mm, Max Tool Weight 12 lb / 5.4 kg, Tool-to-Tool (avg) 5.7 sec, Chip-to-Chip (avg) 6.5 sec. Haas Machine Layout Drawing TM-1/1P, 3/15/2022, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/tm-1_1p_mld_03_2022.pdf (read 2026-12-27) p. 4: 10-pocket umbrella centre 15.6 in / 395 mm from the spindle; p. 5: umbrella travel 8 in / 203 mm. pocket_circle_mm = 2 x (395 - 203) = 384: derived, the drawing does not print it."
+       },
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         1213,
+         267
+        ],
+        "nose_top_z_mm": -508.0,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 101.6,
+        "max_load_kg": 159,
+        "nose_to_table_mm": [
+         102,
+         508
+        ],
+        "floor_to_table_mm": 880,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27): Table Length 47.75\" / 1213 mm, Width 10.5\" / 267 mm, T-Slot Width 5/8\" / 16 mm, T-Slot Center Distance 4.00\" / 101.6 mm, 3 T-slots, Max Weight on Table 350 lb / 159 kg (as printed on the TM-1P page; the TM-1, TM-2 and TM-2P pages print 1000 lb / 454 kg), spindle nose to table 4-20 in / 102-508 mm. Haas Machine Layout Drawing TM-1/1P, 3/15/2022, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/tm-1_1p_mld_03_2022.pdf (read 2026-12-27) p. 3: TO TABLE SURFACE 2'-11\" / 880 mm."
+       },
+       "errors": {
+        "max_cut_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) Max Cutting 400 in/min / 10.2 m/min"
+        }
+       },
+       "axes": {
+        "max_rate_x_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on X 400 in/min / 10.2 m/min"
+        },
+        "max_rate_y_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on Y 400 in/min / 10.2 m/min"
+        },
+        "max_rate_z_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) FEEDRATES Rapids on Z 400 in/min / 10.2 m/min"
+        }
+       }
+      }
+     },
+     {
+      "value": "tm-2",
+      "title": "TM-2",
+      "sub": "40\" x 16\" x 16\", no changer",
+      "footprint_mm": [
+       1016.0,
+       406.0
+      ],
+      "id": "haas-tm-2",
+      "name": "Haas TM-2",
+      "short": "Haas TM-2",
+      "params": {
+       "travel_x_mm": {
+        "value": 1016.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2 40\" x 16\" x 16\" (xyz)"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2 40\" x 16\" x 16\" (xyz)"
+       },
+       "travel_z_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2 40\" x 16\" x 16\" (xyz)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 5080.0,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 200 in/min / 5.1 m/min"
+       }
+      },
+      "sim": {
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         1467,
+         267
+        ],
+        "nose_top_z_mm": -508.0,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 101.6,
+        "max_load_kg": 454,
+        "nose_to_table_mm": [
+         102,
+         508
+        ],
+        "floor_to_table_mm": 880,
+        "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27): Table Length 57.75\" / 1467 mm, Width 10.5\" / 267 mm, T-Slot Width 5/8\" / 16 mm, T-Slot Center Distance 4.00\" / 101.6 mm, 3 T-slots, Max Weight on Table 1000 lb / 454 kg, spindle nose to table 4-20 in / 102-508 mm. Haas Machine Layout Drawing TM-2/TM-2P, 3/6/2023, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/TM_2_2P_3_2023.pdf (read 2026-12-27) p. 3: TO TABLE SURFACE 2'-11\" / 880 mm."
+       },
+       "errors": {
+        "max_cut_mm_min": {
+         "value": 5080.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) Max Cutting 200 in/min / 5.1 m/min"
+        }
+       },
+       "axes": {
+        "max_rate_x_mm_min": {
+         "value": 5080.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on X 200 in/min / 5.1 m/min"
+        },
+        "max_rate_y_mm_min": {
+         "value": 5080.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on Y 200 in/min / 5.1 m/min"
+        },
+        "max_rate_z_mm_min": {
+         "value": 5080.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2/ (read 2026-12-27) FEEDRATES Rapids on Z 200 in/min / 5.1 m/min"
+        }
+       }
+      }
+     },
+     {
+      "value": "tm-2p",
+      "title": "TM-2P",
+      "sub": "40\" x 16\" x 16\", 10-pocket",
+      "footprint_mm": [
+       1016.0,
+       406.0
+      ],
+      "id": "haas-tm-2p",
+      "name": "Haas TM-2P",
+      "short": "Haas TM-2P",
+      "params": {
+       "travel_x_mm": {
+        "value": 1016.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2P 40\" x 16\" x 16\" (xyz)"
+       },
+       "travel_y_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2P 40\" x 16\" x 16\" (xyz)"
+       },
+       "travel_z_mm": {
+        "value": 406.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) TRAVELS X 40\" / 1016 mm, Y 16\" / 406 mm, Z 16\" / 406 mm; Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-2P 40\" x 16\" x 16\" (xyz)"
+       },
+       "max_rate_x_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "max_rate_y_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "max_rate_z_mm_min": {
+        "value": 10160.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on X/Y/Z 400 in/min / 10.2 m/min"
+       },
+       "spindle_max_rpm": {
+        "value": 6000.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) SPINDLE Max Speed 6000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 5600.0,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) SPINDLE Max Rating 7.5 hp / 5.6 kW"
+       }
+      },
+      "sim": {
+       "spindle": {
+        "kind": "spindle",
+        "rpm": [
+         0,
+         6000.0
+        ],
+        "power_w": 5600,
+        "dial": [],
+        "torque_nm": {
+         "value": 45,
+         "at_rpm": 1200
+        },
+        "taper": "CT or BT 40",
+        "drive": "direct speed, belt drive",
+        "lubrication": "grease packed",
+        "cooling": "air cooled",
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27): SPINDLE Max Rating 7.5 hp / 5.6 kW, Max Speed 6000 rpm, Max Torque 33 ft-lb / 45 Nm @ 1200 rpm, Direct Speed Belt Drive, BT or CT 40, Grease packed, Air Cooled"
+       },
+       "tool_changer": {
+        "kind": "umbrella",
+        "pockets": 10,
+        "change_s": 5.7,
+        "chip_to_chip_s": 6.5,
+        "max_tool_dia_mm": 89,
+        "max_tool_kg": 5.4,
+        "pocket_circle_mm": 384,
+        "umbrella_travel_mm": 203,
+        "retracted_center_from_spindle_mm": 395,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27): TOOL CHANGER Type Carousel, Capacity 10, Max Tool Diameter (full) 3.5\" / 89 mm, Max Tool Weight 12 lb / 5.4 kg, Tool-to-Tool (avg) 5.7 sec, Chip-to-Chip (avg) 6.5 sec. Haas Machine Layout Drawing TM-2/TM-2P, 3/6/2023, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/TM_2_2P_3_2023.pdf (read 2026-12-27) p. 4: 10-pocket umbrella centre 15.6 in / 395 mm from the spindle; p. 5: umbrella travel 8 in / 203 mm. pocket_circle_mm = 2 x (395 - 203) = 384: derived, the drawing does not print it."
+       },
+       "bed": {
+        "kind": "t_slot_table",
+        "size_mm": [
+         1467,
+         267
+        ],
+        "nose_top_z_mm": -508.0,
+        "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+        "slots": 3,
+        "slot_w_mm": 16,
+        "slot_pitch_mm": 101.6,
+        "max_load_kg": 454,
+        "nose_to_table_mm": [
+         102,
+         508
+        ],
+        "floor_to_table_mm": 880,
+        "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27): Table Length 57.75\" / 1467 mm, Width 10.5\" / 267 mm, T-Slot Width 5/8\" / 16 mm, T-Slot Center Distance 4.00\" / 101.6 mm, 3 T-slots, Max Weight on Table 1000 lb / 454 kg, spindle nose to table 4-20 in / 102-508 mm. Haas Machine Layout Drawing TM-2/TM-2P, 3/6/2023, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/TM_2_2P_3_2023.pdf (read 2026-12-27) p. 3: TO TABLE SURFACE 2'-11\" / 880 mm."
+       },
+       "errors": {
+        "max_cut_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) Max Cutting 400 in/min / 10.2 m/min"
+        }
+       },
+       "axes": {
+        "max_rate_x_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on X 400 in/min / 10.2 m/min"
+        },
+        "max_rate_y_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on Y 400 in/min / 10.2 m/min"
+        },
+        "max_rate_z_mm_min": {
+         "value": 10160.0,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haas.co.uk/machines/tm-2p/ (read 2026-12-27) FEEDRATES Rapids on Z 400 in/min / 10.2 m/min"
+        }
+       },
+       "options": {
+        "tc20": {
+         "tool_changer": {
+          "kind": "umbrella",
+          "pockets": 20,
+          "change_s": 5.7,
+          "chip_to_chip_s": 6.5,
+          "max_tool_dia_mm": 89,
+          "max_tool_kg": 5.4,
+          "pocket_circle_mm": 582,
+          "umbrella_travel_mm": 229,
+          "retracted_center_from_spindle_mm": 520,
+          "source": "Haas Vertical Mills: Toolroom Series flyer V20180208, https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/toolroom/assets/Vertical_ToolroomSeries.pdf (read 2026-12-27): OPTIONAL 20-Station Carousel (TM-2P/3P). Haas Machine Layout Drawing TM-2/TM-2P, 3/6/2023, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/TM_2_2P_3_2023.pdf (read 2026-12-27) p. 4: 20-pocket umbrella centre 20.5 in / 520 mm from the spindle; p. 5: 9 in / 229 mm travel, 11.5 in / 291 mm pocket radius. change_s and chip_to_chip_s are ASSUMED the 10-pocket's (5.7 / 6.5 s): no source times the 20-pocket on a TM."
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "defaults_when": [
+     {
+      "when": {
+       "size": [
+        "tm-1p",
+        "tm-2p"
+       ]
+      },
+      "value": "6k"
+     }
+    ],
+    "default": "4k",
+    "options": [
+     {
+      "value": "4k",
+      "title": "4,000 rpm",
+      "sub": "Standard on the TM, 7.5 hp",
+      "when": {
+       "size": [
+        "tm-1",
+        "tm-2"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 4000.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) SPINDLE Max Speed 4000 rpm (the same on the TM-2 page)"
+       },
+       "spindle_power_w": {
+        "value": 5600.0,
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) SPINDLE Max Rating 7.5 hp / 5.6 kW"
+       }
+      }
+     },
+     {
+      "value": "6k",
+      "title": "6,000 rpm",
+      "sub": "Standard on the TM-P, 7.5 hp",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 6000.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) SPINDLE Max Speed 6000 rpm; Haas Vertical Mills: Toolroom Series flyer V20180208, https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/toolroom/assets/Vertical_ToolroomSeries.pdf (read 2026-12-27): 6000-rpm, Belt Drive standard (TM-P), optional (TM)"
+       },
+       "spindle_power_w": {
+        "value": 5600.0,
+        "source": "https://www.haas.co.uk/machines/tm-1p/ (read 2026-12-27) SPINDLE Max Rating 7.5 hp / 5.6 kW"
+       }
+      }
+     },
+     {
+      "value": "10k",
+      "title": "10,000 rpm",
+      "sub": "Belt-drive option",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "Haas Vertical Mills: Toolroom Series flyer V20180208, https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/toolroom/assets/Vertical_ToolroomSeries.pdf (read 2026-12-27): OPTIONAL 10,000-rpm, Belt Drive, Greased (All)"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "wips",
+      "title": "WIPS",
+      "sub": "Spindle probe and tool setter",
+      "icon": "fc-setter",
+      "probe": "probe-and-setter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "WIPS Wireless Intuitive Probing System",
+        "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) describes the Haas Wireless Intuitive Probing System (WIPS) for the Toolroom Mill"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "haas-tm",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "servo",
+   "notes": "ASSUMED brushless servos on ball screws as the VF series: the flyer says Haas uses 'common components across all Haas machine tools' (Haas Vertical Mills: Toolroom Series flyer V20180208, https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/toolroom/assets/Vertical_ToolroomSeries.pdf (read 2026-12-27)); the TM pages publish thrust only: Max Thrust X, Y, Z 2000 lb / 8896 N (https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27)). Screw size, pitch and grade not published."
+  },
+  "controller": {
+   "family": "haas_ngc",
+   "settings": {
+    "143": {
+     "value": 5051,
+     "meaning": "Machine Data Collection port; 0 = off",
+     "source": "Haas Mill NGC Operator's Manual 2020, https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf 9.2.11 and Setting 143 (the same NGC control as the VF-2; the TM pages list the Haas control's standard features)"
+    },
+    "9": {
+     "value": 0,
+     "meaning": "Dimensioning (0 inch / 1 mm)",
+     "source": "ASSUMED coding, controllers/haas_proto.py SETTING_UNITS"
+    }
+   },
+   "mtconnect_port": 8082,
+   "mdc_max_clients": 2,
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "simulator": "tools/controllers/haas_sim.py with this preset's numbers (haas_sim.spec_from_sim)",
+   "source": "The Haas Control (NGC) as on the VF-2: https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) lists the user-friendly Haas control, HaasConnect remote monitoring, 1 GB program memory, Ethernet interface; the 2018 flyer's Haas Control column (HaasConnect, Ethernet). MDC and macro behaviour: the NGC operator's manual 2020 (docs/machines/haas-vf-2/SOURCES.md)."
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    0,
+    4000.0
+   ],
+   "power_w": 5600,
+   "dial": [],
+   "torque_nm": {
+    "value": 45,
+    "at_rpm": 1200
+   },
+   "taper": "CT or BT 40",
+   "drive": "direct speed, belt drive",
+   "lubrication": "grease packed",
+   "cooling": "air cooled",
+   "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27): SPINDLE Max Rating 7.5 hp / 5.6 kW, Max Speed 4000 rpm, Max Torque 33 ft-lb / 45 Nm @ 1200 rpm, Direct Speed Belt Drive, BT or CT 40, Grease packed, Air Cooled"
+  },
+  "tool_changer": {
+   "kind": "manual",
+   "pockets": 0,
+   "source": "Haas Model Guide 2026-07 (US-EN), https://www.haascnc.com/content/dam/haascnc/assets/printdocuments/modelguide/2026-07-ModelGuide-US-EN-39-20015C.pdf (read 2026-12-27): TM-1 / TM-2 '40T | 1 Tool'; Haas Vertical Mills: Toolroom Series flyer V20180208, https://www.haascnc.com/content/dam/haascnc/machines/vertical-mills/toolroom/assets/Vertical_ToolroomSeries.pdf (read 2026-12-27): STANDARD No Tool Changer (TM). The operator changes the tool at M06; the simulator does not time it (no source does)."
+  },
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": [
+    1213,
+    267
+   ],
+   "nose_top_z_mm": -508.0,
+   "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm (the reference tool's tip on the bed) is left to the core (docs/machines/PROCESS.md)",
+   "slots": 3,
+   "slot_w_mm": 16,
+   "slot_pitch_mm": 101.6,
+   "max_load_kg": 454,
+   "nose_to_table_mm": [
+    102,
+    508
+   ],
+   "floor_to_table_mm": 880,
+   "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27): Table Length 47.75\" / 1213 mm, Width 10.5\" / 267 mm, T-Slot Width 5/8\" / 16 mm, T-Slot Center Distance 4.00\" / 101.6 mm, 3 T-slots, Max Weight on Table 1000 lb / 454 kg, spindle nose to table 4-20 in / 102-508 mm. Haas Machine Layout Drawing TM-1/1P, 3/15/2022, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/tm-1_1p_mld_03_2022.pdf (read 2026-12-27) p. 3: TO TABLE SURFACE 2'-11\" / 880 mm."
+  },
+  "errors": {
+   "max_cut_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) Max Cutting 200 in/min / 5.1 m/min"
+   }
+  },
+  "axes": {
+   "max_rate_x_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on X 200 in/min / 5.1 m/min"
+   },
+   "max_rate_y_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on Y 200 in/min / 5.1 m/min"
+   },
+   "max_rate_z_mm_min": {
+    "value": 5080.0,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haas.co.uk/machines/tm-1/ (read 2026-12-27) FEEDRATES Rapids on Z 200 in/min / 5.1 m/min"
+   }
+  },
+  "missing": [
+   "axis acceleration (no TM figure in Haas's pages, drawings or flyer)",
+   "servo following-error limit",
+   "ball screw diameter, pitch and grade (not published for the TM)",
+   "lost motion / backlash acceptance limit for the TM (the VF-series service manual's limit is not carried over)",
+   "ballbar or laser result for a TM",
+   "frame stiffness",
+   "what the control does at M06 on a TM without a tool changer (the operator's prompt and its timing)",
+   "a rotary fit chart for the TM (none read): no rotary option is offered here",
+   "the current TM-1/1P drawing (3/2023) refused automated reads; the 3/15/2022 one is used"
+  ],
+  "assumptions": {
+   "tool_change_z": "the tool change position is machine Z0 (as on the VF-2 simulator)",
+   "changer_phases": "the 5.7 s tool-to-tool split as the VF-2's (controllers/haas_model.py CHANGER_PHASES)",
+   "work_offsets": "the simulator's G54 starts at the middle of X and Y and 0.8 of Z travel",
+   "manual_change": "on the TM-1 / TM-2 (no changer) a T M06 takes the new tool at once: the operator's time is not modelled"
+  },
+  "options": {},
+  "source_doc": "docs/machines/haas-tm/SOURCES.md"
+ }
+}

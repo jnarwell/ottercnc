@@ -65,6 +65,8 @@ def xcp_config(settings: dict | None = None, **kw) -> SimConfig:
 class XcpSim(FirmwareSim):
     """firmsim's Grbl 1.1 with the X-Carve Pro build's differences (module docstring)."""
 
+    parking = PARKING  # config.h PARKING_* and SAFETY_DOOR_SPINDLE_DELAY; a sibling build overrides it
+
     def __init__(self, cfg: SimConfig | None = None, clock=None, boot: bool = True,
                  settings: dict | None = None) -> None:
         self.settings = {**SETTINGS, **{int(k): float(v) for k, v in (settings or {}).items()}}
@@ -224,13 +226,13 @@ class XcpSim(FirmwareSim):
             FirmwareSim._advance(self)  # where the hold stopped (along the run)
             d["restore"] = list(self.pos)
             z = self.pos[2]
-            waypoint = min(z + PARKING["pullout_mm"], PARKING["target_mm"])
+            waypoint = min(z + self.parking["pullout_mm"], self.parking["target_mm"])
             d["waypoint"] = waypoint
             pts = []
-            if self.cfg.homing_enabled and z < PARKING["target_mm"]:
+            if self.cfg.homing_enabled and z < self.parking["target_mm"]:
                 if z < waypoint:
-                    pts.append(([self.pos[0], self.pos[1], waypoint], PARKING["pullout_rate_mm_min"]))
-                pts.append(([self.pos[0], self.pos[1], PARKING["target_mm"]], PARKING["rate_mm_min"]))
+                    pts.append(([self.pos[0], self.pos[1], waypoint], self.parking["pullout_rate_mm_min"]))
+                pts.append(([self.pos[0], self.pos[1], self.parking["target_mm"]], self.parking["rate_mm_min"]))
             start = self.hold["t_stop"] if self.hold is not None else now  # parking starts when stopped
             d["segs"] = self._segments(pts, min(start, now))
             d["spindle_was"] = self.spindle
@@ -273,18 +275,18 @@ class XcpSim(FirmwareSim):
             return  # protocol.c: resume only once retracted and the door reads closed
         now = self.clock()
         pts = []
-        if self.cfg.homing_enabled and self.pos[2] <= PARKING["target_mm"] + 1e-9 and d["restore"][2] < PARKING["target_mm"]:
-            pts.append(([self.pos[0], self.pos[1], d["waypoint"]], PARKING["rate_mm_min"]))
+        if self.cfg.homing_enabled and self.pos[2] <= self.parking["target_mm"] + 1e-9 and d["restore"][2] < self.parking["target_mm"]:
+            pts.append(([self.pos[0], self.pos[1], d["waypoint"]], self.parking["rate_mm_min"]))
         segs = self._segments(pts, now)  # fast back down to the pull-out point first
         t = segs[-1][1] if segs else now
         if d["spindle_was"][0]:
-            t += PARKING["spindle_delay_s"]  # then the spindle restarts and is given 4 s to spin up
+            t += self.parking["spindle_delay_s"]  # then the spindle restarts and is given its delay to spin up (4 s here)
         here = list(segs[-1][3]) if segs else list(self.pos)
         segs.append((t, t, here, here))
         if self.cfg.homing_enabled:
             start = segs[-1][3]
             dz = abs(start[2] - d["restore"][2])
-            segs.append((t, t + 60.0 * dz / PARKING["pullout_rate_mm_min"], list(start), list(d["restore"])))
+            segs.append((t, t + 60.0 * dz / self.parking["pullout_rate_mm_min"], list(start), list(d["restore"])))
         d["segs"], d["phase"] = segs, "restore"
         self.spindle = d["spindle_was"]
 

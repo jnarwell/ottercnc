@@ -488,7 +488,10 @@ def spec_from_sim(sp) -> MachineSpec:
     if isinstance(cut, dict) and cut.get("value"):
         kw["max_cut_mm_min"] = float(cut["value"])
     tc = getattr(sp, "tool_changer", None)
-    if isinstance(tc, dict):
+    if isinstance(tc, dict) and tc.get("kind") == "manual":
+        # no tool changer (a Haas TM-1 / TM-2): M06 is the operator's change, not timed by any source
+        kw.update(changer="manual", tool_pockets=0, tool_to_tool_s=0.0, chip_to_chip_s=0.0)
+    elif isinstance(tc, dict):
         if tc.get("pockets"):
             kw["tool_pockets"] = int(tc["pockets"])
         if tc.get("change_s"):

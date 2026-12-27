@@ -1,0 +1,488 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "nomad-3",
+  "name": "Nomad 3 (Carbide 3D)",
+  "kind": "router",
+  "controller": "Grbl 1.1 (Carbide 3D build, Carbide Motion)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 3800.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$110=3800. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 3800.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$111=3800. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 1900.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$112=1900. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 270.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$120=270. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "accel_y_mm_s2": {
+    "value": 270.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$121=270. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "accel_z_mm_s2": {
+    "value": 270.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$122=270. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_x": {
+    "value": 199.367,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$100=199.367 (one machine's calibration; nominal 200). https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_y": {
+    "value": 199.627,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$101=199.627 (one machine's calibration; nominal 200). https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_z": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "$102=200. https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (Carbide 3D forum topic 32462 post 6, an owner's $$ from Carbide Motion's MDI, 2021-04-30): '$100=199.367 $101=199.627 $102=200.000 $110=3800.000 $111=3800.000 $112=1900.000 $120=270.000 $121=270.000 $122=270.000'; the same owner relays Carbide support: 'max feed rate was 150in/min which is 3810mm/min'. Steps/mm are calibrated per machine (a 'Calibration data card in the back of the machine', topic 38059 post 8)",
+    "date": "2026-12-27"
+   },
+   "travel_x_mm": {
+    "value": 203.2,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 8 in x 25.4 = 203.2 mm",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 203.2,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 8 in x 25.4 = 203.2 mm",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 76.2,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 3 in x 25.4 = 76.2 mm",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": 130.0,
+    "unit": "W",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://shop.carbide3d.com/products/nomad-3 '130W Brushless DC Motor'; Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 '130W DC brushless spindle with a maximum 24k RPM'",
+    "date": "2026-12-27"
+   },
+   "spindle_max_rpm": {
+    "value": 24000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://shop.carbide3d.com/products/nomad-3 'Spindle RPM 9000 - 24000 RPM'; Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.42 'a 130W motor with 9-24k RPM'",
+    "date": "2026-12-27"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from Carbide 3D's published Nomad 3 figures (shop page and Getting Started Guide, read 2026-12-27) and an owner's Carbide Motion settings for rates and accelerations. Values marked 'estimated' carry their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Published cutting area, not machine travel. An enclosed desktop mill with a moving table (Y); it runs Carbide Motion over USB like a Shapeoko, so its kind is router here. One configuration only (one size, built-in spindle), so no configure block; the BitSetter is built in and a BitZero V2 touch probe comes in the box (Getting Started Guide p.5, shop page). Sources: docs/machines/nomad-3/SOURCES.md.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://my.carbide3d.com/manuals/nomad-3/",
+   "says": "'Carbide Motion is the machine control software for your Nomad 3 CNC machine.' (p.9)"
+  },
+  {
+   "field": "travel",
+   "url": "https://shop.carbide3d.com/products/nomad-3",
+   "says": "'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)', 'Footprint 17.5\" (X), 19\" (Y), 17\" (Z)'"
+  },
+  {
+   "field": "moving table",
+   "url": "https://my.carbide3d.com/manuals/nomad-3/",
+   "says": "'The table is your Y-Axis and it moves forward and backward.' (p.42)"
+  }
+ ],
+ "sim": {
+  "version": 1,
+  "model3d": "nomad-3",
+  "drive": {
+   "X": "lead_screw",
+   "Y": "lead_screw",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "nut": "anti_backlash",
+   "lead_mm": 8,
+   "rails": {
+    "X": "round rods, 20 mm",
+    "Y": "round rods, 20 mm",
+    "Z": "HG15"
+   },
+   "notes": "Lead screws with anti-backlash nuts, not ball screws: Nomad 3 'New anti-backlash nuts on every axis', 'HG15 linear rails on the Z-axis' (https://shop.carbide3d.com/products/nomad-3); Z: 'Put a quick coat of synthetic oil ... on the linear rails and leadscrew' (Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.39). The Nomad 883 Pro, which the Nomad 3 revises: 'we use leadscrews with anti-backlash nuts for the X and Y axis', '20mm linear bearings' on X and Y (https://carbide3d.com/nomad/detail/). lead_mm 8: Carbide's William Adams for the 883 Pro, 'Lead screw pitch (for Pro variant): 8mm', motors 'NEMA 17, 2A', $100-$102=200 (Carbide 3D forum topic 6424 post 2, 2017-09-09, https://community.carbide3d.com/t/nomad-specifications/6424/2); Carbide publishes no pitch for the Nomad 3, whose steps/mm read about 200 too (199.4 to 200, topic 32462 post 6 and topic 38059 post 8), so the 883 Pro's 8 mm is carried over, not confirmed. Derived, not published: 200 steps/mm x 8 mm = 1600 steps per turn, consistent with 1.8 deg motors at 8 microsteps. Open-loop steppers (no encoder is mentioned anywhere Carbide describes the Nomad)."
+  },
+  "controller": {
+   "family": "grbl11",
+   "version": "1.1f.20170131",
+   "opt": "VNPR",
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "planner_blocks_reported": 14,
+   "board": "Carbide 3D's own controller board on USB, run by Carbide Motion ('Carbide Motion is the machine control software for your Nomad 3', Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.9); 'there is a common firmware for all C3D machines (GRBL1.1 with a few tweaks)' (Carbide 3D forum topic 38059 post 6, https://community.carbide3d.com/t/what-did-i-buy/38059/6).",
+   "sender": "Carbide Motion",
+   "settings": {
+    "$22": 1,
+    "$24": 100.0,
+    "$25": 2000.0,
+    "$26": 25,
+    "$27": 3.0,
+    "$30": 24000,
+    "$31": 9000,
+    "$32": 0,
+    "$100": 199.367,
+    "$101": 199.627,
+    "$102": 200.0,
+    "$110": 3800.0,
+    "$111": 3800.0,
+    "$112": 1900.0,
+    "$120": 270.0,
+    "$121": 270.0,
+    "$122": 270.0,
+    "$130": 250.0,
+    "$131": 250.0,
+    "$132": 100.0
+   },
+   "settings_source": "https://community.carbide3d.com/t/nomad-3-max-feedrate/32462/6 (topic 32462 post 6, 2021-04-30): $24-$27, $30-$32, $100-$102, $110-$112, $120-$122, $130-$132 as an owner read them from a Nomad 3; $30=24000 and $31=9000 again in https://community.carbide3d.com/t/what-did-i-buy/38059/8 (topic 38059 post 8, 2021-12-21). $22=1: homing is required and $H re-homes ('Click the Initialize Machine button', 'Enter $H', Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.11). $0-$21 and $23 are not published for a Nomad 3: left to the simulator's Grbl defaults.",
+   "notes": "Home is the back-right corner with the table at the front (Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.11). $130-$132 (250, 250, 100) are Carbide Motion's soft travel, larger than the 8 x 8 x 3 in cutting area; travel comes from the profile params. The door interlock pauses a job and parks the spindle (Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.4); the simulator does not model it. Carbide Motion re-sends a machine's settings when it is reconfigured (Carbide's William Adams, topic 96711 post 2, https://community.carbide3d.com/t/how-to-factory-reset-nomad-3-to-carbide3d-default-settings/96711/2).",
+   "source": "Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/); version, opt and buffer sizes: not published for a Nomad 3. They are what this project's Shapeoko 4 XL (2026-12-13/raw/usb-enumeration.txt and carbide-motion-mdi-transcript-1233.txt) reports, '[VER:1.1f.20170131:]' '[OPT:VNPR,14,128]': that Carbide board enumerates over USB with the product string 'Nomad 3' (VID 0x16d0 PID 0x0ad8), and Carbide states one firmware for all its machines (topic 38059 post 6).",
+   "travel_from_params": true,
+   "travel_from_params_why": "notes: '$130-$132 (250, 250, 100) are Carbide Motion's soft travel, larger than the cutting area'"
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    9000,
+    24000
+   ],
+   "power_w": 130,
+   "dial": null,
+   "collet": "ER-11, 7 mm max cutter",
+   "control": "Grbl PWM S9000-24000 ($30=24000, $31=9000); built in, brushless DC, angular contact bearings",
+   "notes": "The older carbide3d.com/nomad landing page still says '8000-24,000 RPM' and '70 Watts' (the 883 Pro's figures, read 2026-12-27); the Nomad 3 shop page and Getting Started Guide say 9000-24000 and 130 W, used here.",
+   "source": "https://shop.carbide3d.com/products/nomad-3 '130W Brushless DC Motor', 'Spindle RPM 9000 - 24000 RPM', 'ER-11, 7mm max cutter diameter'; Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.42"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "table": "aluminium table (moves in Y) with an 8 x 8 x 1/2 in MDF wasteboard on five M6 x 10 mm screws",
+   "size_mm": [
+    203.2,
+    203.2
+   ],
+   "notes": "Wasteboard '8″ × 8″ × ½″ MDF', five M6 x 10 mm SHCS (Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) pp.8, 12). Table plate 203.2 mm square with its M6 holes on a 177.8 mm square: Carbide's Nomad table drawing (Rob Grzesek, 2015, topic 477 post 21, https://community.carbide3d.com/t/replacing-the-nomad-bed/477/21); for the Nomad 3: 'Should be the same as the Nomad Classic and 883 Pro (aside from the thickness as noted)' (Carbide's William Adams, topic 26610 post 2, https://community.carbide3d.com/t/nomad-3-base-3d-cad-file/26610/2). The 883 drawing's plate is 6.35 mm; the Nomad 3's 'Thicker machine table' is not dimensioned. No table height or nose-to-table distance is published, so top_z_mm is left out and the simulator puts the bed 10 mm above the bottom of Z travel (the 3D model draws it there too).",
+   "source": "Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/); https://community.carbide3d.com/t/replacing-the-nomad-bed/477/21"
+  },
+  "errors": {},
+  "missing": [
+   "Positioning accuracy, repeatability or lead accuracy for any Nomad axis (Carbide publishes none)",
+   "Backlash with the anti-backlash nuts (no number; the core uses 0 for that nut)",
+   "Lead screw pitch for the Nomad 3 itself (only the 883 Pro's 8 mm is published by Carbide staff)",
+   "Table thickness and height, spindle nose to table distance, Z clearance",
+   "A Nomad 3's own [VER:]/[OPT:] lines and $0-$21, $23",
+   "Spindle runout, frame stiffness, squareness, tram"
+  ],
+  "assumptions": {
+   "controller.version": "1.1f.20170131 / VNPR / 14 blocks / 128 bytes: a Carbide board that enumerates as 'Nomad 3' on this project's Shapeoko 4 XL",
+   "drive.lead_mm": "8 mm, the 883 Pro's published pitch, carried over (Nomad 3 steps/mm also about 200)",
+   "bed.top_z_mm": "not published: the simulator's default, 10 mm above the bottom of Z travel"
+  }
+ }
+}

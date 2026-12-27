@@ -191,7 +191,12 @@ SHORT_NAMES = {
     "longmill-mk2-30x30": ("LongMill MK2", "Sienci"), "onefinity-elite-journeyman": ("Onefinity Elite", "Journeyman"),
     "x-carve-pro-4x4": ("X-Carve Pro", "Inventables"), "haas-vf-2": ("Haas VF-2", "Vertical mill"),
     "tormach-1100mx": ("Tormach 1100MX", "PathPilot"), "haas-mini-mill": ("Haas Mini Mill", "Vertical mill"),
+    "haas-tm": ("Haas TM-1", "Toolroom mill"),
     "onefinity-woodworker": ("Onefinity Woodworker", "Original series"),
+    "genmitsu-3018-prover": ("3018-PROVer V2", "SainSmart"), "genmitsu-4040-pro": ("Genmitsu 4040-PRO", "SainSmart"),
+    "nomad-3": ("Nomad 3", "Carbide 3D"),
+    "x-carve-1000mm": ("X-Carve 1000", "Inventables, belt"),
+    "altmill-4x4": ("AltMill 4x4", "Sienci"),
 }
 
 

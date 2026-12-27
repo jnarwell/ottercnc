@@ -1,0 +1,879 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "altmill-4x4",
+  "name": "AltMill 4x4",
+  "kind": "router",
+  "controller": "grblHAL (Sienci SLB-EXT, AltMill defaults)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 15000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $110: '15000.000'; https://resources.sienci.com/view/am-about-your-altmill/ 'Max cutting speed: 15000 mm/min (590.5 ipm) in X and Y, 6000 mm/min (236.2 ipm) in Z'",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 15000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $111: '15000.000'; https://resources.sienci.com/view/am-about-your-altmill/ 'Max cutting speed: 15000 mm/min (590.5 ipm) in X and Y, 6000 mm/min (236.2 ipm) in Z'",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 6000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $112: '6000.000'; https://resources.sienci.com/view/am-about-your-altmill/ 'Max cutting speed: 15000 mm/min (590.5 ipm) in X and Y, 6000 mm/min (236.2 ipm) in Z'",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 1500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $120: '1500.000'",
+    "date": "2026-12-27"
+   },
+   "accel_y_mm_s2": {
+    "value": 1500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $121: '1500.000'",
+    "date": "2026-12-27"
+   },
+   "accel_z_mm_s2": {
+    "value": 1500.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $122: '1500.000'",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_x": {
+    "value": 320.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $100: '320.000' (16 mm, 10 mm lead ball screw, 200 steps/rev at 1/16 microstep: 3200 / 10)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_y": {
+    "value": 320.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $101: '320.000' (16 mm, 10 mm lead ball screw, 200 steps/rev at 1/16 microstep: 3200 / 10)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_z": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $102: '200.000' (12 mm, 4 mm lead ball screw at 1/4 microstep: 800 / 4)",
+    "date": "2026-12-27"
+   },
+   "travel_x_mm": {
+    "value": 1260.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $130: '1260.000' (controller max travel)",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 1248.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $131: '1248.000' (controller max travel)",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 170.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT $132: '170.000' (controller max travel)",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": null,
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from Sienci Labs' published specifications and gSender's AltMill defaults (read 2026-12-27). Values marked 'estimated' are published figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Sizes 2x4, 4x4 and 4x8, the 1.5 and 2.2 kW spindle kits and probing: the configure block. The AltMill is the MK2 (current); its Onshape CAD is CC BY-SA (docs/machines/altmill-4x4/SOURCES.md).",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js",
+   "says": "ALTMILL_DEFAULT, DEFAULT_2X4 and DEFAULT_4X8: the grblHAL settings gSender restores on an AltMill (gSender profiles 'AltMill 4X4', 'AltMill 2x4', 'AltMill 4x8' in defaultMachineProfiles.ts)"
+  },
+  {
+   "field": "sim",
+   "url": "https://resources.sienci.com/view/am-about-your-altmill/",
+   "says": "ball screws (16 mm 10 mm lead X/Y, 12 mm 4 mm lead Z), closed-loop NEMA 23 steppers, 15 mm rails, SLB-Ext controller running grblHAL; every sim value carries its own source (docs/machines/altmill-4x4/SOURCES.md)"
+  },
+  {
+   "field": "travel_x_mm, travel_y_mm, travel_z_mm",
+   "url": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/defaultMachineProfiles.ts",
+   "says": "AltMill 4X4 uses altmillSettings.DEFAULT ($130-$132 = 1260, 1248, 170)"
+  }
+ ],
+ "configure": {
+  "model": "AltMill",
+  "sub": "Sienci",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "2x4",
+      "title": "2x4",
+      "sub": "1260 x 648 mm",
+      "footprint_mm": [
+       1260.0,
+       648.0
+      ],
+      "id": "altmill-2x4",
+      "name": "AltMill 2x4",
+      "short": "AltMill 2x4",
+      "params": {
+       "travel_x_mm": {
+        "value": 1260.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_2X4 \"$130: '1260.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 648.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_2X4 \"$131: '648'\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 170.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_2X4 \"$132: '170.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       }
+      },
+      "facts": [
+       {
+        "what": "cutting area",
+        "value": "1265 x 635 x 174 mm",
+        "source": "https://resources.sienci.com/view/am-about-your-altmill/ table 'Machine Dimensions and Cutting Areas': 2x4 '1265 x 635 x 174 mm (49 x 25 x 6.8 in)'"
+       },
+       {
+        "what": "machine size",
+        "value": "1598 x 975 x 1438 mm",
+        "source": "https://resources.sienci.com/view/am-about-your-altmill/ 2x4 machine dimensions '1598 x 975 x 1438 mm'"
+       }
+      ],
+      "sim": {
+       "bed": {
+        "kind": "mdf",
+        "size_mm": [
+         1265,
+         635
+        ],
+        "source": "https://resources.sienci.com/view/am-about-your-altmill/ 2x4 cutting area '1265 x 635 x 174 mm'; table surface 34.3 x 51.75 in per https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-wasteboard.md"
+       }
+      }
+     },
+     {
+      "value": "4x4",
+      "title": "4x4",
+      "sub": "1260 x 1248 mm",
+      "footprint_mm": [
+       1260.0,
+       1248.0
+      ],
+      "id": "altmill-4x4",
+      "name": "AltMill 4x4",
+      "short": "AltMill 4x4",
+      "params": {
+       "travel_x_mm": {
+        "value": 1260.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT \"$130: '1260.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 1248.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT \"$131: '1248.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 170.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT \"$132: '170.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       }
+      },
+      "facts": [
+       {
+        "what": "cutting area",
+        "value": "1265 x 1251 x 174 mm",
+        "source": "https://resources.sienci.com/view/am-about-your-altmill/ table 'Machine Dimensions and Cutting Areas': 4x4 '1265 x 1251 x 174 mm (49.8 x 49.25 x 6.8 in)'"
+       },
+       {
+        "what": "machine size",
+        "value": "1598 x 1575 x 1438 mm",
+        "source": "https://resources.sienci.com/view/am-about-your-altmill/ 4x4 machine dimensions '1598 x 1575 x 1438 mm'"
+       }
+      ]
+     },
+     {
+      "value": "4x8",
+      "title": "4x8",
+      "sub": "1260 x 2661 mm",
+      "footprint_mm": [
+       1260.0,
+       2661.0
+      ],
+      "id": "altmill-4x8",
+      "name": "AltMill 4x8",
+      "short": "AltMill 4x8",
+      "params": {
+       "travel_x_mm": {
+        "value": 1260.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 \"$130: '1260.000' (from ALTMILL_DEFAULT)\" (controller max travel $130-$132)"
+       },
+       "travel_y_mm": {
+        "value": 2661.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 \"$131: '2661.000'\" (controller max travel $130-$132)"
+       },
+       "travel_z_mm": {
+        "value": 220.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 \"$132: '220.000'\" (controller max travel $130-$132)"
+       },
+       "steps_per_mm_y": {
+        "value": 214.4403444,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 \"$101: '214.4403444'\""
+       },
+       "max_rate_y_mm_min": {
+        "value": 25000.0,
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 \"$111: '25000'\"; https://resources.sienci.com/view/am4x8-specifications/ 'Approx. 25,000 mm/min (1,000 IPM) in Y-axis'"
+       }
+      },
+      "facts": [
+       {
+        "what": "cutting area",
+        "value": "1265 x 2460 x 210 mm",
+        "source": "https://resources.sienci.com/view/am4x8-specifications/ 'Cutting Area 1265 x 2460 x 210 mm (49.8 x 104 x 8.3 in)'"
+       },
+       {
+        "what": "machine size",
+        "value": "1676 x 2896 x 975 mm",
+        "source": "https://resources.sienci.com/view/am4x8-specifications/ 'Machine Dimensions 1676 x 2896 x 975 mm'"
+       },
+       {
+        "what": "repeatability",
+        "value": "+-0.05 mm",
+        "source": "https://resources.sienci.com/view/am4x8-specifications/ 'Repeatability: +-0.05 mm (+-0.002 in)'"
+       }
+      ],
+      "sim": {
+       "controller": {
+        "family": "grblhal",
+        "board": "SLB-EXT (SuperLongBoard Ext, STM32F412, grblHAL; step and direction to the motors' integrated drivers)",
+        "settings": {
+         "$0": 5.0,
+         "$1": 255,
+         "$2": 0,
+         "$3": 6,
+         "$4": 0,
+         "$5": 15,
+         "$6": 1,
+         "$10": 511,
+         "$11": 0.01,
+         "$12": 0.002,
+         "$13": 0,
+         "$20": 1,
+         "$21": 1,
+         "$22": 79,
+         "$23": 1,
+         "$24": 150.0,
+         "$25": 4300.0,
+         "$26": 25,
+         "$27": 1.5,
+         "$30": 24000.0,
+         "$31": 7500.0,
+         "$100": 320.0,
+         "$101": 214.4403444,
+         "$102": 200.0,
+         "$110": 15000.0,
+         "$111": 25000.0,
+         "$112": 6000.0,
+         "$120": 1500.0,
+         "$121": 1500.0,
+         "$122": 1500.0,
+         "$130": 1260.0,
+         "$131": 2661.0,
+         "$132": 220.0,
+         "$398": 128,
+         "$8": 2
+        },
+        "rx_buffer": 1024,
+        "planner_blocks": 128,
+        "homing": "on ($22=79), inductive sensors; homes Z, then X and Y diagonally to the back left corner",
+        "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js DEFAULT_4X8 (ALTMILL_DEFAULT with $8=2, $101=214.4403444, $111=25000, $131=2661, $132=220; gSender's AltMill defaults, the settings it restores on an AltMill; a subset kept here: motion, homing, limits, spindle range, $398 planner blocks); board: https://resources.sienci.com/view/am-open-source/ 'The SLB-Ext controller used with the AltMill CNC router is a variant of our latest SuperLongBoard controller', 'Step and direction outputs with differential signals and buffering for robust control of up to 5 external motor drivers'; firmware: https://resources.sienci.com/view/am-about-your-altmill/ 'Electronics: 32-bit SLB-Ext controller running grblHAL firmware'; build: https://github.com/grblHAL/STM32F4xx/blob/b1c305d2d66b/platformio.ini [env:sienci_slb_ext] '-D BOARD_LONGBOARD32_EXT', 'N_AXIS=4', 'Y_AUTO_SQUARE=1'; RX buffer: https://github.com/grblHAL/core/blob/bf39ad25b711/stream.h '#define RX_BUFFER_SIZE 1024' (the env does not override it); planner: $398=128 in DEFAULT_4X8 (ALTMILL_DEFAULT with $8=2, $101=214.4403444, $111=25000, $131=2661, $132=220; grblHAL setting 398, planner buffer blocks); homing: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-first-movements.md 'Diagonally to the back left corner of the machine, stopping at the X and Y limits' and https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-final-checks.md 'Default homing at back left corner on AltMill'"
+       },
+       "drive": {
+        "X": "ball_screw",
+        "Y": "rack_pinion",
+        "Z": "ball_screw",
+        "motors": "stepper_closed",
+        "lead_mm": {
+         "X": 10.0,
+         "Z": 4.0
+        },
+        "dual_y": true,
+        "notes": "Y is rack and pinion through a gearbox on the 4x8; its pinion, gearbox ratio and microstep are not published, so Y has no travel per turn here.",
+        "source": "https://resources.sienci.com/view/am4x8-specifications/ 'Motion System: Rack and pinion using precision gearbox reduction on Y-axis; 16mm precision ball screw on X-axis; 12mm precision ball screw on Z-axis', 'Drive Motors: High-Torque NEMA 23 Closed-Loop Stepper Motors. 3NM torque on Y-axis; 2NM torque on X and Z axes', 'Linear Motion: 15mm profiled linear guide rails and bearing blocks on all axes'"
+       },
+       "bed": {
+        "kind": "mdf",
+        "size_mm": [
+         1265,
+         2460
+        ],
+        "source": "https://resources.sienci.com/view/am4x8-specifications/ cutting area '1265 x 2460 x 210 mm'; bed: 'Waste board (e.g. MDF 4ft x 8ft sheet)' is not included and listed as needed"
+       },
+       "errors": {
+        "repeatability_um": {
+         "value": 50,
+         "unit": "um",
+         "kind": "vendor",
+         "bound": true,
+         "source": "https://resources.sienci.com/view/am4x8-specifications/ 'Repeatability: +-0.05 mm (+-0.002 in)' (a machine-level figure, not a motion-model term)"
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "spindle15",
+      "title": "1.5 kW spindle kit",
+      "sub": "80 mm, ER20, 7,500-24,000 rpm",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 1.5KW Spindle Kit 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 1500.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 1.5KW Spindle Kit 'Power: 1.5KW (2HP)'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 7500,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'Collet nut: ER20-A, M25x1.50mm'"
+       }
+      ]
+     },
+     {
+      "value": "spindle22",
+      "title": "2.2 kW spindle kit",
+      "sub": "80 mm, ER20, 7,500-24,000 rpm, 220 V",
+      "icon": "fc-mill",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 24000.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 2.2KW Spindle Kit 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 2200.0,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 2.2KW Spindle Kit 'Power: 2.2KW (3HP)'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 7500,
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'RPM range: 7,500 to 24,000 RPM'"
+       },
+       {
+        "what": "collet",
+        "value": "ER20",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 'Collet nut: ER20-A, M25x1.50mm'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "autozero",
+      "title": "AutoZero",
+      "sub": "Touch plate",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "touch plate",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/addons/addons-common/addons-autozero.md 'All Sienci Labs machines are compatible with the AutoZero Touch Plate.'"
+       }
+      ]
+     },
+     {
+      "value": "tls",
+      "title": "Tool length sensor",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "tool-length sensor",
+        "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/addons/addons-common/addons-tls.md '### AltMill' 'We recommend mounting onto the right Y-axis rail as it is clear of drag chains'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "altmill-4x4",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "stepper_closed",
+   "lead_mm": {
+    "X": 10.0,
+    "Y": 10.0,
+    "Z": 4.0
+   },
+   "screw": {
+    "X": {
+     "diameter_mm": 16,
+     "lead_mm": 10
+    },
+    "Y": {
+     "diameter_mm": 16,
+     "lead_mm": 10
+    },
+    "Z": {
+     "diameter_mm": 12,
+     "lead_mm": 4
+    },
+    "bearings": "matched pair angular contact bearings at the fixed end",
+    "source": "https://resources.sienci.com/view/am-about-your-altmill/ 'X & Y axis power transmission: 2.0NM integrated closed-loop NEMA 23 steppers driving 16mm, 10mm lead ball screws. Ball screws fixed with matched pair angular contact bearings.', 'Z-axis power transmission: 1.2NM integrated closed-loop NEMA 23 steppers driving a 12mm, 4mm lead ball screw.'"
+   },
+   "guides": "15 mm square profile precision ground hardened steel rails on every axis",
+   "motor_steps_per_rev": 200,
+   "microstep": {
+    "X": 16,
+    "Y": 16,
+    "Z": 4
+   },
+   "motor_detail": {
+    "X": "57NYB76, NEMA 23, 2.0 N.m, 48 VDC",
+    "Y": "57NYB76, NEMA 23, 2.0 N.m, 48 VDC (one per Y rail)",
+    "Z": "57HYB56, NEMA 23, 1.2 N.m, 48 VDC",
+    "source": "https://resources.sienci.com/view/am-closed-loop-stepper-motors/ 'By default the X and Y axis motors are set to use 1/16 microstepping, while the Z-axis motor uses 1/4 microstepping'; Motor Specifications 'Model No. 57NYB76' (X and Y), '57HYB56' (Z), 'Voltage: 48VDC'; 'the motor driver tells the motor to move some amount, while simultaneously monitoring the position of the motor using a sensor'"
+   },
+   "dual_y": true,
+   "notes": "Every axis is a ball screw driven directly by a closed-loop NEMA 23 stepper; Y has a motor and screw on each rail (Y1 and Y2 harnesses, grblHAL built with Y_AUTO_SQUARE=1). 200 full steps per turn is derived: gSender's $100=320 steps/mm = 200 x 16 / 10 mm lead, $102=200 = 200 x 4 / 4 mm. Screw grade and nut preload are not published. Source for the rails: https://resources.sienci.com/view/am-about-your-altmill/ 'X, Y, Z-axis motion: 15mm square profile precision ground hardened steel rails, fastened to rigid aluminum extrusion rails, with sealed linear bearings'."
+  },
+  "controller": {
+   "family": "grblhal",
+   "board": "SLB-EXT (SuperLongBoard Ext, STM32F412, grblHAL; step and direction to the motors' integrated drivers)",
+   "settings": {
+    "$0": 5.0,
+    "$1": 255,
+    "$2": 0,
+    "$3": 6,
+    "$4": 0,
+    "$5": 15,
+    "$6": 1,
+    "$10": 511,
+    "$11": 0.01,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 1,
+    "$21": 1,
+    "$22": 79,
+    "$23": 1,
+    "$24": 150.0,
+    "$25": 4300.0,
+    "$26": 25,
+    "$27": 1.5,
+    "$30": 24000.0,
+    "$31": 7500.0,
+    "$100": 320.0,
+    "$101": 320.0,
+    "$102": 200.0,
+    "$110": 15000.0,
+    "$111": 15000.0,
+    "$112": 6000.0,
+    "$120": 1500.0,
+    "$121": 1500.0,
+    "$122": 1500.0,
+    "$130": 1260.0,
+    "$131": 1248.0,
+    "$132": 170.0,
+    "$398": 128
+   },
+   "rx_buffer": 1024,
+   "planner_blocks": 128,
+   "homing": "on ($22=79), inductive sensors; homes Z, then X and Y diagonally to the back left corner",
+   "source": "https://github.com/Sienci-Labs/gsender/blob/cba05a910392/src/app/src/features/Config/assets/MachineDefaults/grblHAL/Altmill.js ALTMILL_DEFAULT (gSender's AltMill defaults, the settings it restores on an AltMill; a subset kept here: motion, homing, limits, spindle range, $398 planner blocks); board: https://resources.sienci.com/view/am-open-source/ 'The SLB-Ext controller used with the AltMill CNC router is a variant of our latest SuperLongBoard controller', 'Step and direction outputs with differential signals and buffering for robust control of up to 5 external motor drivers'; firmware: https://resources.sienci.com/view/am-about-your-altmill/ 'Electronics: 32-bit SLB-Ext controller running grblHAL firmware'; build: https://github.com/grblHAL/STM32F4xx/blob/b1c305d2d66b/platformio.ini [env:sienci_slb_ext] '-D BOARD_LONGBOARD32_EXT', 'N_AXIS=4', 'Y_AUTO_SQUARE=1'; RX buffer: https://github.com/grblHAL/core/blob/bf39ad25b711/stream.h '#define RX_BUFFER_SIZE 1024' (the env does not override it); planner: $398=128 in ALTMILL_DEFAULT (grblHAL setting 398, planner buffer blocks); homing: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-first-movements.md 'Diagonally to the back left corner of the machine, stopping at the X and Y limits' and https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-final-checks.md 'Default homing at back left corner on AltMill'"
+  },
+  "spindle": {
+   "kind": "spindle",
+   "name": "Sienci 1.5 kW spindle kit (80 mm, ER20)",
+   "rpm": [
+    7500,
+    24000
+   ],
+   "power_w": 1500,
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/spindlevfd/spindlevfd-handbook/spindlevfd-specs.md 1.5KW Spindle Kit 'RPM range: 7,500 to 24,000 RPM', 'Power: 1.5KW (2HP)', 'Spindle body diameter: 80mm'; the 2.2 kW kit has the same speed range (configure block). The AltMill takes 80 mm spindles only: https://resources.sienci.com/view/am4x8-specifications/ 'The AltMill comes with an 80mm spindle mount'."
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": [
+    1265,
+    1251
+   ],
+   "source": "https://resources.sienci.com/view/am-about-your-altmill/ 4x4 cutting area '1265 x 1251 x 174 mm'; bed: https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/altmill/am-mk2-assembly/am-mk2-wasteboard.md 'The AltMill table should consist of 2 layers - one as the table surface and one as the wasteboard (spoilboard)', 'at least one 4x8 sheet of 3/4 in thick MDF', laid on the crossbeams. The machine Z of the wasteboard is not published (sim.assumptions.bed_z)."
+  },
+  "errors": {},
+  "missing": [
+   "ball screw accuracy grade (C3..C10) and nut preload or axial clearance (lost motion): not published",
+   "encoder resolution of the closed-loop motors (57NYB76, 57HYB56): not published",
+   "stiffness or deflection under load: no AltMill test published",
+   "repeatability: published for the 4x8 only (+-0.05 mm, in its size option)",
+   "squareness, tram, wasteboard flatness",
+   "ATC tool change time",
+   "4x8 Y: pinion size, gearbox ratio and microstep (only $101=214.44 steps/mm is published)",
+   "machine Z of the wasteboard top (depends on the owner's spindle height in its mount)"
+  ],
+  "assumptions": {
+   "bed_z": "no bed.top_z_mm: the wasteboard top is not tied to a machine Z in any Sienci document, so the simulator puts it 10 mm above the bottom of Z travel (its fallback) and the 3D model draws it there",
+   "buffers": "128 planner blocks and a 1024-byte RX buffer, as the SLB-EXT build and gSender's $398 give them; not read from a shipping board's $I"
+  },
+  "options": {
+   "atc": {
+    "tool_changer": {
+     "kind": "rack",
+     "option": "Sienci ATC (add-on, all AltMill sizes)",
+     "pockets": 6,
+     "max_pockets": 12,
+     "change_s": null,
+     "tool_holder": "ISO20 with ER20 collets",
+     "requires": [
+      "2.2 kW ATC spindle (ISO20)",
+      "ATC expansion board on the SLB-EXT",
+      "tool length sensor (in the kit)",
+      "compressed air: 100 psi, 3 CFM at 90 psi"
+     ],
+     "y_travel_lost_mm": 134.6,
+     "requires_spindle": {
+      "name": "Sienci 2.2 kW ATC spindle (ISO20, ER20)",
+      "kind": "spindle",
+      "rpm": [
+       7500,
+       24000
+      ],
+      "power_w": 2200,
+      "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/atc/atc-basics/atc-specifications.md Spindle 'Output Power: 2.2 kW', 'Speed: 7,500-24,000 RPM, constant torque beginning at 18,000 RPM', 'Collet: ER20'"
+     },
+     "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/atc/atc-basics/atc-specifications.md 'ATC 6-Tool Rack Kit: 1 Tool Rack (holds 6 tools total)', 'ATC 12-Tool Rack Kit: 2 Tool Racks (holds 12 tools total)', 'All sizes and models of the AltMill are compatible with our ATC', 'Reduction in Machine Travel (Y-axis): 5.3 in from the back of the machine' (134.6 mm), 'Tool Holder: ISO20', 'Operating Pressure: 100 psi', 'Airflow: 3 CFM (ft3/min) at 90 psi or better'; https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc31/atc/atc-basics/atc-overview.md 'A single rack will have 6 tools, while a double rack will hold 12', 'The system is setup to automatically probe each tool immediately after it's been loaded'. No tool change time is published."
+    }
+   }
+  }
+ }
+}

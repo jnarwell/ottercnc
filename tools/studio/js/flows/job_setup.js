@@ -200,7 +200,8 @@ export function jobSetupFlow(app, S) {
 
   // ---------------------------------------------------------------- the tool
   // a Haas runs tools by pocket number. A tool from the control's own table is already T<pocket>; a tool
-  // from the shop's library (102 = 1/8" flat) is not, so ask which pocket it went in, once per tool
+  // from the shop's library (102 = 1/8" flat) is not, so ask its T number, once per tool
+  // (T is the pocket on a changer; a toolroom mill has none, and the person changes tools at M06)
   const uses = haas && S.toolUses ? S.toolUses() : [];
   const libTool = k => !/^T\d+$/.test(String(k));
   // the cutter without its library number: on a Haas "T201" would read as a pocket
@@ -208,8 +209,8 @@ export function jobSetupFlow(app, S) {
   for (const u of uses.filter(x => libTool(x.tool))) {
     const key = `pk_${u.tool}`;
     if (S.pockets()[u.tool]) state[key] = S.pockets()[u.tool];   // set up again: the pocket given before stays
-    steps.push({ id: key, title: `Which pocket is ${cutter(u.tool)} in?`,
-      line: `Load it in the tool changer with its length offset (H) set. The program calls it by this pocket number (${u.features.join(', ')}).`,
+    steps.push({ id: key, title: `Which T number is ${cutter(u.tool)}?`,
+      line: `The program calls it by this number (${u.features.join(', ')}). With a tool changer, it is the pocket the tool is in. Set its length offset (H).`,
       visual: { icon: 'fl-wrench' },
       body: { type: 'field', key, number: true, min: 1, max: 200, placeholder: String(S.pockets()[u.tool] || 1) },
       onNext: st => { const n = Math.round(+st[key] || +S.pockets()[u.tool] || 0); if (n >= 1) S.setPocket(u.tool, n); } });
@@ -222,7 +223,7 @@ export function jobSetupFlow(app, S) {
   steps.push({ id: 'tool', title: toolT,
     // a Haas plans with the control's own tool table, so the T numbers are the pockets he already has
     line: haas ? (S.toolUses && S.toolUses().length
-      ? () => `${S.toolUses().map(u => `${pocketOf(u.tool)}: ${u.features.join(', ')}`).join('. ')}. Each in its pocket with its length offset (H) set; the program calls them by these numbers.`
+      ? () => `${S.toolUses().map(u => `${pocketOf(u.tool)}: ${u.features.join(', ')}`).join('. ')}. Each has its length offset (H) set; the program calls them by these numbers.`
       : `${tools.length ? `${tools.map(haasToolWords).join(', ')}, ` : ''}each with its length offset (H) set. The program calls them by these numbers.`)
       : tools.length > 1 ? `It is the first of ${tools.length}. Cut says when to change to ${tools.slice(1).map(toolWords).join(', then ')}.` : 'Tighten it with the stickout your tool library gives.',
     visual: { icon: 'fl-wrench' }, action: { kind: 'confirm', ok: haas ? 'Tools are loaded' : 'Tool is in' }, onNext: tick('tool') });

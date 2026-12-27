@@ -1,0 +1,672 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "genmitsu-3018-prover",
+  "name": "SainSmart Genmitsu 3018-PROVer V2",
+  "kind": "router",
+  "controller": "Grbl 1.1h (SainSmart 32-bit board)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Max Speed 2000mm/min', taken as each axis's max rate; SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Max Speed 2000mm/min', taken as each axis's max rate; SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Max Speed 2000mm/min', taken as each axis's max rate; SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 30.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://docs.sainsmart.com/article/9m0rbnw6k1-introduction-to-cnc-for-a-total-novice-tuning-gbrl-settings (SainSmart, for the 3018-PRO and 3018-PROVer) 'The default Value should be 30 mm/sec/sec'; written for the earlier 3018 boards, not confirmed for the V2's 32-bit board",
+    "date": "2026-12-27"
+   },
+   "accel_y_mm_s2": {
+    "value": 30.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://docs.sainsmart.com/article/9m0rbnw6k1-introduction-to-cnc-for-a-total-novice-tuning-gbrl-settings (SainSmart, for the 3018-PRO and 3018-PROVer) 'The default Value should be 30 mm/sec/sec'; written for the earlier 3018 boards, not confirmed for the V2's 32-bit board",
+    "date": "2026-12-27"
+   },
+   "accel_z_mm_s2": {
+    "value": 30.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://docs.sainsmart.com/article/9m0rbnw6k1-introduction-to-cnc-for-a-total-novice-tuning-gbrl-settings (SainSmart, for the 3018-PRO and 3018-PROVer) 'The default Value should be 30 mm/sec/sec'; written for the earlier 3018 boards, not confirmed for the V2's 32-bit board",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_x": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'MicroStep 16' and 'Leadscrew ACME T8 ( 8mm ) Pitch: 2mm Lead:4mm': 200 full steps/rev x 16 / 4 mm = 800 steps/mm. The 200 steps/rev (1.8 degree motor) is assumed: the manual gives the motor as '1.3A, 12V, 0.25Nm torque' only, and SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_y": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'MicroStep 16' and 'Leadscrew ACME T8 ( 8mm ) Pitch: 2mm Lead:4mm': 200 full steps/rev x 16 / 4 mm = 800 steps/mm. The 200 steps/rev (1.8 degree motor) is assumed: the manual gives the motor as '1.3A, 12V, 0.25Nm torque' only, and SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_z": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'MicroStep 16' and 'Leadscrew ACME T8 ( 8mm ) Pitch: 2mm Lead:4mm': 200 full steps/rev x 16 / 4 mm = 800 steps/mm. The 200 steps/rev (1.8 degree motor) is assumed: the manual gives the motor as '1.3A, 12V, 0.25Nm torque' only, and SainSmart publishes no $$ list for the V2",
+    "date": "2026-12-27"
+   },
+   "travel_x_mm": {
+    "value": 284.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 180.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 40.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": 9000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Spindle Motor 775 motor, 12-24V, 9000RPM'",
+    "date": "2026-12-27"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from SainSmart's published specifications (read 2026-12-27). Values marked 'estimated' carry their source; 'default' values are the kind's template, not claims about this machine. Nothing here is measured. The reference configuration is the 3018-PROVer V2 (32-bit board, Grbl 1.1h); the V1 is a size option with its own work area and spindle, but its board and firmware are not published, so it runs on the V2's controller block. The bed moves in Y (the gantry stands still). SainSmart publishes no $$ list for the V2: steps/mm, rates and travel come from the manual's specification table, acceleration from SainSmart's 3018 tuning guide. The 3018-PRO (bakelite side plates, 8-bit board) is a different frame and is not covered here.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2",
+   "says": "user manual p.3: 'Control Board Compatibility GRBL 1.1h', 'MicroStep 16', 'MCU 32-Bit', 'Max Speed 2000mm/min'"
+  },
+  {
+   "field": "controller",
+   "url": "https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2",
+   "says": "SainSmart blog review (Graham Bland, 2022-11-06): the V2 powers up without an alarm, MPos zero at power-on and after homing (with pull-off), '[MSG: Check Limits]' repeated while a limit switch is held, no public source code"
+  },
+  {
+   "field": "sim",
+   "url": "https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2",
+   "says": "lead screws, motors, spindle: user manual p.3; every sim value carries its own source (docs/machines/genmitsu-3018-prover/SOURCES.md)"
+  }
+ ],
+ "configure": {
+  "model": "Genmitsu 3018-PROVer",
+  "sub": "SainSmart",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "v2",
+      "title": "3018-PROVer V2",
+      "sub": "284 x 180 mm",
+      "footprint_mm": [
+       284.0,
+       180.0
+      ],
+      "id": "genmitsu-3018-prover",
+      "name": "SainSmart Genmitsu 3018-PROVer V2",
+      "short": "3018-PROVer V2",
+      "params": {
+       "travel_x_mm": {
+        "value": 284.0,
+        "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'"
+       },
+       "travel_y_mm": {
+        "value": 180.0,
+        "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'"
+       },
+       "travel_z_mm": {
+        "value": 40.0,
+        "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 Specifications 'Work Area 284 x 180 x 40 mm (11.18\" x 7.09\" x 1.57\")'"
+       }
+      }
+     },
+     {
+      "value": "v1",
+      "title": "3018-PROVer (V1)",
+      "sub": "260 x 155 mm",
+      "footprint_mm": [
+       260.0,
+       155.0
+      ],
+      "id": "genmitsu-3018-prover-v1",
+      "name": "SainSmart Genmitsu 3018-PROVer (V1)",
+      "short": "3018-PROVer V1",
+      "params": {
+       "travel_x_mm": {
+        "value": 260.0,
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 3018-PROVer (V1) 'Effective Engraving Area: 260 x 155 x 35mm(10.2 x 6.1 x 1.4\")'"
+       },
+       "travel_y_mm": {
+        "value": 155.0,
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 3018-PROVer (V1) 'Effective Engraving Area: 260 x 155 x 35mm(10.2 x 6.1 x 1.4\")'"
+       },
+       "travel_z_mm": {
+        "value": 35.0,
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 3018-PROVer (V1) 'Effective Engraving Area: 260 x 155 x 35mm(10.2 x 6.1 x 1.4\")'"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "defaults_when": [
+     {
+      "when": {
+       "size": [
+        "v2"
+       ]
+      },
+      "value": "775-9k"
+     },
+     {
+      "when": {
+       "size": [
+        "v1"
+       ]
+      },
+      "value": "775-10k"
+     }
+    ],
+    "options": [
+     {
+      "value": "775-9k",
+      "title": "775 spindle motor",
+      "sub": "12-24 V, 9,000 rpm",
+      "icon": "fc-router",
+      "when": {
+       "size": [
+        "v2"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 9000.0,
+        "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Spindle Motor 775 motor, 12-24V, 9000RPM'"
+       }
+      },
+      "facts": []
+     },
+     {
+      "value": "775-10k",
+      "title": "775 spindle motor",
+      "sub": "12-24 V, 10,000 rpm",
+      "icon": "fc-router",
+      "when": {
+       "size": [
+        "v1"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 3018-PROVer '775 motor, 12V~24V, 10000 RPM'"
+       },
+       "spindle_power_w": {
+        "value": 60.0,
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 3018-PROVer 'Rated power: 60W, Max 120W'"
+       }
+      },
+      "facts": [
+       {
+        "what": "max power",
+        "value": "120 W",
+        "source": "https://www.sainsmart.com/collections/genmitsu-cnc-router/products/sainsmart-genmitsu-cnc-router-3018-prover-kit 'Rated power: 60W, Max 120W'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "zprobe"
+    ],
+    "options": [
+     {
+      "value": "zprobe",
+      "title": "Z-probe",
+      "sub": "In the box",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "Z-probe kit in the box",
+        "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.5 unboxing, item 15 'Z-Probe Kit'; https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2 'Improved Z Probe with indicator lights'"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "genmitsu-3018-prover",
+  "drive": {
+   "X": "lead_screw",
+   "Y": "lead_screw",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "screw": {
+    "diameter_mm": 8,
+    "pitch_mm": 2,
+    "starts": 2,
+    "lead_mm": 4,
+    "thread": "ACME T8",
+    "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Leadscrew ACME T8 ( 8mm ) Pitch: 2mm Lead:4mm' (starts = lead / pitch)"
+   },
+   "lead_mm": 4,
+   "motor_steps_per_rev": 200,
+   "microstep": 16,
+   "full_step_mm": 0.02,
+   "moving_table": "Y",
+   "notes": "Every axis drives an ACME T8 screw with a 4 mm lead (p.3 'Motion System Screw-Driven'). The bed moves in Y; the X carriage moves on the fixed gantry. 800 steps/mm = 200 x 16 / 4 (200 steps/rev assumed, 1.8 degree NEMA 17; SainSmart gives the motor as '1.3A, 12V, 0.25Nm torque'). Nut type is not published."
+  },
+  "controller": {
+   "family": "grbl11",
+   "version": "1.1h",
+   "board": "SainSmart 32-bit control board (MCU not named), TB67S109 drivers at 1/16 microstep",
+   "settings": {},
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "line_chars": 80,
+   "power_up": "no alarm at power-up and MPos zero wherever the spindle is; after homing and pull-off MPos reads zero",
+   "homing": {
+    "mpos_after": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "corner": null,
+    "source": "https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2 'it does not enter the alarm state when powered on, and the machine coordinates are set at zero wherever the spindle happens to be' and 'after homing including the back off the machine coordinates are shown as Zero'"
+   },
+   "limit_message": "[MSG: Check Limits] sent continuously while a limit switch is triggered",
+   "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Control Board Compatibility GRBL 1.1h', 'MicroStep 16', 'MCU 32-Bit'; TB67S109 drivers: the 2022 V2 manual's spec table (V1.0, 2022-09-06, German page 'Schrittmotortreiber TB67S109'; the product page's comparison table says TB6560 for the V2, which the manuals contradict); behaviour: https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2 ('I have not been able to find any source code or repository for this version of Grbl'); buffers assumed from stock Grbl 1.1h: https://github.com/gnea/grbl/tree/v1.1h.20190825/grbl serial.h 'RX_BUFFER_SIZE 128', planner.h 'BLOCK_BUFFER_SIZE 16' (15 free: planner.c plan_get_block_buffer_available), protocol.h 'LINE_BUFFER_SIZE 80'"
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    0,
+    9000
+   ],
+   "dial": null,
+   "source": "SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3 'Spindle Motor 775 motor, 12-24V, 9000RPM' (a brushed DC motor on the board's PWM output; no minimum published, so 0)"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "plate",
+   "size_mm": [
+    284,
+    180
+   ],
+   "source": "the V2's solid aluminium bed (https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2 'The solid bed is flatter and seems to be more rigid but is still thinner than the extruded ones'); plate size not published, the work area (SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3) is given instead. No bed height is published (the spindle's height in its holder is the owner's choice), so top_z_mm is left out"
+  },
+  "errors": {
+   "pitch_error_x_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "https://www.helixlinear.com/blog/what-puts-the-precision-in-precision-acme-lead-screws (2023-09-11) '+- 0.004 in/ft - Standard Rolled' for Acme lead screws (0.004 in/ft = 333 um/m), as a bound, either sign. SainSmart does not publish the screw grade; this is the class figure for a standard rolled screw."
+   },
+   "pitch_error_y_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw on every axis)"
+   },
+   "pitch_error_z_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw on every axis)"
+   },
+   "full_step_mm": {
+    "value": 0.02,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "period of the motor's full-step error: 4 mm lead (SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3) / 200 steps per rev (assumed 1.8 degree motor). Amplitude not published."
+   },
+   "screw_period_mm": {
+    "value": 4.0,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "once-per-turn period of screw wobble: the 4 mm lead (SainSmart 3018-PROVer V2 user manual (part 101-60-3018PV2L, dated 2023-10-17; the '3018-PROVer V2 User Manual (PDF)' link on https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2) p.3). Amplitude not published."
+   },
+   "spoilboard_flatness_mm": {
+    "value": 0.31,
+    "unit": "mm",
+    "kind": "measured_public",
+    "source": "https://www.sainsmart.com/blogs/news/review-of-genmitsu-3018-prover-v2-cnc-router-part-2: Z-probe heights on one V2 bed, 'Front Left -0.252 Back Left -0.267 Back Right 0.028 Front Right 0.043 Centre 0' (range 0.31 mm; one machine, no spoilboard)"
+   }
+  },
+  "missing": [
+   "the V2's $$ list (factory settings): SainSmart publishes none; rates, accelerations and steps/mm are from the manual's spec table and the 3018 tuning guide",
+   "the 32-bit board's MCU, firmware source and its RX / planner buffer sizes (stock Grbl 1.1h assumed)",
+   "the homing corner ($23) and whether homing is on by default ($22)",
+   "lost motion (backlash) and the nut type",
+   "stiffness, squareness, tram, repeatability",
+   "the V1's board and firmware (the V1 option uses the V2's controller block)",
+   "official CAD (SainSmart publishes none)"
+  ],
+  "assumptions": {
+   "rx_buffer": "128 bytes, stock Grbl 1.1h serial.h (not confirmed for SainSmart's 32-bit port)",
+   "planner_blocks": "15 free of 16, stock Grbl 1.1h planner.h (not confirmed)",
+   "homing": "the simulator homes as SimGrbl does (travel negative from home). The real V2 reads MPos 0,0,0 after homing and pull-off; its home corner is not published. Power-up without an alarm and the repeated '[MSG: Check Limits]' are not modelled.",
+   "moving_table": "the 3D model moves the bed in Y (workOffset = (0, -Y, 0)); the controller simulator is the same for either kinematics"
+  }
+ }
+}

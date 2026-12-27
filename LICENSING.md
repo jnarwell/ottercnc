@@ -10,6 +10,7 @@ OtterCNC is copyright Jamie Marwell and contributors.
 | Agent API (HTTP routes, MCP server, CLI, schemas) | `tools/agentapi/` | Apache-2.0, see `tools/agentapi/LICENSE` |
 | Formats: outcome spec and machine profile | `tools/intent/spec.py`, `tools/intent/profile.py`, `tools/studioapi/profiles.py` | Apache-2.0, see `tools/intent/LICENSE-FORMATS` |
 | Machine profiles and shared measurement data | profile files, data bundles | CC BY 4.0, see `DATA_LICENSE.md` |
+| 3D models adapted from published machine designs: LongMill MK2 and AltMill (Sienci Labs), original X-Carve (Inventables) | `tools/twin/js/models/longmill-mk2-30x30.js` and its folder, `altmill-4x4.js`, `x-carve-1000mm.js` | CC BY-SA 4.0; credit and changes are in each file (LongMill: `longmill-mk2-30x30/LICENSE.txt`). Sienci's pages say "Creative Commons BY-SA" without a version; 4.0 is what Sienci's own Resources repository (`Sienci-Labs/Resources`) declares. Not endorsed by the makers |
 | three.js (vendored) | `tools/twin/vendor/` | MIT, see `tools/twin/vendor/three.LICENSE` |
 | xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (vendored) | `tools/studio/vendor/` | MIT, see `tools/studio/vendor/xterm.LICENSE` |
 | Brand (name, logo, colours) | `brand/`, `site/img/` | all rights reserved; the code licences do not grant use of the OtterCNC name or logo |

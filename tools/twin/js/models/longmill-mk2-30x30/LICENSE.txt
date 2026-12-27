@@ -1,0 +1,18 @@
+parts.json and parts.bin in this folder are adapted from Sienci Labs' LongMill MK2 CAD:
+
+  Sienci Labs, "LongMill Benchtop CNC MK2", Onshape document
+  https://cad.onshape.com/documents/59335d21bb649cd2b941a693/w/290c65d1d584435649b87e46
+  tab "LongMill MK2 30x30", exported as STEP AP242 on 2026-12-26.
+
+Sienci Labs publishes the LongMill MK2 mechanical design under the Creative Commons
+Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0):
+https://resources.sienci.com/view/lmk2-open-source/ ("This is accomplished by putting the project
+under a Creative Commons BY-SA license"). Licence text: https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made: the parts were tessellated into triangle meshes; fasteners, the V-wheel bearings, the
+control board's components, the lead screw threads, the end mill in the router and the MDF sheet were
+left out; positions were quantised to 16 bits per part. The meshes were made by OtterCNC's
+build script (build_parts.py), which is kept in the development repository, not in this one.
+
+These two files are licensed CC BY-SA 4.0. Attribution: Sienci Labs, LongMill MK2, CC BY-SA 4.0.
+They are not endorsed by Sienci Labs.

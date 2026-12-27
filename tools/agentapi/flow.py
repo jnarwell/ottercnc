@@ -326,7 +326,7 @@ def _haas_next(app, out: dict, name: str, doc: dict, mid: str) -> dict:
             return _finish(app, out, name)
         if not ((st.get("cut") or {}).get("saved") or {}).get("file"):
             out["blocked_by"].append(f"{r['name']} is not saved for the control yet")
-            out["person"].append("At the Haas: load the saved file, put the listed tools in their pockets, set the "
+            out["person"].append("At the Haas: load the saved file and the listed tools (under their T numbers), set the "
                                  "work offset and tool lengths, and prove it out (OtterCNC never moves a Haas)")
             out["next"] = _tool("studio_request_change", f"save {r['name']} for the control (studio_haas preview shows "
                                 "it first; the person approves the card)", action="haas.save",

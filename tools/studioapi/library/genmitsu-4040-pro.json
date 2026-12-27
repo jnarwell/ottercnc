@@ -1,0 +1,753 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-27",
+ "profile": {
+  "schema_version": 1,
+  "id": "genmitsu-4040-pro",
+  "name": "SainSmart Genmitsu 4040-PRO",
+  "kind": "router",
+  "controller": "Grbl 1.1h (SainSmart 32-bit board, 4 axes)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$110 Movement X axis Max rate 2000' (and $111, $112); SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Max Speed 2000mm/min'",
+    "date": "2026-12-27"
+   },
+   "max_rate_y_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$110 Movement X axis Max rate 2000' (and $111, $112); SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Max Speed 2000mm/min'",
+    "date": "2026-12-27"
+   },
+   "max_rate_z_mm_min": {
+    "value": 2000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$110 Movement X axis Max rate 2000' (and $111, $112); SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Max Speed 2000mm/min'",
+    "date": "2026-12-27"
+   },
+   "accel_x_mm_s2": {
+    "value": 20.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$120 Movement X axis acceleration 20' mm/s^2 (and $121, $122)",
+    "date": "2026-12-27"
+   },
+   "accel_y_mm_s2": {
+    "value": 20.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$120 Movement X axis acceleration 20' mm/s^2 (and $121, $122)",
+    "date": "2026-12-27"
+   },
+   "accel_z_mm_s2": {
+    "value": 20.0,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$120 Movement X axis acceleration 20' mm/s^2 (and $121, $122)",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_x": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$100 Board X axis steps/mm 800' (and $101, $102); 800 = 3200 microsteps per turn / the 4 mm lead (SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Lead: 4mm')",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_y": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$100 Board X axis steps/mm 800' (and $101, $102); 800 = 3200 microsteps per turn / the 4 mm lead (SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Lead: 4mm')",
+    "date": "2026-12-27"
+   },
+   "steps_per_mm_z": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$100 Board X axis steps/mm 800' (and $101, $102); 800 = 3200 microsteps per turn / the 4 mm lead (SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Lead: 4mm')",
+    "date": "2026-12-27"
+   },
+   "travel_x_mm": {
+    "value": 400.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'",
+    "date": "2026-12-27"
+   },
+   "travel_y_mm": {
+    "value": 400.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'",
+    "date": "2026-12-27"
+   },
+   "travel_z_mm": {
+    "value": 80.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'",
+    "date": "2026-12-27"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": 75.0,
+    "unit": "W",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting specification table, 4040-PRO column 'Spindle Power 75W (Upgradable)'",
+    "date": "2026-12-27"
+   },
+   "spindle_max_rpm": {
+    "value": 9000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Spindle Motor 775Motor, 12V-24V, 9000RPM'; https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'Max RPM 9000'",
+    "date": "2026-12-27"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from SainSmart's published specifications (read 2026-12-27). Values marked 'estimated' carry their source; 'default' values are the kind's template, not claims about this machine. Nothing here is measured. Controller settings are the factory defaults SainSmart's own blog lists for the 4040-PRO ('Default' column, 2023-09-21). The 4060, 6040 and 6060 sizes are the 4040-PRO with SainSmart's extension kits. The 4040 Reno (belts on X and Y) and the 4040-PRO MAX (linear rails) are different machines and are not covered here.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro",
+   "says": "SainSmart blog (Graham, 2023-09-21): the 4040-PRO's $$ factory defaults ('Default' column), homing to front-left-top by default, MPos all zero after homing and pull-off"
+  },
+  {
+   "field": "controller",
+   "url": "https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page",
+   "says": "user manual V3.0 p.3: 'Control Board Compatibility Grbl 1.1h', 'MCU 32-Bit', 'Max Speed 2000mm/min'"
+  },
+  {
+   "field": "sim",
+   "url": "https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page",
+   "says": "lead screws (X and Y ACME T10, Z ACME T8, all 4 mm lead), motors, spindle: user manual V3.0 p.3; every sim value carries its own source (docs/machines/genmitsu-4040-pro/SOURCES.md)"
+  }
+ ],
+ "configure": {
+  "model": "Genmitsu 4040-PRO",
+  "sub": "SainSmart",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "4040",
+      "title": "4040-PRO",
+      "sub": "400 x 400 mm",
+      "footprint_mm": [
+       400.0,
+       400.0
+      ],
+      "id": "genmitsu-4040-pro",
+      "name": "SainSmart Genmitsu 4040-PRO",
+      "short": "Genmitsu 4040-PRO",
+      "params": {
+       "travel_x_mm": {
+        "value": 400.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       },
+       "travel_y_mm": {
+        "value": 400.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       },
+       "travel_z_mm": {
+        "value": 80.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       }
+      }
+     },
+     {
+      "value": "4060",
+      "title": "4060 (Y kit)",
+      "sub": "400 x 600 mm",
+      "footprint_mm": [
+       400.0,
+       600.0
+      ],
+      "id": "genmitsu-4040-pro-4060",
+      "name": "SainSmart Genmitsu 4040-PRO with the 4060 extension kit",
+      "short": "4040-PRO 4060 kit",
+      "params": {
+       "travel_x_mm": {
+        "value": 400.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 400 x 600 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_y_mm": {
+        "value": 600.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 400 x 600 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_z_mm": {
+        "value": 80.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       }
+      }
+     },
+     {
+      "value": "6040",
+      "title": "6040 (X kit)",
+      "sub": "600 x 400 mm",
+      "footprint_mm": [
+       600.0,
+       400.0
+      ],
+      "id": "genmitsu-4040-pro-6040",
+      "name": "SainSmart Genmitsu 4040-PRO with the 6040 extension kit",
+      "short": "4040-PRO 6040 kit",
+      "params": {
+       "travel_x_mm": {
+        "value": 600.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 600 x 400 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_y_mm": {
+        "value": 400.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 600 x 400 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_z_mm": {
+        "value": 80.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       }
+      }
+     },
+     {
+      "value": "6060",
+      "title": "6060 (X and Y kits)",
+      "sub": "600 x 600 mm",
+      "footprint_mm": [
+       600.0,
+       600.0
+      ],
+      "id": "genmitsu-4040-pro-6060",
+      "name": "SainSmart Genmitsu 4040-PRO with the 6060 extension kit",
+      "short": "4040-PRO 6060 kit",
+      "params": {
+       "travel_x_mm": {
+        "value": 600.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 600 x 600 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_y_mm": {
+        "value": 600.0,
+        "source": "https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'extending the working area from 400x400mm to a max of 600x600mm', kit options '4060 Y-axis Extension Kit (4040-PRO & 4040-PRO MAX)' and '6040 X-axis Extension Kit (4040-PRO only)'; 600 x 600 mm read from the kit's name (Z unchanged, SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3)"
+       },
+       "travel_z_mm": {
+        "value": 80.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 Specifications 'Work Area 400 x 400 x 80mm (15.75\" x 15.75\" x 3.15\")'; https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$130 400', '$131 400', '$132 80'"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "default": "775",
+    "options": [
+     {
+      "value": "775",
+      "title": "775 spindle motor",
+      "sub": "12-24 V, 9,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 9000.0,
+        "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Spindle Motor 775Motor, 12V-24V, 9000RPM'"
+       },
+       "spindle_power_w": {
+        "value": 75.0,
+        "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 4040-PRO column 'Spindle Power 75W (Upgradable)'"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "ER11, 4 mm and 3.175 mm included",
+        "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting package contents '2x Collets (ER11 4mm, ER11 3.175mm)'"
+       },
+       {
+        "what": "spindle mount",
+        "value": "42 mm and 52 mm",
+        "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'Spindle Mount 42mm&52mm'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "zprobe"
+    ],
+    "options": [
+     {
+      "value": "zprobe",
+      "title": "Z-probe",
+      "sub": "In the box",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "Z-probe with LED",
+        "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 4040-PRO column 'Z-Probe (Led)'"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "genmitsu-4040-pro",
+  "drive": {
+   "X": "lead_screw",
+   "Y": "lead_screw",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "screw": {
+    "X": {
+     "diameter_mm": 10,
+     "pitch_mm": 2,
+     "starts": 2,
+     "lead_mm": 4,
+     "thread": "ACME T10"
+    },
+    "Y": {
+     "diameter_mm": 10,
+     "pitch_mm": 2,
+     "starts": 2,
+     "lead_mm": 4,
+     "thread": "ACME T10"
+    },
+    "Z": {
+     "diameter_mm": 8,
+     "pitch_mm": 2,
+     "starts": 2,
+     "lead_mm": 4,
+     "thread": "ACME T8"
+    },
+    "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Leadscrew X&Y Axis ACME T10 (10mm), Pitch: 2mm, Lead: 4mm / Z Axis ACME T8 (8mm), Pitch: 2mm, Lead: 4mm' (starts = lead / pitch)"
+   },
+   "lead_mm": 4,
+   "microsteps_per_rev": 3200,
+   "full_step_mm": 0.02,
+   "dual_y": true,
+   "notes": "Every axis drives a 4 mm lead ACME screw (https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'Drive System Lead Screw'). Y has a motor and screw in each Y module (https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro 'The 4040 has dual stepper motors to drive the Y axis', with handwheels to square the gantry by hand). 800 steps/mm x 4 mm = 3200 microsteps per turn; 200 full steps (1.8 degree NEMA 17, the product table's 'NEMA17 42') at 1/16 is assumed. Nut type is not published. The XY extension kit uses 755 mm screws (https://www.sainsmart.com/products/xy-extension-kit-for-4040-pro 'L755mm Lead Screw')."
+  },
+  "controller": {
+   "family": "grbl11",
+   "version": "1.1h",
+   "board": "SainSmart 32-bit control board (MCU not named), TB67S109 drivers, four axes (X, Y, Z, A), MPG and laser ports",
+   "settings": {
+    "$0": 10,
+    "$1": 25,
+    "$2": 0,
+    "$3": 4,
+    "$4": 0,
+    "$5": 1,
+    "$6": 1,
+    "$10": 3,
+    "$11": 0.01,
+    "$12": 0.002,
+    "$13": 0,
+    "$20": 0,
+    "$21": 1,
+    "$22": 1,
+    "$23": 3,
+    "$24": 100.0,
+    "$25": 500.0,
+    "$26": 250,
+    "$27": 2.0,
+    "$30": 10000.0,
+    "$31": 0.0,
+    "$32": 0,
+    "$100": 800.0,
+    "$101": 800.0,
+    "$102": 800.0,
+    "$103": 177.777,
+    "$110": 2000.0,
+    "$111": 2000.0,
+    "$112": 2000.0,
+    "$113": 1000.0,
+    "$120": 20.0,
+    "$121": 20.0,
+    "$122": 20.0,
+    "$123": 20.0,
+    "$130": 400.0,
+    "$131": 400.0,
+    "$132": 80.0,
+    "$133": 9999.0
+   },
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "line_chars": 80,
+   "homing": {
+    "dir_mask": 3,
+    "corner": "front-left-top",
+    "mpos_after": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "cycle_first": "Z",
+    "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro: '$23=3, the default setting, specifies the Top Left Front', 'by default the router should go to the front, top, left position', 'The 4040 records it after the pull off so the coordinates will be all zeroes', 'the X and Y axis will be in a positive space with zero at the front left', 'The Z axis is homed first'"
+   },
+   "source": "https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column (every $ value here, the A-axis $103/$113/$123/$133 included; the table's last row is printed as '132 Limits A axis Max travel 9999' and is $133); SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 'Control Board Compatibility Grbl 1.1h', 'MCU 32-Bit'; https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'Driver Chip TB67S109', 'MCU 32bits', 'Control GRBL'; buffers assumed from stock Grbl 1.1h: https://github.com/gnea/grbl/tree/v1.1h.20190825/grbl serial.h 'RX_BUFFER_SIZE 128', planner.h 'BLOCK_BUFFER_SIZE 16' (15 free: planner.c plan_get_block_buffer_available), protocol.h 'LINE_BUFFER_SIZE 80'"
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    0,
+    9000
+   ],
+   "power_w": 75,
+   "dial": null,
+   "source": "SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3 '775Motor, 12V-24V, 9000RPM'; https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'Spindle Power 75W (Upgradable)'; a brushed DC motor on the board's PWM output, no minimum published, so 0. The factory $30 is 10000 (https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column)"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": [
+    400,
+    400
+   ],
+   "source": "two MDF spoilboards on a T-track middle frame (https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting 'T-track Reinforced MDF Platform'; SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.4 '(2) MDF Spoilboard', 'Spoilboard Middle Frame'); board size not published, the work area (p.3) is given instead. No bed height is published, so top_z_mm is left out"
+  },
+  "errors": {
+   "pitch_error_x_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "https://www.helixlinear.com/blog/what-puts-the-precision-in-precision-acme-lead-screws (2023-09-11) '+- 0.004 in/ft - Standard Rolled' for Acme lead screws (0.004 in/ft = 333 um/m), as a bound, either sign. SainSmart does not publish the screw grade; this is the class figure for a standard rolled screw."
+   },
+   "pitch_error_y_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw class on every axis)"
+   },
+   "pitch_error_z_um_per_m": {
+    "value": 333,
+    "unit": "um/m",
+    "kind": "typical",
+    "bound": true,
+    "source": "as pitch_error_x_um_per_m (same screw class on every axis)"
+   },
+   "full_step_mm": {
+    "value": 0.02,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "period of the motor's full-step error: 4 mm lead (SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3) / 200 steps per rev (assumed 1.8 degree NEMA 17). Amplitude not published."
+   },
+   "screw_period_mm": {
+    "value": 4.0,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "once-per-turn period of screw wobble: the 4 mm lead (SainSmart 4040-PRO user manual V3.0 (the '4040-PRO User Manual (PDF)' link under Getting Started on https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page) p.3). Amplitude not published."
+   },
+   "running_accuracy_mm": {
+    "value": 0.1,
+    "unit": "mm",
+    "kind": "vendor",
+    "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting specification table 'Running Accuracy +-0.1mm' (a machine-level figure, method not given)"
+   }
+  },
+  "missing": [
+   "the 32-bit board's MCU, firmware source and its RX / planner buffer sizes (stock Grbl 1.1h assumed)",
+   "lost motion (backlash) and the nut type",
+   "stiffness, squareness, tram, spoilboard flatness, repeatability",
+   "exact travel with the extension kits (read from the kit names, 400 + 200 mm)",
+   "official CAD (SainSmart publishes none)"
+  ],
+  "assumptions": {
+   "rx_buffer": "128 bytes, stock Grbl 1.1h serial.h (not confirmed for SainSmart's 32-bit port)",
+   "planner_blocks": "15 free of 16, stock Grbl 1.1h planner.h (not confirmed)",
+   "homing": "the simulator homes as SimGrbl does (travel negative from home). The real 4040-PRO homes front-left-top ($23=3) and reads MPos 0,0,0 after pull-off, so its X and Y run positive (0 to +400); that coordinate space is not modelled.",
+   "a_axis": "the board reports $103/$113/$123/$133 for an A axis; the simulator fits a rotary only with the a-axis option"
+  },
+  "options": {
+   "a-axis": {
+    "rotary": {
+     "axis": "A",
+     "option": "Genmitsu 4th-axis rotary module (add-on)",
+     "max_rate_deg_min": 1000.0,
+     "accel_deg_s2": 20.0,
+     "source": "https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page '4th-Axis Rotary Module Quick Start Guide'; https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting '4th Axis Support'; rate and acceleration are the board's A-axis defaults (https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro (SainSmart blog, Graham, 2023-09-21) 'Settings Summary' table, Default column '$113 ... A axis Max rate 1000', '$123 ... A axis acceleration 20'), read as degrees"
+    }
+   }
+  }
+ }
+}

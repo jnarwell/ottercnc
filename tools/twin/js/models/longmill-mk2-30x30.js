@@ -1,208 +1,258 @@
-// The Sienci LongMill MK2 30x30 as a three.js model: the 3/4 in MDF sheet it bolts to, two Y rails
-// on their end plates and risers, the gantry (two Y plates and the X extrusion, moves in Y), the XZ
-// plate (moves in X), the router mount (moves in Z) with a compact router, the lead screws, the
-// motors, the drag chains, the control box and the e-stop. A picture of the machine, not its
-// collision model.
+// The Sienci LongMill MK2 as a three.js model, from Sienci's own CAD: the parts of Sienci's Onshape
+// assembly "LongMill MK2 30x30" (document "LongMill Benchtop CNC MK2", exported as STEP AP242 on
+// 2026-12-26), tessellated into longmill-mk2-30x30/parts.bin with the placement Sienci gave each part
+// (longmill-mk2-30x30/parts.json). The build script is docs/machines/longmill-mk2-30x30/cad/build_parts.py;
+// every number it reads off the CAD is listed in docs/machines/longmill-mk2-30x30/SOURCES.md.
 //
-// Sizes: Sienci's "LongMill MK2 30x30 Dimensions" drawing (rev 2, 1:10,
-// sienci.com/wp-content/uploads/2021/12/LongMill-MK2-48x30-30x30-and-12x30-dimensions.pdf), read
-// 2026-12-25: 44.48 in overall width, 42.94 in overall depth, 35.42 in between the feet, 16.72 in
-// to the top of the Z motor, 5.48 in to the underside of the X extrusion, 4.49 in to the underside
-// of the XZ plate, cutting area 32.28 x 34.17 in centred between the feet. Parts the drawing does
-// not dimension were scaled off it (about +-5 mm). Plates 6.35 mm, NEMA 23 motors and 8 mm lead
-// screws from Sienci's MK2 specifications (Sienci-Labs/Resources lmk2-mk2-specs.md). Colours from
-// Sienci's own render (lmk2_knowcnc_Your-CNC-Assembly-View.png). Sienci publishes the LongMill MK2
-// design under CC BY-SA 4.0 (Sienci-Labs/Resources lmk2-open-source.md); this model uses only the
-// dimensions and is credited to "Sienci Labs, LongMill MK2, CC BY-SA 4.0". Sources:
-// docs/machines/longmill-mk2-30x30/SOURCES.md.
+// Licence: the LongMill MK2 mechanical design is CC BY-SA 4.0, Sienci Labs. parts.json and parts.bin are
+// adaptations of it and carry the same licence (longmill-mk2-30x30/LICENSE.txt). Credit: "Sienci Labs,
+// LongMill MK2, CC BY-SA 4.0".
 //
-// Frames (mm), as machine3d.js: machine coordinates, home 0 on every axis, travel negative, Z up.
-// The tool tip is at world (X, Y, Z); X = 0 is the right end of travel, Y = 0 the back, Z = 0 the
-// top. The bed is still, so workOffset() is zero. Other sizes (12x30, 48x30) stretch the frame by
-// their travel difference.
+// Moving groups, as the machine moves: the gantry (Y plates, X extrusion, X screw and motor) moves in Y,
+// the carriage (XZ plate, MGN12 rails, Z motor) in X, the slide (Z plate, the MGN12 blocks, the Z nut,
+// the 65 mm router mount) and the router (Sienci's Makita RT0701 model) in Z. A picture of the machine,
+// not its collision model.
+//
+// Frames (mm), as machine3d.js: machine coordinates, home 0 on every axis, travel negative, Z up. The tool
+// tip is at world (X, Y, Z); X = 0 is the right end of travel, Y = 0 the back, Z = 0 the top. The bed is
+// still, so workOffset() is zero.
+//
+// Sizes: the CAD is the 30x30. Another travel (the 12x30, the 48x30, or any other) moves every frame
+// part with its side of the machine by half the travel difference, and stretches the parts that run the
+// length of an axis (rails, extrusion, dust shields, lead screws); Sienci's 12x30 and 48x30 assemblies
+// are built that way (their feet, rails and motors sit where this rule puts them: twin/test pins it).
 import * as THREE from '../../vendor/three.module.js';
-import { mat, addMesh, box, cyl, batch } from '../machine3d.js';
+import { mat, addMesh, box, cyl } from '../machine3d.js';
 
 export const id = 'longmill-mk2-30x30';
 
+// ---------------------------------------------------------------- the CAD (loaded once, with the module)
+const HERE = new URL('./longmill-mk2-30x30/', import.meta.url);
+async function read(name) {
+  if (HERE.protocol === 'file:') { // node (the tests): no fetch for file URLs
+    const { readFile } = await import('node:fs/promises');
+    const b = await readFile(new URL(name, HERE));
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  }
+  const r = await fetch(new URL(name, HERE), { credentials: 'same-origin' });
+  if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+  return r.arrayBuffer();
+}
+const [manifestBuf, BIN] = await Promise.all([read('parts.json'), read('parts.bin')]);
+export const PARTS = JSON.parse(new TextDecoder().decode(manifestBuf));
+const MESHES = PARTS.meshes.map((e) => {
+  const q = new Int16Array(BIN, e.pos, e.verts * 3);
+  const v = new Float32Array(e.verts * 3);
+  for (let i = 0; i < v.length; i++) {
+    const a = i % 3;
+    v[i] = e.lo[a] + ((q[i] + 32768) / 65535) * (e.hi[a] - e.lo[a]);
+  }
+  const idx = e.wide ? new Uint32Array(BIN, e.idx, e.tris * 3) : new Uint16Array(BIN, e.idx, e.tris * 3);
+  return { v, idx, lo: e.lo, hi: e.hi };
+});
+
+// ---------------------------------------------------------------- what the CAD says (parts.json "cad")
+const C = PARTS.cad;
 const IN = 25.4;
-const MK2 = {
-  travel: [810, 855, 120], // gSender LONGMILL_MK2_30x30 $130-$132
-  width: 44.48 * IN, // feet outer edge to feet outer edge (X)
-  depth: 42.94 * IN, // rail ends, feet included (Y)
-  feetGap: 35.42 * IN, // between the feet
-  frontPast: 68, // the front feet sit this far in front of the front end of travel (scaled)
-  beamUnder: 5.48 * IN, // bed to the underside of the X extrusion
-  plateUnder: 4.49 * IN, // bed to the underside of the XZ plate
-  top: 16.72 * IN, // bed to the top of the Z motor
+export const CAD = {
+  travel: [810, 855, 120], // the CAD is the 30x30: gSender LONGMILL_MK2_30x30 $130-$132
+  deck: C.deck_z, // top of MDF Example Base (30x30): 19.05 (3/4 in)
+  // Sienci's drawn cutting area (raised rectangle on the MDF): exactly where the router's axis reaches
+  // before the XZ plate meets a Y plate (X) or the gantry's wheels meet an end foot (Y)
+  reachX: C.reach.x, reachY: C.reach.y,
+  feetX: C.feet.x, feetY: C.feet.y, // the four End Foot parts, outer faces
+  axis: C.router.axis, // the router's axis (the end mill's centre)
+  collet: C.router.collet_z, // bottom of the Makita's collet nut, CAD pose
+  zUp: C.z_axis.up_mm, zDown: C.z_axis.down_mm, // Z nut's free travel up / down from the CAD pose
+  footW: 115, // End Foot width in X (End Foot box x 545.4 to 660.4)
+  railX: [(C.y_rails.x[1][0] + C.y_rails.x[1][1]) / 2, (C.y_rails.x[0][0] + C.y_rails.x[0][1]) / 2], // Y-rail (v7) centres
+  midFootFromEnd: 333.5, // Middle Foot centres from the rail ends (30x30: y 146.9 and -176.1, rail ends 480.4 and -509.6)
+  mdf: { 810: 52 * IN, 1270: 70 * IN, 355: 24 * IN, 855: 48 * IN }, // MDF Example Base sizes in the three tabs
+  mdfFront: { 355: 0, 855: 50 }, // MDF front edge in front of the front feet (12x30: flush; 30x30, 48x30: 50 mm)
+  xScrewR: { 810: 4, 1270: 6 }, // X lead screw: T8 on the 12x30 / 30x30, 12 mm (T12) on the 48x30 (48" X-Rail Assembly)
 };
-const CLEAR_MM = 0.75 * IN; // collet 0.75 in above the bed with the mount at its lowest (Sienci's stiffness test setup)
+const XC = (CAD.reachX[0] + CAD.reachX[1]) / 2; // the travel's centre in X (CAD)
+const YR = (CAD.reachY[0] + CAD.reachY[1]) / 2; // the travel's centre in Y (CAD)
+const XCUT = XC; // where a size change splits the machine in X (nothing but long parts crosses it)
+const YCUT = (CAD.feetY[0] + CAD.feetY[1]) / 2; // and in Y: the frame's centre between the end feet
 const COLLET_ABOVE_TIP = 27; // the drawn tool sticks 26 mm out of the collet
+const CLEAR_MM = 0.75 * IN; // collet 0.75 in above the bed with the mount at its lowest (Sienci's stiffness test setup)
 const MDF = 0.75 * IN; // Sienci recommends one 3/4 in MDF sheet as mount and wasteboard (lmk2-table-mounting.md)
+const lerp = (x, x0, y0, x1, y1) => y0 + ((x - x0) * (y1 - y0)) / (x1 - x0);
 
 /** Frame dimensions for this travel (mm). */
 export function dims(travel = {}, info = {}) {
-  const tx = +travel.X || MK2.travel[0], ty = +travel.Y || MK2.travel[1], tz = +travel.Z || MK2.travel[2];
-  const width = MK2.width + (tx - MK2.travel[0]);
-  const depth = MK2.depth + (ty - MK2.travel[1]);
+  const tx = +travel.X || CAD.travel[0], ty = +travel.Y || CAD.travel[1], tz = +travel.Z || CAD.travel[2];
+  const dX = tx - CAD.travel[0], dY = ty - CAD.travel[1];
   const cx = -tx / 2;
-  const front = -ty - MK2.frontPast;
-  const back = front + depth;
-  const foot = (width - (MK2.feetGap + (tx - MK2.travel[0]))) / 2; // foot width (X)
-  const railX = width / 2 - foot / 2; // rail centre from cx
+  // CAD -> world for a frame point (after its size shift): the travel's centre lands on (-tx/2, -ty/2)
+  const wx = (x) => x - XC + cx, wy = (y) => y - YR - ty / 2;
+  const width = CAD.feetX[1] - CAD.feetX[0] + dX;
+  const depth = CAD.feetY[1] - CAD.feetY[0] + dY;
+  const front = wy(CAD.feetY[0] - dY / 2), back = front + depth;
   // the bed top in machine Z: with the mount at its lowest (Z = -travel) the collet is CLEAR_MM up
   const deck = -tz - CLEAR_MM + COLLET_ABOVE_TIP;
+  // the Z travel sits in the middle of the Z nut's free travel (zUp + zDown, 122.5 mm, in the CAD)
+  const zPose = -(CAD.zUp - (CAD.zUp + CAD.zDown - tz) / 2); // machine Z of the CAD's pose
+  const tipZ = CAD.deck - deck + zPose; // CAD z of the tool tip at that pose
+  const routerDrop = CAD.collet - tipZ - COLLET_ABOVE_TIP; // the Makita sits this much lower in its clamp
+  const mdfW = lerp(tx, 810, CAD.mdf[810], 1270, CAD.mdf[1270]);
+  const mdfD = Math.max(400, lerp(ty, 355, CAD.mdf[355], 855, CAD.mdf[855]));
+  const mdfFront = Math.max(0, lerp(ty, 355, CAD.mdfFront[355], 855, CAD.mdfFront[855]));
+  const sx1 = wx(CAD.feetX[1] + dX / 2);
   const cy = (front + back) / 2;
   return {
     kind: 'router', model: id, travel: { X: tx, Y: ty, Z: tz },
-    width, depth, front, back, cx, deck, floor: deck - MDF, foot, railX,
-    sheet: { x0: cx + width / 2 - 48 * IN, x1: cx + width / 2, y0: front, y1: front + 48 * IN },
+    width, depth, front, back, cx, deck, floor: deck - MDF, foot: CAD.footW,
+    railX: (CAD.railX[1] - CAD.railX[0]) / 2 + dX / 2,
+    sheet: { x0: sx1 - mdfW, x1: sx1, y0: front - mdfFront, y1: front - mdfFront + mdfD },
     frame: { c: [cx - 60, cy - 30, deck + 130], r: 0.5 * Math.hypot(width + 260, depth) },
     span: Math.max(width, depth),
+    cad: { dX, dY, zPose, tipZ, routerDrop, XC, YR, XCUT, YCUT },
   };
 }
 
-// An extruded outline: points [u, v] in the plane normal to `axis`, thickness t, centred at `at`.
-function slab(parent, material, points, t, axis, at) {
-  const s = new THREE.Shape(points.map(([u, v]) => new THREE.Vector2(u, v)));
-  const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false });
-  g.translate(0, 0, -t / 2);
-  if (axis === 'x') g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)); // (u, v) = (y, z)
-  if (axis === 'y') g.rotateX(Math.PI / 2); // (u, v) = (x, z)
-  const m = addMesh(parent, g, material, at[0], at[1], at[2]);
-  return m;
-}
+const METAL = /rail|Rail|Dust Shield|Standoff|608ZZ|F6001|MGN|Lead Screw|lead screw|NEMA|Coupler|Locking Nut/;
 
 export function build(travel = {}, info = {}) {
   const d = dims(travel, info);
-  const { cx, deck, front, back, railX, foot } = d;
-  const H = (h) => deck + h; // height above the bed
+  const { cx, deck } = d;
+  const { dX, dY, tipZ, routerDrop } = d.cad;
+  const ty = d.travel.Y;
   const root = new THREE.Group(), base = new THREE.Group(), gantry = new THREE.Group(),
     carriage = new THREE.Group(), slide = new THREE.Group(), router = new THREE.Group();
-  root.name = 'LongMill MK2';
-  base.name = 'MDF sheet, Y rails and end plates';
-  gantry.name = 'Y plates and X extrusion';
-  carriage.name = 'XZ plate';
-  slide.name = 'Z router mount';
-  router.name = 'Router';
+  root.name = 'LongMill MK2 (Sienci Labs CAD, CC BY-SA 4.0)';
+  base.name = 'MDF sheet, Y rails, feet, Y motors, control box, e-stop';
+  gantry.name = 'Y plates, X extrusion, X screw and motor';
+  carriage.name = 'XZ plate, MGN12 rails, Z motor';
+  slide.name = 'Z plate, MGN12 blocks, Z nut, 65 mm router mount';
+  router.name = 'Router (Makita RT0701, Sienci CAD)';
   root.add(base, gantry);
   gantry.add(carriage);
   carriage.add(slide);
   slide.add(router);
+  const GROUPS = { base, gantry, carriage, slide, router };
 
-  const black = mat(0x1d2024, 0.35, 0.55), steel = mat(0x26292e, 0.55, 0.42),
-    alu = mat(0xc9ced4, 0.72, 0.3), aluDark = mat(0x9aa2ab, 0.7, 0.36), screw = mat(0xb4bac1, 0.85, 0.25),
-    delrin = mat(0x15171a, 0.05, 0.6), motorBody = mat(0x17191c, 0.2, 0.6), motorCap = mat(0x8d949c, 0.7, 0.35),
-    mdf = mat(0xb48a5c, 0.02, 0.9), mdfEdge = mat(0x9c7449, 0.02, 0.92), rubber = mat(0x101214, 0.05, 0.85),
-    teal = mat(0x1f88aa, 0.25, 0.45), red = mat(0xc22c24, 0.15, 0.5), yellow = mat(0xe9b821, 0.15, 0.5);
+  // CAD point -> the group's own frame, after the size shift (sx, sy)
+  const zFrame = (z) => z - CAD.deck + deck;
+  const local = {
+    base: (x, y, z) => [x - XC + cx, y - YR - ty / 2, zFrame(z)],
+    gantry: (x, y, z) => [x - XC + cx, y - CAD.axis[1], zFrame(z)],
+    carriage: (x, y, z) => [x - CAD.axis[0], y - CAD.axis[1], zFrame(z)],
+    slide: (x, y, z) => [x - CAD.axis[0], y - CAD.axis[1], z - tipZ],
+    router: (x, y, z) => [x - CAD.axis[0], y - CAD.axis[1], z - tipZ - routerDrop],
+  };
+  const sgn = (v, cut) => (v < cut ? -1 : 1);
+  const railLen = CAD.feetY[1] - CAD.feetY[0] - 2 * 50 + dY; // between the end feet (each 50 deep)
+  const twoMidFeet = railLen >= 740; // Sienci: two middle feet per rail on the 990 mm rail, one on the 490 mm
 
-  function nema23(parent, x, y, z, axis, len = 76) {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    if (axis === 'x') g.rotation.y = Math.PI / 2;
-    if (axis === 'y') g.rotation.x = Math.PI / 2;
-    parent.add(g);
-    box(g, motorBody, 0, 0, 0, 57, 57, len - 14);
-    box(g, motorCap, 0, 0, len / 2 - 5, 57, 57, 10);
-    box(g, motorCap, 0, 0, -len / 2 + 4, 57, 57, 8);
-    cyl(g, aluDark, 0, 0, -len / 2 - 2, 19, 3, 'z', 24);
-    for (const o of g.children.slice()) o.userData.solo = true; // moved by the group, not merged
-    return g;
+  // ---- the CAD's parts, merged per group and colour
+  const sets = new Map(); // group|colour -> { group, color, metal, pos: [], idx: [] , n }
+  const boxes = []; // each part's box in its group's frame (for tests and tools): { name, group, lo, hi }
+  for (const p of PARTS.parts) {
+    if (p.cyl) continue;
+    const mesh = MESHES[p.mesh];
+    const M = p.M;
+    // the part's centre in the CAD frame decides a rigid part's side
+    const c = [(mesh.lo[0] + mesh.hi[0]) / 2, (mesh.lo[1] + mesh.hi[1]) / 2, (mesh.lo[2] + mesh.hi[2]) / 2];
+    const ccx = M[0] * c[0] + M[1] * c[1] + M[2] * c[2] + M[3];
+    const ccy = M[4] * c[0] + M[5] * c[1] + M[6] * c[2] + M[7];
+    let rigidX = p.rx === 'rigid' ? sgn(ccx, XCUT) * dX / 2 : 0;
+    let rigidY = p.ry === 'rigid' ? sgn(ccy, YCUT) * dY / 2 : 0;
+    if (p.ry === 'midfoot') {
+      if (twoMidFeet) rigidY = sgn(ccy, YCUT) * dY / 2;
+      else if (ccy < YCUT) rigidY = YCUT - ccy; // one per rail, at the frame's centre
+      else continue;
+    }
+    const key = `${p.group}|${p.color.join(',')}`;
+    if (!sets.has(key)) sets.set(key, { group: p.group, color: p.color, metal: METAL.test(p.name), pos: [], idx: [], n: 0 });
+    const s = sets.get(key);
+    const to = local[p.group];
+    const v = mesh.v, base0 = s.n;
+    const out = new Float32Array(v.length);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < v.length; i += 3) {
+      let x = M[0] * v[i] + M[1] * v[i + 1] + M[2] * v[i + 2] + M[3];
+      let y = M[4] * v[i] + M[5] * v[i + 1] + M[6] * v[i + 2] + M[7];
+      const z = M[8] * v[i] + M[9] * v[i + 1] + M[10] * v[i + 2] + M[11];
+      x += p.rx === 'split' ? sgn(x, XCUT) * dX / 2 : rigidX;
+      y += p.ry === 'split' ? sgn(y, YCUT) * dY / 2 : rigidY;
+      const w = to(x, y, z);
+      out[i] = w[0]; out[i + 1] = w[1]; out[i + 2] = w[2];
+      for (let a = 0; a < 3; a++) { if (w[a] < lo[a]) lo[a] = w[a]; if (w[a] > hi[a]) hi[a] = w[a]; }
+    }
+    boxes.push({ name: p.name, group: p.group, lo, hi });
+    s.pos.push(out);
+    const ix = new Uint32Array(mesh.idx.length);
+    for (let i = 0; i < ix.length; i++) ix[i] = mesh.idx[i] + base0;
+    s.idx.push(ix);
+    s.n += v.length / 3;
+  }
+  const materials = new Map();
+  const material = (color, metal) => {
+    const k = `${color.join(',')}|${metal}`;
+    if (!materials.has(k)) {
+      const m = mat(0, metal ? 0.6 : 0.1, metal ? 0.38 : 0.58);
+      m.color.setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace);
+      materials.set(k, m);
+    }
+    return materials.get(k);
+  };
+  for (const s of sets.values()) {
+    const pos = new Float32Array(s.n * 3);
+    let o = 0;
+    for (const a of s.pos) { pos.set(a, o); o += a.length; }
+    const nIdx = s.idx.reduce((t, a) => t + a.length, 0);
+    const idx = new Uint32Array(nIdx);
+    o = 0;
+    for (const a of s.idx) { idx.set(a, o); o += a.length; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeVertexNormals();
+    const m = addMesh(GROUPS[s.group], g, material(s.color, s.metal), 0, 0, 0);
+    m.name = `${s.group} parts`;
   }
 
-  // ---- base: the MDF sheet, the Y rails on end plates and risers, the Y screws and motors
+  // ---- the lead screws: cylinders of the CAD's length and diameter (the threads are left out)
+  for (const p of PARTS.parts) {
+    if (!p.cyl) continue;
+    const ends = [p.cyl.a, p.cyl.b].map(([x, y, z]) => {
+      const mx = (p.cyl.a[0] + p.cyl.b[0]) / 2, my = (p.cyl.a[1] + p.cyl.b[1]) / 2;
+      x += p.rx === 'split' ? sgn(x, XCUT) * dX / 2 : p.rx === 'rigid' ? sgn(mx, XCUT) * dX / 2 : 0;
+      y += p.ry === 'split' ? sgn(y, YCUT) * dY / 2 : p.ry === 'rigid' ? sgn(my, YCUT) * dY / 2 : 0;
+      return new THREE.Vector3(...local[p.group](x, y, z));
+    });
+    let r = p.cyl.r;
+    if (p.group === 'gantry') r = d.travel.X > 1040 ? CAD.xScrewR[1270] : CAD.xScrewR[810];
+    const len = ends[0].distanceTo(ends[1]);
+    const g = new THREE.CylinderGeometry(r, r, len, 14);
+    const dir = ends[1].clone().sub(ends[0]).normalize();
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
+    const mid = ends[0].clone().add(ends[1]).multiplyScalar(0.5);
+    const m = addMesh(GROUPS[p.group], g, material(p.color || [0.56, 0.53, 0.5], true), mid.x, mid.y, mid.z);
+    m.name = p.name;
+    boxes.push({ name: p.name, group: p.group, lo: [0, 1, 2].map((a) => Math.min(ends[0].getComponent(a), ends[1].getComponent(a)) - (dir.getComponent(a) ? 0 : r)),
+      hi: [0, 1, 2].map((a) => Math.max(ends[0].getComponent(a), ends[1].getComponent(a)) + (dir.getComponent(a) ? 0 : r)), r });
+  }
+
+  // ---- the MDF sheet (the CAD's MDF Example Base, sized for this travel) and the travel marked on it
   const sh = d.sheet;
-  box(base, mdf, (sh.x0 + sh.x1) / 2, (sh.y0 + sh.y1) / 2, deck - MDF / 2 - 0.5, sh.x1 - sh.x0, sh.y1 - sh.y0, MDF - 1);
+  const mdfMat = mat(0, 0.02, 0.9), mdfEdge = mat(0, 0.02, 0.92);
+  mdfMat.color.setRGB(0.83, 0.62, 0.42, THREE.SRGBColorSpace);
+  mdfEdge.color.setRGB(0.72, 0.53, 0.35, THREE.SRGBColorSpace);
+  box(base, mdfMat, (sh.x0 + sh.x1) / 2, (sh.y0 + sh.y1) / 2, deck - MDF / 2 - 0.5, sh.x1 - sh.x0, sh.y1 - sh.y0, MDF - 1);
   box(base, mdfEdge, (sh.x0 + sh.x1) / 2, (sh.y0 + sh.y1) / 2, deck - MDF + 0.5, sh.x1 - sh.x0 + 0.6, sh.y1 - sh.y0 + 0.6, 1);
-  // the cutting area, lightly marked on the sheet (1 mm proud of nothing: a separate plane, no z-fight)
+  // the travel, lightly marked on the sheet (a separate plane 0.05 mm up: no z-fight)
   const area = new THREE.Mesh(new THREE.PlaneGeometry(d.travel.X, d.travel.Y),
     new THREE.MeshStandardMaterial({ color: 0xc29a6c, roughness: 0.95, metalness: 0 }));
   area.position.set(cx, -d.travel.Y / 2, deck + 0.05);
   area.receiveShadow = true;
   area.userData.solo = true;
   base.add(area);
-  const railLen = back - front - 16;
-  const railCy = (front + back) / 2;
-  for (const side of [-1, 1]) {
-    const rx = cx + side * railX;
-    // custom MK2 Y extrusion: a top track for the V-wheels over two walls, the screw running between
-    box(base, alu, rx, railCy, H(100), 64, railLen, 30);
-    box(base, aluDark, rx, railCy, H(116), 30, railLen, 2);
-    for (const w of [-1, 1]) box(base, alu, rx + w * 28, railCy, H(52), 7, railLen, 72);
-    for (const w of [-1, 1]) for (const z of [70, 100]) box(base, aluDark, rx + w * 32.3, railCy, H(z), 1, railLen - 4, 4);
-    // end plates (the drawing's feet): black, a little wider at the bottom
-    for (const [y, dir] of [[front + 4, 1], [back - 4, -1]]) {
-      const w0 = foot, w1 = foot * 0.78;
-      slab(base, steel, [[-w0 / 2, 0], [w0 / 2, 0], [w1 / 2, 125], [-w1 / 2, 125]], 8, 'y', [rx, y, deck]);
-      box(base, black, rx, y + dir * 22, H(3), foot, 44, 6); // flange screwed to the sheet
-      cyl(base, aluDark, rx, y - dir * 4.5, H(79), 11, 2, 'y', 20); // the screw's bearing
-    }
-    for (const f of [0.3, 0.7]) box(base, black, rx, front + (back - front) * f, H(8), 80, 40, 16); // risers
-    // the 8 mm lead screw and its motor at the back
-    cyl(base, screw, rx, railCy, H(79), 4, railLen - 8, 'y', 12);
-    nema23(base, rx, back + 30, H(79), 'y');
-  }
-  // drag chain tray along the left rail (static run of the Y chain)
-  const chainX = cx - railX - 58;
-  box(base, black, chainX, railCy - 60, H(118), 26, (back - front) * 0.5, 20);
-  // control box (left of the machine) and e-stop (front left), placed as the drawing shows them
-  const boxX = cx - d.width / 2 - 92;
-  box(base, black, boxX, -0.44 * d.travel.Y, H(36), 148, 280, 72);
-  box(base, aluDark, boxX, -0.44 * d.travel.Y, H(72.5), 120, 250, 1);
-  box(base, yellow, boxX + 6, front + 70, H(28), 74, 74, 56);
-  cyl(base, red, boxX + 6, front + 70, H(64), 18, 14, 'z', 24);
 
-  // ---- gantry (moves in Y): Y plates riding the rails, X extrusion, X screw and motor
-  const beamY = 123, beamD = 80, beamZ0 = MK2.beamUnder, beamZ1 = MK2.beamUnder + 106;
-  const beamL = 2 * railX - 12;
-  box(gantry, alu, cx, beamY, H((beamZ0 + beamZ1) / 2), beamL, beamD, beamZ1 - beamZ0);
-  for (const z of [beamZ0 + 26, beamZ0 + 53, beamZ0 + 80]) box(gantry, aluDark, cx, beamY - beamD / 2 - 0.3, H(z), beamL - 4, 1, 5);
-  for (const side of [-1, 1]) {
-    const px = cx + side * railX;
-    // Y plate: wide over the rail, narrowing up to the top of the extrusion (scaled off the drawing)
-    slab(gantry, steel, [[beamY - 105, 64], [beamY + 95, 64], [beamY + 70, beamZ1 + 6], [beamY - 60, beamZ1 + 6], [beamY - 105, 170]],
-      6.35, 'x', [px + side * 36, 0, deck]);
-    for (const y of [beamY - 75, beamY + 65]) {
-      cyl(gantry, delrin, px + side * 10, y, H(126), 12, 10, 'x', 18); // V-wheels on the track
-      cyl(gantry, delrin, px + side * 10, y, H(85), 12, 10, 'x', 18);
-    }
-    // anti-backlash nut block under the plate, on the Y screw
-    box(gantry, delrin, px, beamY - 10, H(79), 30, 34, 26);
-  }
-  cyl(gantry, screw, cx, beamY - beamD / 2 - 14, H(192), 4, beamL, 'x', 12);
-  nema23(gantry, cx - railX - 82, beamY - beamD / 2 - 14, H(192), 'x');
-  box(gantry, black, cx - railX - 40, beamY - beamD / 2 - 14, H(192), 6.35, 70, 70); // X motor mount
-  // X drag chain tray on top of the extrusion
-  box(gantry, black, cx - beamL / 4, beamY + 8, H(beamZ1 + 12), beamL / 2, 30, 22);
-
-  // ---- carriage (moves in X): the XZ plate, its wheels, MGN12 rails, Z motor on top
-  const plateY = 79, plateZ0 = MK2.plateUnder, plateZ1 = MK2.plateUnder + 218;
-  slab(carriage, steel, [[-86, plateZ0 + 14], [-72, plateZ0], [72, plateZ0], [86, plateZ0 + 14], [86, plateZ1 - 22], [64, plateZ1], [-64, plateZ1], [-86, plateZ1 - 22]],
-    6.35, 'y', [0, plateY, deck]);
-  for (const sx of [-60, 60]) for (const z of [beamZ0 - 8, beamZ1 + 8]) cyl(carriage, delrin, sx, plateY + 12, H(z), 12, 10, 'y', 18);
-  box(carriage, delrin, 0, beamY - beamD / 2 - 14, H(192), 36, 26, 30); // X anti-backlash nut
-  for (const sx of [-42, 42]) box(carriage, aluDark, sx, plateY - 8, H((plateZ0 + plateZ1) / 2 + 10), 12, 8, 190);
-  box(carriage, steel, 0, plateY - 30, H(plateZ1 + 3), 90, 66, 6.35); // top bracket
-  nema23(carriage, 0, 68, H(MK2.top - 46), 'z', 88);
-  cyl(carriage, screw, 0, plateY - 30, H((plateZ0 + plateZ1) / 2 + 20), 4, 180, 'z', 12); // Z screw
-
-  // ---- slide (moves in Z; local z = height above the tool tip): the router mount
-  box(slide, steel, 0, 66, 116, 118, 6.35, 152);
-  for (const sx of [-42, 42]) for (const z of [70, 160]) box(slide, black, sx, 58, z, 27, 10, 34); // MGN12 blocks
-  // clamp ring round the router, two bolts
-  cyl(slide, steel, 0, 0, 82, 40, 44, 'z', 40);
-  box(slide, steel, 0, 44, 82, 60, 24, 44);
-  box(slide, delrin, 0, 66 - 26, 150, 30, 34, 26); // Z anti-backlash nut
-
-  // ---- router: a compact router, collet 27 mm above the tool tip
-  const c0 = COLLET_ABOVE_TIP;
-  cyl(router, aluDark, 0, 0, c0 + 6, 13, 12, 'z', 24); // collet nut
-  cyl(router, motorCap, 0, 0, c0 + 20, 22, 16, 'z', 32);
-  cyl(router, teal, 0, 0, c0 + 105, 34, 150, 'z', 40);
-  cyl(router, rubber, 0, 0, c0 + 192, 33, 24, 'z', 40);
-  cyl(router, black, 0, 0, c0 + 208, 24, 8, 'z', 32);
-  box(router, rubber, 0, -34, c0 + 150, 14, 6, 26); // switch
-
+  // ---- the tool (Studio's own; Sienci's end mill is left out of the router mesh)
+  const steel = mat(0xb4bac1, 0.85, 0.25), alu = mat(0xc9ced4, 0.72, 0.3);
   const toolGroup = new THREE.Group();
   router.add(toolGroup);
   const tipMark = new THREE.Object3D();
@@ -214,16 +264,14 @@ export function build(travel = {}, info = {}) {
     if (tool && tool.kind === 'vee') {
       const angle = ((tool.angle || 90) * Math.PI) / 180;
       const len = Math.max(1, Math.min(20, dia / 2 / Math.tan(angle / 2)));
-      cyl(toolGroup, screw, 0, 0, (len + 26) / 2, dia / 2, 26 - len, 'z', 18);
+      cyl(toolGroup, steel, 0, 0, (len + 26) / 2, dia / 2, 26 - len, 'z', 18);
       const cone = new THREE.ConeGeometry(dia / 2, len, 24);
       cone.rotateX(-Math.PI / 2);
       addMesh(toolGroup, cone, alu, 0, 0, len / 2);
     } else {
-      cyl(toolGroup, screw, 0, 0, 13, dia / 2, 26, 'z', 18);
+      cyl(toolGroup, steel, 0, 0, 13, dia / 2, 26, 'z', 18);
     }
   }
-
-  for (const node of [base, gantry, carriage, slide, router]) batch(node);
   setTool(null);
 
   function setTip(p) {
@@ -234,7 +282,7 @@ export function build(travel = {}, info = {}) {
   }
   setTip([cx, -d.travel.Y / 2, 0]);
   return {
-    root, gantry, carriage, slide, router, tip: tipMark, dims: d, setTip, setTool,
+    root, gantry, carriage, slide, router, tip: tipMark, dims: d, setTip, setTool, boxes,
     workOffset: () => [0, 0, 0],
   };
 }

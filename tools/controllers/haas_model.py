@@ -69,7 +69,8 @@ class MachineSpec:
     rapid_mm_min: float = 25400.0  # 1000 ipm
     max_cut_mm_min: float = 16510.0  # 650 ipm
     tool_pockets: int = 20  # carousel, 20 pockets [UK]
-    changer: str = "umbrella"  # umbrella | side_mount: the kind the changer reports (sim.tool_changer.kind)
+    changer: str = "umbrella"  # umbrella | side_mount | manual: the kind the changer reports (sim.tool_changer.kind);
+    # manual: no tool changer (Haas TM-1 / TM-2), the operator changes the tool at M06, no pocket limit
     tool_to_tool_s: float = 4.2  # [UK] Tool-to-Tool (avg)
     chip_to_chip_s: float = 4.5  # [UK] Chip-to-Chip (avg)
     serial: str = "1234567"  # a simulator's serial, never a real machine's
@@ -110,10 +111,11 @@ class ProgramError(ValueError):
 _WORD = re.compile(r"([A-Z])\s*([-+]?\d*\.?\d+)")
 
 
-def read_program(text: str, cut_map: list[dict] | None = None, *, pockets: int = 20,
+def read_program(text: str, cut_map: list[dict] | None = None, *, pockets: int | None = 20,
                  rotary: bool = False) -> tuple[int, list[Motion]]:
     """Our post's dialect -> (O-number, motions). Anything else is refused: the simulator runs
-    what we write, and a real control would alarm on the same mistakes."""
+    what we write, and a real control would alarm on the same mistakes. pockets None: no tool
+    changer (a toolroom mill's manual changes), so no pocket count limits T."""
     onum, motions = 0, []
     pos = [0.0, 0.0, 25.0]
     apos = 0.0
@@ -152,7 +154,7 @@ def read_program(text: str, cut_map: list[dict] | None = None, *, pockets: int =
                 offset = f"G{int(g)}"
         if "T" in vals and 6 in ms:
             new = int(vals["T"])
-            if not 1 <= new <= pockets:
+            if new < 1 or (pockets is not None and new > pockets):
                 raise ProgramError(f"line {n}: alarm 328 {ALARMS[328]}: T{new} on a {pockets}-pocket changer")
             if new != tool:  # ASSUMED: M06 with the tool already in the spindle changes nothing
                 # M06 stops the spindle and coolant, moves Z to the tool change position, orients [OM M06]
@@ -292,7 +294,8 @@ class HaasMachine:
 
     # ---- program
     def load(self, text: str, cut_map: list[dict] | None = None, name: str = "") -> None:
-        onum, motions = read_program(text, cut_map, pockets=self.spec.tool_pockets, rotary=bool(self.spec.rotary))
+        pockets = None if self.spec.changer == "manual" else self.spec.tool_pockets
+        onum, motions = read_program(text, cut_map, pockets=pockets, rotary=bool(self.spec.rotary))
         with self._lock:
             s = self.spec
             plan, t = [], 0.0
@@ -476,6 +479,8 @@ class HaasMachine:
         inside its own published tool-to-tool time: an ASSUMED stand-in for the arm's grip, pull, swap,
         insert and return (no public source times them)."""
         n = self.spec.tool_pockets
+        if self.spec.changer == "manual" or n < 1:  # no changer to move: the operator's change, reported idle
+            return {**self._changer_idle(), "from": tc[0], "to": tc[1]}
         src = tc[0] or self.carousel
         dst = tc[1]
         acc = 0.0

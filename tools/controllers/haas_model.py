@@ -69,6 +69,7 @@ class MachineSpec:
     rapid_mm_min: float = 25400.0  # 1000 ipm
     max_cut_mm_min: float = 16510.0  # 650 ipm
     tool_pockets: int = 20  # carousel, 20 pockets [UK]
+    changer: str = "umbrella"  # umbrella | side_mount: the kind the changer reports (sim.tool_changer.kind)
     tool_to_tool_s: float = 4.2  # [UK] Tool-to-Tool (avg)
     chip_to_chip_s: float = 4.5  # [UK] Chip-to-Chip (avg)
     serial: str = "1234567"  # a simulator's serial, never a real machine's
@@ -255,7 +256,11 @@ class HaasMachine:
                           "diameter_mm": d, "diameter_wear_mm": 0.0, "flutes": f}
                       for n, d, f in ((1, 12.7, 3), (2, 6.35, 2), (3, 9.525, 3), (4, 3.175, 2), (5, 5.0, 2),
                                       (6, 19.05, 4), (7, 9.525, 2), (8, 6.6, 2))}  # T7 a 3/8 in spot drill, T8 a 6.6 mm drill
-        self.offsets = {g: (-381.0 + 10 * i, -203.0, -406.4 + 5 * i, 0.0, 0.0) for i, g in enumerate(WORK_OFFSETS)}
+        # work offsets: G54 at the middle of X and Y and 0.8 of Z travel (the VF-2's -381, -203, -406.4),
+        # so the demo program fits any travel the spec gives (a Mini Mill's 406 x 356 x 381 too)
+        tx, ty, tz = self.spec.travel_mm
+        self.offsets = {g: (round(-tx / 2 + 10 * i, 4), round(-ty / 2, 4), round(-0.8 * tz + 5 * i, 4), 0.0, 0.0)
+                        for i, g in enumerate(WORK_OFFSETS)}
         self.g52 = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         self.g154 = {p: (0.0,) * 6 for p in range(1, 100)}  # G154 P1-P99 [OM 6.13.7]
         self.parts = 0
@@ -395,7 +400,7 @@ class HaasMachine:
                 "load_pct": 0.0, "feed": 0.0, "offset": "G54", "cut": None, "changer": self._changer_idle()}
 
     def _changer_idle(self) -> dict:
-        return {"kind": "umbrella", "pockets": self.spec.tool_pockets, "phase": "idle", "u": 0.0,
+        return {"kind": self.spec.changer, "pockets": self.spec.tool_pockets, "phase": "idle", "u": 0.0,
                 "pocket": self.carousel, "from": None, "to": None}
 
     def _mpos(self, w, offset: str, tool: int) -> tuple:
@@ -466,7 +471,10 @@ class HaasMachine:
     def _changer_at(self, tc: tuple[int, int], u: float) -> dict:
         """Where the umbrella is inside a change: slide in, release (Z up off the holder), index the
         carousel the short way to the new pocket, clamp, slide out. Haas's ATC FWD/REV turn it both
-        ways [OM 4.13]; shortest path is ASSUMED. Tool n lives in pocket n (umbrella)."""
+        ways [OM 4.13]; shortest path is ASSUMED. Tool n lives in pocket n (umbrella). A side-mount
+        changer (spec.changer "side_mount", the Super Mini Mill's 30+1) reports the same five phases
+        inside its own published tool-to-tool time: an ASSUMED stand-in for the arm's grip, pull, swap,
+        insert and return (no public source times them)."""
         n = self.spec.tool_pockets
         src = tc[0] or self.carousel
         dst = tc[1]
@@ -478,7 +486,7 @@ class HaasMachine:
                 pocket = src if name in ("slide_in", "release") else dst if name != "index" else src + step * v
                 if name == "slide_out" and v >= 1.0:
                     self.carousel = dst
-                return {"kind": "umbrella", "pockets": n, "phase": name, "u": round(v, 4),
+                return {"kind": self.spec.changer, "pockets": n, "phase": name, "u": round(v, 4),
                         "pocket": round(((pocket - 1) % n) + 1, 4), "from": tc[0], "to": dst}
             acc += frac
         return self._changer_idle()

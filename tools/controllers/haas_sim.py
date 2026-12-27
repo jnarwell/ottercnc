@@ -461,10 +461,51 @@ def _opt(argv: list[str], name: str, default: str | None = None) -> str | None:
     return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else default
 
 
-def from_argv(argv: list[str], prefix: str = "--") -> HaasSim:
+def spec_from_sim(sp) -> MachineSpec:
+    """The simulated control's MachineSpec from a machine's SimSpec (simmachine.spec.spec_for): its
+    name, travel, spindle, rapids, max cutting feed and tool changer (kind, pockets, tool-to-tool and
+    chip-to-chip times), so `gserve --sim haas-mini-mill` answers as a Mini Mill and not as the VF-2
+    whose numbers MachineSpec defaults to. A value the preset does not give keeps MachineSpec's."""
+    from dataclasses import replace
+    b = MachineSpec()
+    kw: dict = {}
+    name = str(getattr(sp, "name", "") or "")
+    if name:
+        kw["model"] = name[5:] if name.lower().startswith("haas ") else name
+    tr = getattr(sp, "travel", None) or {}
+    if all(a in tr for a in "XYZ"):
+        kw["travel_mm"] = tuple(float(tr[a]) for a in "XYZ")
+    spin = getattr(sp, "spindle", None) or {}
+    rpm = spin.get("rpm")
+    if isinstance(rpm, (list, tuple)) and rpm and rpm[-1]:
+        kw["max_rpm"] = float(rpm[-1])
+    if spin.get("power_w"):
+        kw["rated_power_w"] = float(spin["power_w"])
+    rates = [float(a["max_rate_mm_min"]) for a in (getattr(sp, "axes", None) or {}).values() if a.get("max_rate_mm_min")]
+    if rates:
+        kw["rapid_mm_min"] = min(rates)
+    cut = (getattr(sp, "errors", None) or {}).get("max_cut_mm_min")
+    if isinstance(cut, dict) and cut.get("value"):
+        kw["max_cut_mm_min"] = float(cut["value"])
+    tc = getattr(sp, "tool_changer", None)
+    if isinstance(tc, dict):
+        if tc.get("pockets"):
+            kw["tool_pockets"] = int(tc["pockets"])
+        if tc.get("change_s"):
+            kw["tool_to_tool_s"] = float(tc["change_s"])
+        if tc.get("chip_to_chip_s"):
+            kw["chip_to_chip_s"] = float(tc["chip_to_chip_s"])
+        if tc.get("kind"):
+            kw["changer"] = str(tc["kind"])
+    return replace(b, **kw)
+
+
+def from_argv(argv: list[str], prefix: str = "--", base: MachineSpec | None = None) -> HaasSim:
+    """The simulator from command-line options; base: the machine's own spec (spec_from_sim), else
+    MachineSpec's VF-2 defaults."""
     cap = _opt(argv, f"{prefix}capture")
     var = _opt(argv, f"{prefix}variant")
-    spec = variant_spec(var) if var else MachineSpec()
+    spec = variant_spec(var, base) if var else (base or MachineSpec())
     from dataclasses import replace
     spec = replace(spec, rotary=_opt(argv, f"{prefix}rotary"), probe=_opt(argv, f"{prefix}probe"))
     return HaasSim(HaasMachine(spec, speed=float(_opt(argv, f"{prefix}speed", "1.0"))),

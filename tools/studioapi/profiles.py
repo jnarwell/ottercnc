@@ -189,7 +189,7 @@ SHORT_NAMES = {
     "shapeoko-4-xl": ("Shapeoko 4 XL", "Carbide 3D"), "shapeoko-5-pro-4x4": ("Shapeoko 5 Pro", "Carbide 3D"),
     "longmill-mk2-30x30": ("LongMill MK2", "Sienci"), "onefinity-elite-journeyman": ("Onefinity Elite", "Journeyman"),
     "x-carve-pro-4x4": ("X-Carve Pro", "Inventables"), "haas-vf-2": ("Haas VF-2", "Vertical mill"),
-    "tormach-1100mx": ("Tormach 1100MX", "PathPilot"),
+    "tormach-1100mx": ("Tormach 1100MX", "PathPilot"), "haas-mini-mill": ("Haas Mini Mill", "Vertical mill"),
 }
 
 

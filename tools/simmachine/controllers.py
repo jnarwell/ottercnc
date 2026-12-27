@@ -142,7 +142,7 @@ def start_network(spec, argv: list[str] | None = None):
         from controllers import haas_sim
         if spec.rotary and not any(a == "--haas-rotary" for a in argv):
             argv += ["--haas-rotary", str(spec.rotary.get("option") or "HRT160")]
-        hs = haas_sim.from_argv(argv, prefix="--haas-")
+        hs = haas_sim.from_argv(argv, prefix="--haas-", base=haas_sim.spec_from_sim(spec))
         return hs, {"module": d["network"], "host": "127.0.0.1", "mtconnect_port": hs.mtc_port,
                     "mdc_port": hs.mdc_port, "connect": "Studio > Machines > Add a machine > Haas"}
     if d["network"]:

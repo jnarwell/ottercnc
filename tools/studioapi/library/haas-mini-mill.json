@@ -1,0 +1,873 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-26",
+ "profile": {
+  "schema_version": 1,
+  "id": "haas-mini-mill",
+  "name": "Haas Mini Mill",
+  "kind": "mill",
+  "controller": "Haas control",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 2000.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 25.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 20320.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min); https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) the same",
+    "date": "2026-12-26"
+   },
+   "max_rate_y_mm_min": {
+    "value": 20320.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on Y 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min); https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) the same",
+    "date": "2026-12-26"
+   },
+   "max_rate_z_mm_min": {
+    "value": 20320.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on Z 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min); https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) the same",
+    "date": "2026-12-26"
+   },
+   "accel_x_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_y_mm_s2": {
+    "value": 200.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_z_mm_s2": {
+    "value": 150.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_x": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_y": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_z": {
+    "value": 400.0,
+    "unit": "steps/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "travel_x_mm": {
+    "value": 406.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm; https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) TRAVELS the same; Haas Mini Mill Series flyer 23_12_MiniMill_4Pager.pdf, https://www.haascnc.com/content/dam/haascnc/assets/seriesflyers/mini-mill-reboot/23_12_MiniMill_4Pager.pdf (read 2026-12-26): 16\" x 14\" x 15\" (406 x 356 x 381 mm)",
+    "date": "2026-12-26"
+   },
+   "travel_y_mm": {
+    "value": 356.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm; https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) TRAVELS the same; Haas Mini Mill Series flyer 23_12_MiniMill_4Pager.pdf, https://www.haascnc.com/content/dam/haascnc/assets/seriesflyers/mini-mill-reboot/23_12_MiniMill_4Pager.pdf (read 2026-12-26): 16\" x 14\" x 15\" (406 x 356 x 381 mm)",
+    "date": "2026-12-26"
+   },
+   "travel_z_mm": {
+    "value": 381.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm; https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) TRAVELS the same; Haas Mini Mill Series flyer 23_12_MiniMill_4Pager.pdf, https://www.haascnc.com/content/dam/haascnc/assets/seriesflyers/mini-mill-reboot/23_12_MiniMill_4Pager.pdf (read 2026-12-26): 16\" x 14\" x 15\" (406 x 356 x 381 mm)",
+    "date": "2026-12-26"
+   },
+   "spindle_dial_rpm": {
+    "value": {},
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 3,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.002
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": 7500.0,
+    "unit": "W",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Rating 10.0 hp / 7.5 kW (also the Electrical table: Spindle Power 10.0 hp / 7.5 kW; Haas Mini Mill Series flyer 23_12_MiniMill_4Pager.pdf, https://www.haascnc.com/content/dam/haascnc/assets/seriesflyers/mini-mill-reboot/23_12_MiniMill_4Pager.pdf (read 2026-12-26): NEW MM 10 hp (7.5 kW)). https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) says 7.5 hp / 5.6 kW, the old Mini Mill's figure in the flyer's NEW/OLD table: not used",
+    "date": "2026-12-26"
+   },
+   "spindle_max_rpm": {
+    "value": 8000.0,
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Speed 8000 rpm; https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) 8,000 rpm",
+    "date": "2026-12-26"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from Haas's published specifications for the 2024 (redesigned) Mini Mill, read 2026-12-26 on haascnc.com (in a browser) and haas.co.uk, with Haas's Machine Layout Drawings of 1/8/2024 and 1/10/2024. Values marked 'estimated' are spec-sheet figures with their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Sizes: the Mini Mill and the Super Mini Mill (same frame and travels). Not here: the Mini Mill-EDU (same frame, but no tool changer as standard: the simulated control's manual tool change is not modelled), the Mini Mill 2 / Super Mini Mill 2 (a different, larger frame, discontinued) and the pre-2024 Mini Mill (16 x 12 x 10 in).",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html",
+   "says": "The Haas Control standard features (the NGC control)"
+  }
+ ],
+ "configure": {
+  "model": "Haas Mini Mill",
+  "sub": "Vertical mill",
+  "axes": [
+   {
+    "key": "size",
+    "title": "Which model is it?",
+    "line": "Both share the 2024 Mini Mill frame: the same travels; the Super Mini Mill has the faster rapids, a 10,000 rpm spindle and a 30+1 side-mount tool changer.",
+    "options": [
+     {
+      "value": "mini-mill",
+      "title": "Mini Mill",
+      "sub": "16\" x 14\" x 15\", 10-pocket",
+      "footprint_mm": [
+       406.0,
+       356.0
+      ],
+      "id": "haas-mini-mill",
+      "name": "Haas Mini Mill",
+      "short": "Haas Mini Mill",
+      "params": {
+       "travel_x_mm": {
+        "value": 406.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "travel_y_mm": {
+        "value": 356.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "travel_z_mm": {
+        "value": 381.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 20320.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 800 ipm"
+       },
+       "max_rate_y_mm_min": {
+        "value": 20320.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 800 ipm"
+       },
+       "max_rate_z_mm_min": {
+        "value": 20320.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 800 ipm"
+       }
+      }
+     },
+     {
+      "value": "super-mini-mill",
+      "title": "Super Mini Mill",
+      "sub": "16\" x 14\" x 15\", 30+1 side mount",
+      "footprint_mm": [
+       406.0,
+       356.0
+      ],
+      "id": "haas-super-mini-mill",
+      "name": "Haas Super Mini Mill",
+      "short": "Haas Super Mini Mill",
+      "params": {
+       "travel_x_mm": {
+        "value": 406.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "travel_y_mm": {
+        "value": 356.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "travel_z_mm": {
+        "value": 381.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Travels: X 16.00 in / 406 mm, Y 14.00 in / 356 mm, Z 15.00 in / 381 mm"
+       },
+       "max_rate_x_mm_min": {
+        "value": 30480.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 1200 ipm"
+       },
+       "max_rate_y_mm_min": {
+        "value": 30480.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 1200 ipm"
+       },
+       "max_rate_z_mm_min": {
+        "value": 30480.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Feedrates: Rapids on X/Y/Z 1200 ipm"
+       },
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Speed 10000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 11200.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Rating 15.0 hp / 11.2 kW"
+       }
+      },
+      "sim": {
+       "spindle": {
+        "kind": "spindle",
+        "rpm": [
+         0,
+         10000
+        ],
+        "power_w": 11200,
+        "dial": [],
+        "torque_nm": {
+         "value": 29.8,
+         "at_rpm": 5000
+        },
+        "taper": "CT or BT 40",
+        "drive": "direct speed, belt drive",
+        "lubrication": "air / oil injection",
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Rating 15.0 hp / 11.2 kW, Max Speed 10000 rpm, Max Torque 22.0 ft-lbf / 29.8 Nm @ 5000 rpm, Drive System Direct Speed, Belt Drive, Taper CT or BT 40, Bearing Lubrication Air / Oil Injection"
+       },
+       "tool_changer": {
+        "kind": "side_mount",
+        "pockets": 30,
+        "plus_spindle": 1,
+        "change_s": 2.8,
+        "chip_to_chip_s": 4.2,
+        "max_tool_dia_mm": 64,
+        "max_tool_dia_adjacent_empty_mm": 127,
+        "max_tool_len_mm": 178,
+        "max_tool_kg": 5.4,
+        "pocket_circle_mm": 641,
+        "pocket_pitch_deg": 12,
+        "pocket_pitch_mm": 67,
+        "arm_tool_circle_mm": 530,
+        "arm_hub_from_spindle_mm": [
+         -256,
+         69
+        ],
+        "tool_changer_top_mm": 2150,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Tool Changer: Type SMTC, Capacity 30+1, Max Tool Diameter (full) 2.5 in / 64 mm, Max Tool Diameter, Large (adjacent empty) 5.0 in / 127 mm, Max Tool Length (from gage line) 7.00 in / 178 mm, Max Tool Weight 12.0 lb / 5.4 kg, Tool-to-Tool (avg) 2.80 s, Chip-to-Chip (avg) 4.20 s (https://www.haas.co.uk/machines/super-mini-mill/ (read 2026-12-26) says Max Tool Diameter 3.0 in / 89 mm: not used). Haas Machine Layout Drawing SUPER MINI MILL, 6 pp., dated 1/10/2024, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/sminimill_mld_01_2024.pdf (read 2026-12-26) p. 6 View C: carousel 25.3 in / 641 mm, pockets 12 deg / 2.6 in / 67 mm apart; p. 5: arm TOOL CL ARC 20.9 in / 530 mm, the arm hub 10.07 in / 256 mm and 2.7 in / 69 mm from the spindle; p. 3: TOOL CHANGER top 84.7 in / 2150 mm."
+       },
+       "axes": {
+        "max_rate_x_mm_min": {
+         "value": 30480,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 1200 ipm / 30.5 m/min (1200 in/min = 30480 mm/min)"
+        },
+        "max_rate_y_mm_min": {
+         "value": 30480,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 1200 ipm / 30.5 m/min (1200 in/min = 30480 mm/min)"
+        },
+        "max_rate_z_mm_min": {
+         "value": 30480,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 1200 ipm / 30.5 m/min (1200 in/min = 30480 mm/min)"
+        }
+       },
+       "errors": {
+        "max_cut_mm_min": {
+         "value": 21158,
+         "unit": "mm/min",
+         "kind": "vendor",
+         "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Cutting 833 ipm / 21.2 m/min (833 in/min = 21158 mm/min)"
+        }
+       },
+       "options": {
+        "hrt160": {
+         "rotary": {
+          "axis": "A",
+          "option": "HRT160",
+          "platter_mm": 160,
+          "center_height_mm": 127.0,
+          "max_dps": 130,
+          "backlash_arcsec": 30,
+          "accuracy_arcsec": 15,
+          "repeatability_arcsec": 10,
+          "gear_ratio": "63:1",
+          "resolution_deg": 0.001,
+          "max_rate_deg_min": 7800,
+          "max_rate_note": "max_dps x 60 (the same source)",
+          "also_fits": [
+           "HRT100",
+           "HRT160SP",
+           "HRT160SS",
+           "HRT210",
+           "HRT210HT",
+           "HRT210S",
+           "HRT210SP",
+           "HRT210SS",
+           "HRTA5",
+           "HRTA6",
+           "HQDA5",
+           "HQDA6",
+           "LT260",
+           "TH240"
+          ],
+          "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) (HRT160: platter 160 mm, 6 T-slots at 60 deg, 0.001 to 130 deg/s, backlash 30 arc-sec, centre height 127.00 mm, 63:1, resolution 0.001 deg, accuracy +-15 arc-sec, repeatability 10 arc-sec); fit: https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Rotary Fit Chart lists HRT160 as Positive Fit (the Super Mini Mill page lists the same chart)"
+         }
+        }
+       },
+       "missing": [
+        "axis acceleration (no Mini Mill figure in Haas's spec pages, layout drawings or the MM / SMM service manual pages read)",
+        "servo following-error limit",
+        "ball screw diameter, pitch and grade",
+        "lost motion / backlash acceptance limit for the Mini Mill (the VF-series service manual's 0.0002 in is for the VF series: not used)",
+        "ballbar or laser result for the current (2024) Mini Mill (a QC20 ballbar study on an older Haas Mini Mill exists, VSB-TU Ostrava, researchgate 323753889: a different generation, not used)",
+        "frame stiffness",
+        "thermal growth",
+        "split of the tool-to-tool time into the changer's steps",
+        "the Mini Mill's MDC Q102 model reply (the 2020 operator's manual gives only 'VF2D')",
+        "the side-mount changer's arm and carousel step times (only the 2.8 s average is published)"
+       ],
+       "assumptions": {
+        "tool_change_z": "the tool change position is machine Z0 (as on the VF-2 simulator); the MLD's 14.4 in / 367 mm TOOL CHANGE HEIGHT is not tied to a machine Z in any source read",
+        "changer_phases": "the 2.8 s side-mount tool-to-tool reported as the same five phases (controllers/haas_model.py): an ASSUMED stand-in for the double arm's grip, pull, swap, insert and return",
+        "work_offsets": "the simulator's G54 starts at the middle of X and Y and 0.8 of Z travel",
+        "smtc_tool_numbers": "tools 1 to 30 each live in their own pocket; the '+1' (the tool in the spindle) adds no 31st tool number"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "defaults_when": [
+     {
+      "when": {
+       "size": [
+        "super-mini-mill"
+       ]
+      },
+      "value": "10k"
+     }
+    ],
+    "default": "8k",
+    "options": [
+     {
+      "value": "8k",
+      "title": "8,000 rpm",
+      "sub": "Standard, 10 hp",
+      "when": {
+       "size": [
+        "mini-mill"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 8000.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Speed 8000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 7500.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Rating 10.0 hp / 7.5 kW"
+       }
+      }
+     },
+     {
+      "value": "10k",
+      "title": "10,000 rpm",
+      "sub": "Standard on the Super, 15 hp",
+      "when": {
+       "size": [
+        "super-mini-mill"
+       ]
+      },
+      "params": {
+       "spindle_max_rpm": {
+        "value": 10000.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Speed 10000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 11200.0,
+        "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/sminimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Rating 15.0 hp / 11.2 kW"
+       }
+      }
+     },
+     {
+      "value": "15k",
+      "title": "15,000 rpm",
+      "sub": "Option, 15 hp",
+      "params": {
+       "spindle_max_rpm": {
+        "value": 15000.0,
+        "source": "https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) SPINDLE (OPT) Max Speed 15,000 rpm; https://www.haas.co.uk/machines/super-mini-mill/ (read 2026-12-26) SPINDLE (OPT) 15,000 rpm"
+       },
+       "spindle_power_w": {
+        "value": 11200.0,
+        "source": "https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) SPINDLE (OPT) Max Rating 15 hp / 11.2 kW; https://www.haas.co.uk/machines/super-mini-mill/ (read 2026-12-26) the same"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "wips",
+      "title": "WIPS",
+      "sub": "Spindle probe and tool setter",
+      "icon": "fc-setter",
+      "probe": "probe-and-setter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "option",
+        "value": "WIPS Wireless Intuitive Probing System",
+        "source": "https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) lists 'WIPS Wireless Intuitive Probing System' among the page's documents"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "haas-mini-mill",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "servo",
+   "notes": "Brushless servos on ball screws as the VF series (the flyer: 'many of the same components and options from our VF Series', https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26)); the Mini Mill pages publish thrust only: Max Thrust X, Y, Z 2000 lbf / 8896 N (https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403)). Screw size, pitch and grade not published."
+  },
+  "controller": {
+   "family": "haas_ngc",
+   "settings": {
+    "143": {
+     "value": 5051,
+     "meaning": "Machine Data Collection port; 0 = off",
+     "source": "Haas Mill NGC Operator's Manual 2020, https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf 9.2.11 and Setting 143 (the same NGC control as the VF-2; the Mini Mill page lists The Haas Control standard features)"
+    },
+    "9": {
+     "value": 0,
+     "meaning": "Dimensioning (0 inch / 1 mm)",
+     "source": "ASSUMED coding, controllers/haas_proto.py SETTING_UNITS"
+    }
+   },
+   "mtconnect_port": 8082,
+   "mdc_max_clients": 2,
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "simulator": "tools/controllers/haas_sim.py with this preset's numbers (haas_sim.spec_from_sim)",
+   "source": "The Haas Control (NGC) as on the VF-2: https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) lists The Haas Control standard features (Ethernet Interface, HaasConnect, 1 GB program memory, WiFi). MDC and macro behaviour: the NGC operator's manual 2020 (docs/machines/haas-vf-2/SOURCES.md)."
+  },
+  "spindle": {
+   "kind": "spindle",
+   "rpm": [
+    0,
+    8000
+   ],
+   "power_w": 7500,
+   "dial": [],
+   "torque_nm": {
+    "value": 61.0,
+    "at_rpm": 500
+   },
+   "taper": "CT or BT 40",
+   "drive": "direct speed, belt drive",
+   "lubrication": "grease packed",
+   "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Spindle: Max Rating 10.0 hp / 7.5 kW, Max Speed 8000 rpm, Max Torque 45.0 ft-lbf / 61.0 Nm @ 500 rpm, Drive System Direct Speed, Belt Drive, Taper CT or BT 40, Bearing Lubrication Grease Packed"
+  },
+  "tool_changer": {
+   "kind": "umbrella",
+   "pockets": 10,
+   "change_s": 4.2,
+   "chip_to_chip_s": 5.0,
+   "max_tool_dia_mm": 89,
+   "max_tool_len_mm": 305,
+   "max_tool_kg": 5.4,
+   "pocket_circle_mm": 380,
+   "umbrella_travel_mm": 205,
+   "retracted_center_from_spindle_mm": 395,
+   "tool_change_height_mm": 367,
+   "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Tool Changer: Type Carousel, Capacity 10 or 20 (10-Pocket Carousel Tool Changer standard), Max Tool Diameter (full) 3.5 in / 89 mm, Max Tool Length (from gage line) 12.00 in / 305 mm, Max Tool Weight 12.0 lb / 5.4 kg, Tool-to-Tool (avg) 4.20 s, Chip-to-Chip (avg) 5.00 s. Haas Machine Layout Drawing MINI MILL, 5 pp., dated 1/8/2024, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/minimill_mld_01_2024.pdf (read 2026-12-26) p. 5 Section A-A: 15 in / 380 mm tool circle, carousel centre 15.5 in / 395 mm from the spindle, travel 8.1 in / 205 mm (395 - 205 = 190 = 380 / 2: a pocket lands under the spindle), TOOL CHANGE HEIGHT 14.4 in / 367 mm."
+  },
+  "rotary": null,
+  "bed": {
+   "kind": "t_slot_table",
+   "size_mm": [
+    914,
+    305
+   ],
+   "nose_top_z_mm": -482.6,
+   "top_z_convention": "the table top below the spindle nose (gauge line) with Z at home; not a tool tip; sim.bed.top_z_mm is left to the core (docs/machines/PROCESS.md)",
+   "slots": 3,
+   "slot_w_mm": 16,
+   "slot_pitch_mm": 110.0,
+   "max_load_kg": 227,
+   "nose_to_table_mm": [
+    102,
+    483
+   ],
+   "floor_to_table_mm": 855,
+   "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Table: 36.0 x 12.0 in / 914 x 305 mm, T-slot 0.626 to 0.630 in / 15.90 to 16.00 mm, centres 4.33 in / 110 mm, 3 slots, 500 lb / 227 kg; spindle nose to table 4.0 to 19.0 in / 102 to 483 mm; nose_top_z_mm = -(Z travel + 4 in). Haas Machine Layout Drawing MINI MILL, 5 pp., dated 1/8/2024, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/minimill_mld_01_2024.pdf (read 2026-12-26) p. 5 draws the same table (slots at 0 and +-110 mm), p. 3 TABLE 33.7 in / 855 mm above the floor."
+  },
+  "errors": {
+   "max_cut_mm_min": {
+    "value": 16510,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Max Cutting 650 ipm (650 in/min = 16510 mm/min; the page's metric column prints 6.5 m/min, a typo: https://www.haas.co.uk/machines/mini-mill/ (read 2026-12-26) prints 650 in/min / 16.5 m/min)"
+   }
+  },
+  "axes": {
+   "max_rate_x_mm_min": {
+    "value": 20320,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min)"
+   },
+   "max_rate_y_mm_min": {
+    "value": 20320,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min)"
+   },
+   "max_rate_z_mm_min": {
+    "value": 20320,
+    "unit": "mm/min",
+    "kind": "vendor",
+    "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Rapids on X/Y/Z 800 ipm / 20.3 m/min (800 in/min = 20320 mm/min)"
+   }
+  },
+  "missing": [
+   "axis acceleration (no Mini Mill figure in Haas's spec pages, layout drawings or the MM / SMM service manual pages read)",
+   "servo following-error limit",
+   "ball screw diameter, pitch and grade",
+   "lost motion / backlash acceptance limit for the Mini Mill (the VF-series service manual's 0.0002 in is for the VF series: not used)",
+   "ballbar or laser result for the current (2024) Mini Mill (a QC20 ballbar study on an older Haas Mini Mill exists, VSB-TU Ostrava, researchgate 323753889: a different generation, not used)",
+   "frame stiffness",
+   "thermal growth",
+   "split of the tool-to-tool time into the changer's steps",
+   "the Mini Mill's MDC Q102 model reply (the 2020 operator's manual gives only 'VF2D')"
+  ],
+  "assumptions": {
+   "tool_change_z": "the tool change position is machine Z0 (as on the VF-2 simulator); the MLD's 14.4 in / 367 mm TOOL CHANGE HEIGHT is not tied to a machine Z in any source read",
+   "changer_phases": "the 4.2 s tool-to-tool split into slide in / release / index / clamp / slide out 0.15 / 0.15 / 0.40 / 0.15 / 0.15 (controllers/haas_model.py CHANGER_PHASES)",
+   "work_offsets": "the simulator's G54 starts at the middle of X and Y and 0.8 of Z travel"
+  },
+  "options": {
+   "tc20": {
+    "tool_changer": {
+     "kind": "umbrella",
+     "pockets": 20,
+     "change_s": 4.2,
+     "chip_to_chip_s": 5.0,
+     "max_tool_dia_mm": 89,
+     "max_tool_len_mm": 305,
+     "max_tool_kg": 5.4,
+     "pocket_circle_mm": 585,
+     "umbrella_travel_mm": 228,
+     "retracted_center_from_spindle_mm": 521,
+     "tool_change_height_mm": 367,
+     "source": "https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Tool Changer: Capacity 10 or 20, Tool-to-Tool (avg) 4.20 s, Chip-to-Chip (avg) 5.00 s (one figure for both capacities). Haas Machine Layout Drawing MINI MILL, 5 pp., dated 1/8/2024, https://www.haascnc.com/content/dam/haascnc/pdp_feed/mld/minimill_mld_01_2024.pdf (read 2026-12-26) p. 5 Section B-B: 23 in / 585 mm tool circle, carousel centre 20.5 in / 521 mm from the spindle, travel 9 in / 228 mm, TOOL CHANGE HEIGHT 14.4 in / 367 mm."
+    }
+   },
+   "hrt160": {
+    "rotary": {
+     "axis": "A",
+     "option": "HRT160",
+     "platter_mm": 160,
+     "center_height_mm": 127.0,
+     "max_dps": 130,
+     "backlash_arcsec": 30,
+     "accuracy_arcsec": 15,
+     "repeatability_arcsec": 10,
+     "gear_ratio": "63:1",
+     "resolution_deg": 0.001,
+     "max_rate_deg_min": 7800,
+     "max_rate_note": "max_dps x 60 (the same source)",
+     "also_fits": [
+      "HRT100",
+      "HRT160SP",
+      "HRT160SS",
+      "HRT210",
+      "HRT210HT",
+      "HRT210S",
+      "HRT210SP",
+      "HRT210SS",
+      "HRTA5",
+      "HRTA6",
+      "HQDA5",
+      "HQDA6",
+      "LT260",
+      "TH240"
+     ],
+     "source": "https://www.haas.co.uk/rotaries/hrt160/ (read 2026-12-26) (HRT160: platter 160 mm, 6 T-slots at 60 deg, 0.001 to 130 deg/s, backlash 30 arc-sec, centre height 127.00 mm, 63:1, resolution 0.001 deg, accuracy +-15 arc-sec, repeatability 10 arc-sec); fit: https://www.haascnc.com/machines/vertical-mills/mini-mills/models/minimill.html (read 2026-12-26 in a browser; automated reads return 403) Rotary Fit Chart lists HRT160 as Positive Fit (the Super Mini Mill page lists the same chart)"
+    }
+   }
+  },
+  "source_doc": "docs/machines/haas-mini-mill/SOURCES.md"
+ }
+}

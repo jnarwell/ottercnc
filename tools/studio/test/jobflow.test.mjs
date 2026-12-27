@@ -147,6 +147,16 @@ test('stackFromAnswers: a sheet carries its thickness; clamps and screws go wher
   assert.equal(inch.above_jaws_mm, 6.35);
 });
 
+test('switching a vise to clamps starts at two clamps, not none (build 31 review)', () => {
+  const fr = { x: 80, y: 50, z: 6 };
+  const vise = stackFromAnswers({}, { under: 'none', hold: 'vise', jaws: 6 }, fr);
+  const a = answersFrom(vise);
+  assert.equal(a.count, 2);
+  assert.equal(stackFromAnswers(vise, { ...a, hold: 'clamps' }, fr).around.filter(x => x.kind === 'clamp').length, 2);
+  const { S, app } = rig({ haas: true });
+  assert.equal(jobSetupFlow(app, S).steps.find(x => x.id === 'count').body.min, 1, 'zero clamps holds nothing');
+});
+
 test('the main material from first run prefills a new job', () => {
   assert.equal(defaultMaterial({}, { materials: ['aluminium'] }, MATERIALS), '6061');
   assert.equal(defaultMaterial({ material: 'delrin' }, { materials: ['aluminium'] }, MATERIALS), 'delrin');
@@ -210,6 +220,7 @@ test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut u
   assert.ok(order.includes('pk_102'), 'a tool from the shop library asks which pocket it is in');
   assert.ok(!order.includes('pk_T6'), 'a tool read from the control is already its pocket');
   assert.ok(order.indexOf('pk_102') < order.indexOf('tool') && order.indexOf('tool') < order.indexOf('post'), 'asked before the program is written');
+  assert.match(f.steps.find(s => s.id === 'pk_102').title, /^Which pocket is the 1\/8" .*flat in\?$/, 'the cutter, not T102: on a Haas T is the pocket');
   f.steps.find(s => s.id === 'pk_102').onNext({ pk_102: '7' });
   assert.deepEqual(pockets, { 102: 7 });
   const raw = f.steps.find(s => s.id === 'tool').line;

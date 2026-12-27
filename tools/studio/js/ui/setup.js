@@ -92,7 +92,7 @@ export function parseField(body, text) {
   if (!Number.isFinite(v)) return { value: null, error: 'Type a number.' };
   const u = body.unit ? ` ${body.unit}` : '';
   if (body.min != null && v < body.min) return { value: null, error: `Use ${body.min}${u} or more.` };
-  if (body.max != null && v > body.max) return { value: null, error: `Use ${body.max}${u} or less.` };
+  if (body.max != null && v > body.max) return { value: null, error: `Use ${+Number(body.max).toPrecision(4)}${u} or less.`, over: true };
   return { value: v, error: '' };
 }
 
@@ -113,7 +113,7 @@ export function createRunner(flow, opts = {}) {
   let index = -1, status = 'idle', message = '', error = '', reading = null, fieldError = '';
   let returnTo = -1, token = 0, ctl = null, unwatch = null, timer = 0, finished = false, closed = false;
   let leave = null, leaveCtl = null;   // the shown page's enter() cleanup
-  let tried = false;           // a field's error shows once Continue was pressed, not on every key
+  let tried = false;           // a field's error shows once Continue was pressed or the box was left, not on every key
   let ask = null;              // what a running action asks the person now (ctx.prompt)
   let pressing = -1;           // the actions button whose run is going
   let result = null;
@@ -319,10 +319,18 @@ export function createRunner(flow, opts = {}) {
     if (!b || b.type !== 'field') return false;
     fieldText[b.key] = String(text ?? '');
     const r = parseField(b, text);
-    fieldError = tried ? r.error : '';
+    fieldError = tried || r.over ? r.error : '';   // more typing never makes a too-large number fit
     if (!r.error) state[b.key] = r.value;
     emit();
     return !r.error;
+  }
+
+  /** the person left the box: a value that cannot be used says why (Continue is off, so it never could) */
+  function leaveField() {
+    const b = step() && step().body;
+    if (!b || b.type !== 'field' || finished || closed) return;
+    const e = parseField(b, fieldText[b.key] ?? '').error;
+    if (e && e !== fieldError) { tried = true; fieldError = e; emit(); }
   }
 
   const laterShown = () => { const s = step(); return !!(s && s.later) && !finished && !closed && (!s.later.onError || ['error', 'stopped'].includes(status)); };
@@ -502,7 +510,7 @@ export function createRunner(flow, opts = {}) {
   }
 
   // refresh: a page whose canContinue reads something outside the answers (the machine) asks again
-  return { start, next, back, choose, toggle, field, later, retry, cancel, goTo, help, close, press, answer, snapshot, done,
+  return { start, next, back, choose, toggle, field, leaveField, later, retry, cancel, goTo, help, close, press, answer, snapshot, done,
     step, get state() { return state; }, refresh: () => { if (!finished && !closed) emit(); } };
 }
 
@@ -725,6 +733,7 @@ export function runSetup(app, flow) {
           spellcheck: 'false', placeholder: placeholderOf(b), 'aria-label': b.label || runner.step().title, 'aria-describedby': 'sa-ferr' });
       inp.value = snap.text || '';
       inp.addEventListener('input', () => runner.field(inp.value));
+      inp.addEventListener('blur', () => runner.leaveField());
       const err = h('div', { class: 'sa-ferr', id: 'sa-ferr' });
       const wrap = h('label', { class: `sa-field${b.multiline ? ' wide' : ''}` },
         b.label ? h('span', { class: 'sa-flabel' }, b.label) : null,

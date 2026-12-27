@@ -454,6 +454,7 @@ class Controller:
                     "return window.studioDesktop ? window.studioDesktop.state() : null;", {}), got)
                 ready.wait(1.0)
             assert ready.is_set(), "the page never reported ready"
+            t_page = time.time() - t0
             # the window itself is the person (the launch link's cookie): a person-only read answers
             seen: dict = {}
             done = threading.Event()
@@ -464,7 +465,7 @@ class Controller:
             assert str(seen.get("status")) == "200", f"the window has no person session: {seen}"
             term = self.smoke_terminal()
             picked = self.smoke_picked_sim()
-            self.smoke_result(True, f"health ok, page ready in {time.time() - t0:.1f} s, ws {state.get('ws')}, "
+            self.smoke_result(True, f"health ok, page ready in {t_page:.1f} s, ws {state.get('ws')}, "
                                     f"terminal {term}, {picked}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))
@@ -477,25 +478,35 @@ class Controller:
         seen: dict = {}
         done = threading.Event()
         js = """
+            const t0 = performance.now(), at = window.__pickedAt = [];   // how far it got, if it stalls
+            const mark = n => at.push(n + ' ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s');
             const post = async (u, d) => { const r = await fetch(u, {method: 'POST',
                 headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d || {})});
                 return [r.status, await r.json()]; };
             const sw = await post('/api/sim/machine', {preset: 'x-carve-pro-4x4', config: {size: '4x4'}});
             if (sw[0] !== 200) return JSON.stringify({error: 'switch ' + sw[0] + ' ' + JSON.stringify(sw[1])});
-            await post('/api/connect');
-            await post('/api/home');
+            mark('switched');
+            await post('/api/connect'); mark('connected');
+            await post('/api/home'); mark('home sent');
             let s = {};
             for (let i = 0; i < 120; i++) {
                 s = await (await fetch('/api/status')).json();
                 if (s.homed && String(s.state || '').startsWith('Idle')) break;
                 await new Promise(r => setTimeout(r, 250));
             }
-            await post('/api/disconnect');
-            return JSON.stringify({controller: sw[1].controller_sim, mpos: s.mpos, box: s.box});
+            mark('homed');
+            await post('/api/disconnect'); mark('disconnected');
+            return JSON.stringify({at, controller: sw[1].controller_sim, mpos: s.mpos, box: s.box});
         """
-        self.shell.on_ui(self.shell.run_js, JsCall(js, {}),
+        # longer than the web shell's 5 s default: build 31 got no answer in that time on Windows
+        self.shell.on_ui(self.shell.run_js, JsCall(js, {}, timeout=55),
                          lambda res, err: (seen.update(res=res, err=err), done.set()))
         done.wait(60)
+        if not seen.get("res"):
+            back = threading.Event()
+            self.shell.on_ui(self.shell.run_js, JsCall("return JSON.stringify(window.__pickedAt || null);", {}),
+                             lambda res, err: (seen.update(reached=res or err), back.set()))
+            back.wait(10)
         got = json.loads(str(seen.get("res") or "{}") or "{}")
         assert not got.get("error") and got.get("mpos"), f"picked simulator: {seen}"
         x, box = got["mpos"][0], got.get("box") or {}
@@ -503,7 +514,7 @@ class Controller:
         assert x < -1000, f"the X-Carve homed at X {x}, not front-left: {got}"
         bx = box.get("X") or [0, 0]
         assert bx[1] - bx[0] > 1000, f"the X-Carve's allowed X box is {bx}: {got}"
-        return f"picked X-Carve homed X {x:.1f}, box X {bx[0]:.1f} to {bx[1]:.1f}"
+        return f"picked X-Carve homed X {x:.1f}, box X {bx[0]:.1f} to {bx[1]:.1f} ({', '.join(got['at'])})"
 
     def smoke_terminal(self) -> str:
         """The Terminal pane's path from the window: its WebSocket (CSP connect-src, the page's

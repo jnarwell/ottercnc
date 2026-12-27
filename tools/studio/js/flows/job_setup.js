@@ -91,7 +91,7 @@ export function answersFrom(stack, unit = 'mm') {
     layer: fromMm((s.layer || {}).thickness_mm ?? null, unit),
     par_h: fromMm(((s.parallels || [])[0] || {}).height_mm ?? PARALLEL_H, unit),
     jaws: fromMm(s.above_jaws_mm ?? 0, unit),
-    count: (s.around || []).filter(x => x.kind === kind).length || (s.hold === 'clamps' ? 2 : s.hold === 'screws' ? 4 : 0),
+    count: (s.around || []).filter(x => x.kind === kind).length || (s.hold === 'screws' ? 4 : 2),   // held another way until now: clamps start at two, never none
   };
 }
 /** the parts of a stack the plan reads, to tell whether answers changed it */
@@ -171,7 +171,7 @@ export function jobSetupFlow(app, S) {
     steps.push({ id: 'jaws', when: st => st.hold === 'vise', title: 'How much stands above the jaws?', line: 'From the jaw tops to the stock top. 0 means nothing may cut past the front and back faces.',
       body: { type: 'field', key: 'jaws', unit: u, number: true, min: 0, max: fromMm(Math.max(1, fr().z), u), placeholder: '0' } });
     steps.push({ id: 'count', when: st => st.hold === 'clamps' || st.hold === 'screws', title: 'How many clamps hold it?', line: 'OtterCNC puts them at the sides of the stock and keeps every move off them.',
-      body: { type: 'field', key: 'count', number: true, min: 0, max: 4, placeholder: '2' } });
+      body: { type: 'field', key: 'count', number: true, min: 1, max: 4, placeholder: '2' } });
   }
   steps.push({ id: 'save', when: st => changed(st) || marginChanged(st),
     title: S.job.doc().job.plan ? 'Planning again for this setup' : 'Saving the setup', line: 'The plan follows what is under and around the stock.',
@@ -203,9 +203,11 @@ export function jobSetupFlow(app, S) {
   // from the shop's library (102 = 1/8" flat) is not, so ask which pocket it went in, once per tool
   const uses = haas && S.toolUses ? S.toolUses() : [];
   const libTool = k => !/^T\d+$/.test(String(k));
+  // the cutter without its library number: on a Haas "T201" would read as a pocket
+  const cutter = k => { const m = /^T\d+ \((.*)\)$/.exec(toolWords(k)); return m ? `the ${m[1]}` : toolWords(k); };
   for (const u of uses.filter(x => libTool(x.tool))) {
     const key = `pk_${u.tool}`;
-    steps.push({ id: key, title: `Which pocket is ${toolWords(u.tool)} in?`,
+    steps.push({ id: key, title: `Which pocket is ${cutter(u.tool)} in?`,
       line: `Load it in the tool changer with its length offset (H) set. The program calls it by this pocket number (${u.features.join(', ')}).`,
       visual: { icon: 'fl-wrench' },
       body: { type: 'field', key, number: true, min: 1, max: 200, placeholder: String(S.pockets()[u.tool] || 1) },

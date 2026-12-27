@@ -84,8 +84,8 @@ def load_link(mid: str, root) -> dict:
 def _connected(mid: str, ln: dict) -> None:
     """Reading the control needs its address: a Haas added from the library has none yet."""
     if not ln.get("host"):
-        raise H.HaasError(f"{mid} is not connected: OtterCNC has no address for its control. Connect it on the "
-                          "machine page (Add a machine, Haas) to read its tools, offsets and limits")
+        raise H.HaasError(f"{mid} is not connected: OtterCNC has no address for its control. Press Connect "
+                          "on its plan in Machines to read its tools, offsets and limits.")
 
 
 def save_link(mid: str, link: dict, root) -> dict:
@@ -391,8 +391,8 @@ def build(app, mid: str, b: dict):
     if not ctl and not load_link(mid, root)["host"]:
         from cam.posts import PostError
         raise PostError("This Haas is not connected, so OtterCNC has no tool table to check the T numbers and "
-                        "length offsets against. Connect it on the machine page (Add a machine, Haas) and the "
-                        "program can be saved")
+                        "length offsets against. Press Connect on its plan in Machines, then "
+                        "save the program.")
     check_tools(prog.tools, ctl.get("tool_table") if ctl else None)
     post = posts.get("haas")
     text = post.write(prog)

@@ -262,7 +262,7 @@ def test_export_import_roundtrip_and_library(server):
     assert code == 200 and hs["connected"] is False and hs["host"] == "" and hs["snapshot"] is None
     assert s4["added"] not in getattr(app, "_haas_watches", {})
     code, r = req(port, "POST", f"/api/haas/{s4['added']}/relearn", {})
-    assert code >= 400 and "not connected" in r["error"]
+    assert code >= 400 and "not connected" in r["error"] and "Press Connect" in r["error"]  # it is added already
     code, r = req(port, "GET", f"/api/haas/{s3['added']}/status")
     assert code >= 400  # a template mill is not a Haas
 

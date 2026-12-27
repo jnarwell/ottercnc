@@ -122,6 +122,23 @@ test('fields: units and expressions, limits as one plain sentence, kept when goi
   assert.equal(r.snapshot().text, '95');
 });
 
+test('a number that cannot be used says why, though Continue is off (build 31 review)', () => {
+  const mk = () => { const r = createRunner({ id: 'jaws', title: 'Jaws', steps: [{ id: 'j', title: 'Above the jaws?', body: { type: 'field', key: 'j', unit: 'in', number: true, min: 0.04, max: 0.25 } }] }, { timers: fakeTimers() }); r.start(); return r; };
+  const a = mk();
+  a.field('0.3');
+  assert.equal(a.snapshot().fieldError, 'Use 0.25 in or less.', 'too large says so while typing');
+  a.field('0.2');
+  assert.equal(a.snapshot().fieldError, '');
+  const b = mk();
+  b.field('0.0');
+  assert.equal(b.snapshot().fieldError, '', 'too small may be half typed');
+  b.leaveField();
+  assert.equal(b.snapshot().fieldError, 'Use 0.04 in or more.', 'leaving the box says why');
+  b.field('');
+  b.leaveField();
+  assert.equal(b.snapshot().fieldError, '', 'an empty box is not an error');
+});
+
 test('tiles: multi-select in the page order, with a minimum', () => {
   const r = createRunner(flow(), { timers: fakeTimers() });
   r.start(); r.choose('lathe'); r.next();

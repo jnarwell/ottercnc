@@ -104,7 +104,8 @@ def start_network(app, bench, argv: list[str] | None = None) -> str:
         app.haas_sim, app.sim_network = srv, info
         return (f"; simulated Haas: MTConnect 127.0.0.1:{info['mtconnect_port']}, MDC 127.0.0.1:{info['mdc_port']}")
     app.sim_network_server, app.sim_network = srv, info
-    return f"; simulated control {info['module']} on {info['host']}:{info['port']} (pairing code {info['pairing_code']})"
+    pairing = f" (pairing code {info['pairing_code']})" if info.get("pairing_code") else ""  # bbctrl has no pairing
+    return f"; simulated control {info['module']} on {info['host']}:{info['port']}{pairing}"
 
 
 def stop_network(app) -> None:

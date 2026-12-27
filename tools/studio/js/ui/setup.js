@@ -709,7 +709,7 @@ export function runSetup(app, flow) {
       const tiles = opts.map(o => {
         const t = h('button', { class: 'sa-tile', type: 'button', 'aria-pressed': 'false', 'data-value': String(o.value) },
           h('span', { class: 'sa-badge' }, icon('fl-checkmark', 12)),
-          o.icon ? icon(o.icon, 32) : null, h('b', {}, o.title), o.sub ? h('small', {}, o.sub) : null);
+          o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
         t.addEventListener('click', () => runner.toggle(o.value));
         return t;
       });
@@ -766,6 +766,9 @@ export function runSetup(app, flow) {
   /** five columns when four would need a fourth row (the shop page), else up to four */
   function tileCols(n) { return n > 12 ? 5 : Math.min(n, 4); }
 
+  /** "X-35" or "10-pocket" stays whole in a narrow tile (a no-break hyphen, for show only) */
+  const unbroken = t => String(t).replace(/(\w)-(?=\w)/g, '$1\u2011');
+
   /** a single choice as a grid of tiles: the picture grid of machines */
   function choiceGrid(b) {
     const opts = optionsOf(b, runner.state);
@@ -774,7 +777,7 @@ export function runSetup(app, flow) {
     const big = Math.max(1, ...opts.filter(o => o.footprint).map(o => Math.max(...o.footprint)));
     const tiles = opts.map(o => {
       const t = h('button', { class: 'sa-tile', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-value': String(o.value) },
-        o.footprint ? footprintEl(o.footprint, big) : o.icon ? icon(o.icon, 32) : null, h('b', {}, o.title), o.sub ? h('small', {}, o.sub) : null);
+        o.footprint ? footprintEl(o.footprint, big) : o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
       t.addEventListener('click', () => runner.choose(o.value));
       t.addEventListener('dblclick', () => { runner.choose(o.value); runner.next(); });
       return t;

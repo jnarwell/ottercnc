@@ -25,6 +25,7 @@
 // with X/Y positive (controllers/sim_rtsx.py: to_otter / from_otter); the axes point the same way.
 import * as THREE from '../../vendor/three.module.js';
 import { mat, addMesh, box, cyl, batch } from '../machine3d.js';
+import { clamp, outlineShape, extrudeY, dragChain, toolSetter } from './_onefinity_parts.js';
 
 export const id = 'onefinity-elite-journeyman';
 
@@ -82,27 +83,8 @@ export function dims(travel = {}, info = {}) {
   };
 }
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-
 /** The end-casting outline (x across, y up) with round holes [[x, y, r], ...]. */
-function castShape(holes = []) {
-  const pts = [...D.cast.map(([x, h]) => [x, h]), ...D.cast.slice().reverse().map(([x, h]) => [-x, h])];
-  const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-  for (const [x, y, r] of holes) {
-    const hole = new THREE.Path();
-    hole.absarc(x, y, r, 0, Math.PI * 2, true);
-    shape.holes.push(hole);
-  }
-  return shape;
-}
-
-/** Extrude a shape drawn in (x, z) along Y, centred on y; its z = 0 at zBase. */
-function extrudeY(parent, material, shape, depth, x, y, zBase) {
-  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 });
-  geo.rotateX(Math.PI / 2);         // shape y -> z, extrusion +z -> -y
-  geo.translate(0, depth / 2, 0);
-  return addMesh(parent, geo, material, x, y, zBase);
-}
+const castShape = (holes = []) => outlineShape(D.cast, holes);
 
 export function build(travel = {}, info = {}) {
   const d = dims(travel, info);
@@ -233,20 +215,7 @@ export function build(travel = {}, info = {}) {
   cyl(spindle, glint, 0, 0, 30, 17, 12, 'z', 6);                                                     // ER collet nut
   const toolGroup = new THREE.Group();
   spindle.add(toolGroup);
-  function setTool(tool) {
-    toolGroup.clear();
-    const dia = tool && tool.dia > 0 ? Math.min(25, tool.dia) : 6.35;
-    if (tool && tool.kind === 'vee') {
-      const angle = ((tool.angle || 90) * Math.PI) / 180;
-      const len = clamp(dia / 2 / Math.tan(angle / 2), 1, 20);
-      cyl(toolGroup, raw, 0, 0, (len + 24) / 2, dia / 2, 24 - len, 'z', 18);
-      const cone = new THREE.ConeGeometry(dia / 2, len, 24);
-      cone.rotateX(-Math.PI / 2);
-      addMesh(toolGroup, cone, glint, 0, 0, len / 2);
-    } else {
-      cyl(toolGroup, raw, 0, 0, 12, dia / 2, 24, 'z', 18);
-    }
-  }
+  const setTool = toolSetter(toolGroup, { raw, glint });
 
   // ---------------------------------------------------------------- Redline HMI (optional, static)
   // On its arm off the front of the left front end casting (Elite manual: the display mount bolts
@@ -309,28 +278,7 @@ export function build(travel = {}, info = {}) {
   }
 
   // ---------------------------------------------------------------- drag chains
-  function chain(parent, axis, fixed, cross, level, direction, radius, count, w = 34) {
-    const group = new THREE.Group();
-    parent.add(group);
-    group.position.set(axis === 'x' ? fixed : cross, axis === 'x' ? cross : fixed, level);
-    group.rotation.z = (axis === 'y' ? Math.PI / 2 : 0) + (direction === 1 ? 0 : Math.PI);
-    const step = 18, total = count * step, arc = Math.PI * radius, links = [];
-    for (let i = 0; i < count; i++) {
-      const link = new THREE.Group();
-      group.add(link);
-      links.push(link);
-      box(link, rubber, 0, 0, 0, step - 0.4, w, 14);
-      box(link, black, 0, 0, 7.4, step - 4, w - 6, 1);
-    }
-    return end => {
-      const straight = (total - arc + direction * (end - fixed)) / 2;
-      for (let i = 0; i < count; i++) {
-        const t = (i + 0.5) * step - straight, ang = clamp(t / radius, 0, Math.PI);
-        links[i].position.set(straight + Math.min(t, 0) + radius * Math.sin(ang) - Math.max(0, t - arc), 0, radius * (1 - Math.cos(ang)));
-        links[i].rotation.y = -ang;
-      }
-    };
-  }
+  const chain = (parent, ...a) => dragChain(parent, { rubber, black }, ...a);
   const yChainX = cx - railX - D.foot[0] / 2 - 22;
   box(base, dark, yChainX, railCy, T + 2, 44, railLen, 4);                                          // tray
   const yMid = by - d.travel.Y / 2;

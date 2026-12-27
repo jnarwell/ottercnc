@@ -34,7 +34,7 @@ export async function openAddMachine(app, opts = {}) {
   let existing = null;
   if (m) {
     const p = await app.get(`/api/learn/${m.id}/profile`);
-    existing = { id: m.id, name: m.name, kind: p.ok ? p.data.kind : 'router' };
+    existing = { id: m.id, name: m.name, kind: p.ok ? p.data.kind : 'router', controller: p.ok ? p.data.controller : null };
   }
   const flow = {
     id: existing ? 'connect' : 'addmachine',

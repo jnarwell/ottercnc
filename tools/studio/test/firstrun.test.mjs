@@ -123,8 +123,24 @@ test('connect: the likely way first; the simulator is a choice; "not connected y
   assert.ok(!/urlopen|Errno/.test(odd[0].sub), `raw error shown: ${odd[0].sub}`);
 });
 
+test('connect: Onefinity\'s own controllers have no link, and the page says so instead of asking for USB', () => {
+  for (const controller of ['Onefinity controller (Buildbotics fork, Raspberry Pi + AVR, web UI)', 'Redline CNC Controller (Realtime CNC)']) {
+    const pre = { key: 'one', name: 'One', source: 'library', controller };
+    assert.equal(linkFirst(pre), 'none');
+    const o = connectOptions({ found: { serial: [] } }, { caps: { sim: true }, preset: pre });
+    assert.deepEqual(o.filter(x => !x.note).map(x => x.value), ['sim', 'later']);
+    assert.match(o[0].title, /No connection to this controller/);
+    const saved = connectOptions({ found: { serial: [] } }, { caps: { sim: true }, existing: { id: 'x', name: 'X', controller } });
+    assert.deepEqual(saved.filter(x => !x.note).map(x => x.value), ['sim']);
+    const swapped = connectOptions({ found: { serial: [{ device: '/dev/cu.u', status: 'found', family: 'grblhal' }] } }, { preset: pre });
+    assert.equal(swapped[0].value, 'usb:/dev/cu.u', 'a controller fitted in its place is offered');
+  }
+  assert.deepEqual(connectOptions({ found: { serial: [] } }, { caps: { sim: true }, existing: { id: 'h', name: 'H', controller: 'Haas control' } }).map(x => x.value), ['haas'],
+    'a saved Haas is connected over the network');
+});
+
 test('the last page says what is connected, in one sentence', () => {
-  for (const linked of ['sim', 'usb', 'haas', 'lcnc', 'later', 'restart', 'none']) {
+  for (const linked of ['sim', 'usb', 'haas', 'lcnc', 'later', 'nolink', 'restart', 'none']) {
     const t = linkedLine({ linked, connect: 'usb:/dev/cu.x', kept: linked === 'sim' ? 'Shapeoko 4 XL' : null }, 'Haas VF-2');
     assert.equal(t.split(/(?<=[.!?])\s+/).filter(Boolean).length, 1, t);
   }

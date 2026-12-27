@@ -122,11 +122,13 @@ export function configPages(presetOf, units = () => 'mm') {
 export function presetOf(library, key) { return (library || []).find(p => p.key === key) || null; }
 
 /** how this machine is most likely reached: a Haas over the network, PathPilot or LinuxCNC through
- *  studio-bridge, anything else (Grbl, grblHAL, FluidNC, unknown) over USB */
+ *  studio-bridge, Onefinity's own controllers not at all (files at the machine, no G-code link),
+ *  anything else (Grbl, grblHAL, FluidNC, unknown) over USB */
 export function linkFirst(preset) {
   const c = String((preset && preset.controller) || '').toLowerCase();
   if (c.includes('haas')) return 'haas';
   if (c.includes('pathpilot') || c.includes('linuxcnc')) return 'lcnc';
+  if (c.startsWith('onefinity controller') || c.startsWith('redline')) return 'none';
   return 'usb';
 }
 
@@ -151,10 +153,16 @@ export function connectOptions(state, { caps = {}, desk = {}, preset = null, exi
   // the simulator is built as the machine picked on the grid (a preset), else the Shapeoko 4 XL
   const simName = simulates(preset) ? (state && preset ? configuredShort(preset, state) : shortOf(preset)) : 'Shapeoko 4 XL';
   const sim = simOk ? [{ value: 'sim', title: 'The simulator', sub: `A simulated ${simName} on this computer; nothing real moves`, icon: 'fl-desktop' }] : [];
-  const later = existing ? [] : [{ value: 'later', title: 'Not connected yet', sub: 'Connect it from Control when you are at the machine', icon: 'fl-info' }];
-  const first = linkFirst(preset);
+  const first = linkFirst(existing || preset);
+  const later = existing ? [] : [{ value: 'later', title: first === 'none' ? 'Add it without a connection' : 'Not connected yet',
+    sub: first === 'none' ? 'Plan parts for it on this computer' : 'Connect it from Control when you are at the machine', icon: 'fl-info' }];
   // a Haas is reached over the network only: USB, LinuxCNC and the router simulator are not ways to it
   if (first === 'haas') return [haas, ...later];
+  // no link to this controller: the simulator, or a controller fitted in its place once one is found
+  if (first === 'none') {
+    const fitted = [...usb.filter(o => !o.note), ...bridges];
+    return [...(fitted.length ? fitted : [{ note: true, value: 'no-link', title: 'No connection to this controller yet', sub: 'If you fitted a USB controller instead, plug it in; it shows here.', icon: 'fl-plug-connected' }]), ...sim, ...later];
+  }
   const net = [...bridges, lcnc, haas];
   const body = first === 'usb' ? [...usb, ...net] : [...net, ...usb];
   return [...body, ...sim, ...later];
@@ -292,13 +300,14 @@ export function machinePages(app, ctx) {
     if (s.importedId) { await makeActive(s.importedId); c.set({ added: s.importedId, linked: 'later' }); return; }
     const pre = preset(s);
     if (!pre) { c.set({ linked: 'none' }); return; }
+    const later = linkFirst(pre) === 'none' ? 'nolink' : 'later';
     const have = (settings().machines || []).find(m => m.name === pre.name || m.name === configuredShort(pre, s));
-    if (have) { await makeActive(have.id); c.set({ added: have.id, addedName: have.name, linked: 'later' }); return; }
+    if (have) { await makeActive(have.id); c.set({ added: have.id, addedName: have.name, linked: later }); return; }
     const r = await app.post('/api/studio/machines', { from: 'library', key: pre.key, name: configuredShort(pre, s), config: configOf(pre, s) });
     if (!r.ok) fail(r.error);
     app.set({ settings: r.data });
     await makeActive(r.data.added);
-    c.set({ added: r.data.added, addedName: (r.data.names || {})[r.data.added], linked: 'later' });
+    c.set({ added: r.data.added, addedName: (r.data.names || {})[r.data.added], linked: later });
   }
 
   const netKind = s => (s.connect === 'haas' ? 'haas' : s.connect === 'lcnc' ? 'lcnc' : null);
@@ -324,8 +333,10 @@ export function machinePages(app, ctx) {
           c.set({ importedId: id, addedName: (r.data.names || {})[id] || id, importedKind: prof.ok ? prof.data.kind : 'router' });
         } } },
     { id: 'connect', title: s => (existing ? `Connect ${existing.name}` : 'Connect your machine'),
-      line: s => (linkFirst(preset(s)) === 'haas' && !existing ? 'OtterCNC reads a Haas over the network; choose how it reaches yours.'
-        : 'Plug the controller in over USB and turn it on, or choose another way to reach it.'),
+      line: s => ({ haas: 'OtterCNC reads a Haas over the network; choose how it reaches yours.',
+        none: existing ? 'OtterCNC cannot connect to Onefinity\'s own controller yet.'
+          : 'OtterCNC cannot connect to Onefinity\'s own controller yet; you can still try the machine in the simulator.' }[linkFirst(existing || preset(s))]
+        || 'Plug the controller in over USB and turn it on, or choose another way to reach it.'),
       enter(c) {   // scan now and every few seconds while the page is open, as the Wi-Fi page does
         let stop = false, t = 0;
         const scan = async () => {
@@ -367,6 +378,7 @@ export function linkedLine(s, name) {
     case 'haas': return `${name} is connected; OtterCNC reads it and never moves it.`;
     case 'lcnc': return `${name} is paired through studio-bridge.`;
     case 'later': return `${name} is added; press Connect in Control when you are at the machine.`;
+    case 'nolink': return `${name} is added; plan its parts here, or try it in the simulator.`;
     case 'restart': return 'OtterCNC restarts on the machine you chose.';
     default: return 'Add your machine any time from Machines.';
   }

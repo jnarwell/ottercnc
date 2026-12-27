@@ -190,6 +190,7 @@ SHORT_NAMES = {
     "longmill-mk2-30x30": ("LongMill MK2", "Sienci"), "onefinity-elite-journeyman": ("Onefinity Elite", "Journeyman"),
     "x-carve-pro-4x4": ("X-Carve Pro", "Inventables"), "haas-vf-2": ("Haas VF-2", "Vertical mill"),
     "tormach-1100mx": ("Tormach 1100MX", "PathPilot"), "haas-mini-mill": ("Haas Mini Mill", "Vertical mill"),
+    "onefinity-woodworker": ("Onefinity Woodworker", "Original series"),
 }
 
 

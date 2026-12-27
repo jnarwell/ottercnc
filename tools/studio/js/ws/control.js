@@ -15,7 +15,7 @@ import { createRun } from './control_run.js';
 import { createPanes } from './control_panes.js';
 import { createTools } from './control_tools.js';
 import { createLcnc } from './control_lcnc.js';
-import { createHaas } from './control_haas.js';
+import { createHaas, isHaas } from './control_haas.js';
 import { createZones } from './control_zones.js';
 import { fmtLen, lenText } from './units.js';
 
@@ -38,6 +38,8 @@ export function controlWorkspace(app) {
   const linkWhy = () => (getState().link !== 'ok' ? 'Server not answering' : '');
   // the active machine has no link yet (added from a preset or a file): Connect opens its connect page
   const unlinked = () => { const st = getState().settings || {}; const m = (st.machines || []).find(x => x.id === st.active_machine); return m && m.connection && m.connection.kind === 'profile-only' ? m : null; };
+  // a Haas is only read, connected or not: jog, zeros and programs are run at its own control
+  const readOnly = () => isHaas(app, (getState().settings || {}).active_machine);
   const connWhy = () => linkWhy() || (unlinked() ? 'Not connected yet: press Connect' : !tw().connected ? 'Not connected' : '');
   async function connect() {
     const m = unlinked();
@@ -98,7 +100,7 @@ export function controlWorkspace(app) {
     { id: 'studio.control.restorezero', ws: W, palette: true, words: 'restore work zero', label: 'Restore last work zero', short: 'Restore', icon: 'history', tip: 'After a STOP/Abort reset and a re-home. Z only holds if the same tool is still in.', enabled: () => homedWhy() || (jobRunning() ? 'Something is running' : ''), run: () => app.act('/api/workzero/restore', { axes: 'xyz' }, { what: 'restore work zero', okMsg: 'Last work zero restored' }) },
     { id: 'studio.control.savepos', ws: W, palette: true, words: 'save position name pin', label: 'Save position here…', short: 'Save', icon: 'pin', enabled: () => homedWhy(), run: () => savePosition() },
     { id: 'studio.control.goto', ws: W, palette: true, words: 'go to move position coordinates', label: 'Go to…', icon: 'goto', tip: 'Jog ▸ Go to: coordinates, preview, run', enabled: () => connWhy(), run: () => { if (getState().ws !== W) app.setTab(W); set({ jog: 'goto' }); refresh(); } },
-    { id: 'studio.control.gcode', ws: W, palette: true, words: 'open run gcode nc file program', label: 'Run a G-code file…', short: 'G-code file', icon: 'nc', enabled: () => (jobRunning() ? 'A job is running' : ''), run: () => openGcode() },
+    { id: 'studio.control.gcode', ws: W, palette: true, words: 'open run gcode nc file program', label: 'Run a G-code file…', short: 'G-code file', icon: 'nc', enabled: () => (readOnly() ? 'Load programs at the Haas control' : jobRunning() ? 'A job is running' : ''), run: () => openGcode() },
     { id: 'studio.control.resume', ws: W, label: 'Resume the G-code file at line…', short: 'Resume at', icon: 'play', tip: 'Run the loaded G-code file from a chosen line or operation: retract, XY, router prompt, plunge', enabled: () => linkWhy() || (!oneOff() ? 'Run a G-code file first (a job resumes from its own Cut step)' : (getState().jobStatus || {}).running ? 'A job is running' : ''), run: () => tools.openResume() },
     { id: 'studio.control.follow', ws: W, label: 'Follow machine', short: 'Follow', icon: 'follow', pressed: () => app.scene.pose === 'follow', run: () => app.scene.applyPose(app.scene.pose === 'follow' ? 'iso' : 'follow') },
     // machine verbs in the command palette from any tab (A15): one step per run, in Control
@@ -177,8 +179,9 @@ export function controlWorkspace(app) {
     // keep-out boxes and the pre-home checklist of this machine (the server enforces them)
     zones: { title: 'Keep-out', body: () => zones.render(), open: false, sig: s => [s.link, zones.sig(), s.twin && [s.twin.connected, !!s.twin.mpos]] },
   };
+  SEC.readonly = { bare: true, body: () => h('div', { class: 'note' }, 'OtterCNC reads a Haas and never moves it. Jog, set offsets and run programs at its control.'), sig: () => [] };
   // Jog first, always; nothing is ever inserted above it (STUDIO-FLOW, D3)
-  const order = () => ['mline', 'jog', 'move', 'zero', 'file', 'zones'];
+  const order = () => (readOnly() ? ['mline', 'readonly'] : ['mline', 'jog', 'move', 'zero', 'file', 'zones']);
   function fileSec() {
     const j = getState().jobStatus || {};
     const pick = button('Run a G-code file…', { icon: 'nc', disabled: jobRunning() ? 'A job is running' : '', onClick: () => openGcode() });

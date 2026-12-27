@@ -80,7 +80,7 @@
 .sa-tiles { margin-top: 40px; display: grid; gap: 12px; grid-template-columns: repeat(4, 132px); justify-content: center; }
 .sa-tiles.n1 { grid-template-columns: 132px; } .sa-tiles.n2 { grid-template-columns: repeat(2, 132px); } .sa-tiles.n3 { grid-template-columns: repeat(3, 132px); }
 .sa-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-  height: 112px; padding: 10px; border: 0; border-radius: 12px; background: var(--sa-fill); box-shadow: inset 0 0 0 1px var(--sa-line);
+  min-height: 112px; padding: 12px 10px; border: 0; border-radius: 12px; background: var(--sa-fill); box-shadow: inset 0 0 0 1px var(--sa-line);
   color: var(--sa-ink); font: inherit; cursor: pointer; outline: none; }
 .sa-tile:hover { background: var(--sa-hover); }
 /* a size tile's bed footprint (setup.js footprintEl): X x Y to one scale across the page */
@@ -89,7 +89,7 @@
 [data-theme="dark"] .sa-bed i { border-color: var(--sa-cream); }
 /* five across when a page has many (the shop page): narrower and shorter, still one tap each */
 .sa-tiles.n5 { grid-template-columns: repeat(5, 124px); gap: 10px; }
-.sa-tiles.n5 .sa-tile { height: 96px; gap: 6px; }
+.sa-tiles.n5 .sa-tile { min-height: 96px; padding: 10px; gap: 6px; }
 .sa-tiles.n5 .sa-tile svg.ic { width: 28px; height: 28px; }
 .sa-tiles.n5 .sa-tile b { font-size: var(--fs-label); }   /* five across: one line per label */
 /* a single choice drawn as tiles: the chosen one carries the ring, no corner badge */
@@ -182,7 +182,7 @@
   .sa-visual { margin-bottom: 18px; }
   .sa-v-slot { height: 200px; }
   .sa-list, .sa-tiles, .sa-field, .sa-review { margin-top: 24px; }
-  .sa-tiles.n5 .sa-tile { height: 88px; }
+  .sa-tiles.n5 .sa-tile { min-height: 88px; }
 }
 
 /* STOP on a setup sheet that moves the machine: top-left of the card, the title bar's STOP is covered */

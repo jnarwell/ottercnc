@@ -408,7 +408,7 @@
       ],
       "id": "onefinity-elite-woodworker",
       "name": "Onefinity Elite Woodworker (Gen 2)",
-      "short": "Onefinity Woodworker",
+      "short": "Elite Woodworker",
       "params": {
        "travel_x_mm": {
         "value": 838.0,
@@ -434,7 +434,7 @@
       ],
       "id": "onefinity-elite-journeyman",
       "name": "Onefinity Elite Journeyman (Gen 2)",
-      "short": "Onefinity Journeyman",
+      "short": "Elite Journeyman",
       "params": {
        "travel_x_mm": {
         "value": 1245.0,
@@ -460,7 +460,7 @@
       ],
       "id": "onefinity-elite-foreman",
       "name": "Onefinity Elite Foreman (Gen 2)",
-      "short": "Onefinity Foreman",
+      "short": "Elite Foreman",
       "params": {
        "travel_x_mm": {
         "value": 1245.0,

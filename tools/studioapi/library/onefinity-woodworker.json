@@ -1,0 +1,824 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-26",
+ "profile": {
+  "schema_version": 1,
+  "id": "onefinity-woodworker",
+  "name": "Onefinity Woodworker X-35 (original series)",
+  "kind": "router",
+  "controller": "Onefinity controller (Buildbotics fork, Raspberry Pi + AVR, web UI)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 10000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 278 (X), 304 (Y): \"max-velocity\": 10 (m/min). Onefinity's 2021 sheet gives 400 in/min (10,160 mm/min), https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258 (Onefinity 'Specifications and Features' sheet, posted by OnefinityCNC 2021-08-17, image a1d1ad54b27bd3a4fefd63aa3b983c6088be3981.png)",
+    "date": "2026-12-26"
+   },
+   "max_rate_y_mm_min": {
+    "value": 10000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 278 (X), 304 (Y): \"max-velocity\": 10 (m/min). Onefinity's 2021 sheet gives 400 in/min (10,160 mm/min), https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258 (Onefinity 'Specifications and Features' sheet, posted by OnefinityCNC 2021-08-17, image a1d1ad54b27bd3a4fefd63aa3b983c6088be3981.png)",
+    "date": "2026-12-26"
+   },
+   "max_rate_z_mm_min": {
+    "value": 3000.0,
+    "unit": "mm/min",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 356: Z \"max-velocity\": 3 (m/min)",
+    "date": "2026-12-26"
+   },
+   "accel_x_mm_s2": {
+    "value": 439.2,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "derived from the controller's defaults (https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json lines 277-278 and 297 for X/Y, 355-356 and 375 for Z): max-velocity 10 m/min, max-jerk 1000 km/min^3, max-accel 750 km/min^2. The S-curve planner reaches full speed jerk-limited (750 km/min^2 = 208,333 mm/s^2 never binds); this is the mean acceleration of that ramp, sqrt(v j)/2, for trapezoid-model users. The controller simulator uses the jerk and accel themselves.",
+    "date": "2026-12-26"
+   },
+   "accel_y_mm_s2": {
+    "value": 439.2,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "derived from the controller's defaults (https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json lines 277-278 and 297 for X/Y, 355-356 and 375 for Z): max-velocity 10 m/min, max-jerk 1000 km/min^3, max-accel 750 km/min^2. The S-curve planner reaches full speed jerk-limited (750 km/min^2 = 208,333 mm/s^2 never binds); this is the mean acceleration of that ramp, sqrt(v j)/2, for trapezoid-model users. The controller simulator uses the jerk and accel themselves.",
+    "date": "2026-12-26"
+   },
+   "accel_z_mm_s2": {
+    "value": 240.6,
+    "unit": "mm/s^2",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "derived from the controller's defaults (https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json lines 277-278 and 297 for X/Y, 355-356 and 375 for Z): max-velocity 3 m/min, max-jerk 1000 km/min^3, max-accel 750 km/min^2. The S-curve planner reaches full speed jerk-limited (750 km/min^2 = 208,333 mm/s^2 never binds); this is the mean acceleration of that ramp, sqrt(v j)/2, for trapezoid-model users. The controller simulator uses the jerk and accel themselves.",
+    "date": "2026-12-26"
+   },
+   "steps_per_mm_x": {
+    "value": 320.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 280-293 (X), 305-318 (Y): step-angle 1.8, microsteps 16, travel-per-rev 10: 200 x 16 / 10 = 320 steps/mm",
+    "date": "2026-12-26"
+   },
+   "steps_per_mm_y": {
+    "value": 320.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 280-293 (X), 305-318 (Y): step-angle 1.8, microsteps 16, travel-per-rev 10: 200 x 16 / 10 = 320 steps/mm",
+    "date": "2026-12-26"
+   },
+   "steps_per_mm_z": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 358-370: Z travel-per-rev 4, step-angle 1.8, microsteps 16: 200 x 16 / 4 = 800 steps/mm",
+    "date": "2026-12-26"
+   },
+   "travel_x_mm": {
+    "value": 816.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x35_defaults.json line 4 and 7: \"max-soft-limit\": 816 (motors 0 and 1, X and Y; min-soft-limit 0 from onefinity_defaults.json)",
+    "date": "2026-12-26"
+   },
+   "travel_y_mm": {
+    "value": 816.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x35_defaults.json line 4 and 7: \"max-soft-limit\": 816 (motors 0 and 1, X and Y; min-soft-limit 0 from onefinity_defaults.json)",
+    "date": "2026-12-26"
+   },
+   "travel_z_mm": {
+    "value": 133.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 366: Z \"min-soft-limit\": -133, max 0 (the Z-16 Original slider; src/js/admin-general-view.js lines 18-22)",
+    "date": "2026-12-26"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://www.makitatools.com/products/details/RT0701C 'variable speed control dial (10,000-30,000 RPM)'; dial positions from Makita's RT0700C manual (https://makita.in/wp-content/uploads/2020/02/RT0700C-Manual.pdf, the 220 V model): '1 10,000 2 12,000 3 17,000 4 22,000 5 27,000 6 30,000'; Easel: the Original X-35 'no router or spindle included; Onefinity recommended a Makita RT0701C router' (https://www.easel.com/partners/machines/onefinity-original-x35)",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": null,
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from the Onefinity controller's own per-machine defaults (OneFinityCNC/onefinity-firmware v1.6.6, GPLv2; facts only, no code) and Onefinity's spec sheets, read 2026-12-26. 'estimated' values carry their source; 'default' values are the library template's, not claims about this machine. Nothing here is measured. Sizes Machinist X-35, Woodworker X-35/X-50, Journeyman X-50 and Foreman Pro are the controller's own reset choices; no spindle ships, Makita RT0701C is the recommended router.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://github.com/OneFinityCNC/onefinity-firmware",
+   "says": "LICENSE: 'free software ... under the terms of the GNU General Public License, version 2'; README '#OneFinity CNC Controller Firmware'"
+  },
+  {
+   "field": "sim.controller",
+   "url": "https://github.com/OneFinityCNC/onefinity-firmware/blob/v1.6.6/src/resources/onefinity_defaults.json",
+   "says": "motors: max-velocity 10/3 m/min, max-accel 750 km/min^2, max-jerk 1000 km/min^3, travel-per-rev 10/4, homing stall-min/stall-max"
+  },
+  {
+   "field": "sim.drive",
+   "url": "https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258",
+   "says": "'16mm Ball Screws on X and Y axis'; '12mm Ball Screw on Z axis'"
+  }
+ ],
+ "configure": {
+  "model": "Onefinity",
+  "sub": "Original and Pro",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "machinist-x35",
+      "title": "Machinist X-35",
+      "sub": "410 x 410 mm",
+      "footprint_mm": [
+       410,
+       410
+      ],
+      "id": "onefinity-machinist",
+      "name": "Onefinity Machinist X-35 (original series)",
+      "short": "Machinist X-35",
+      "params": {
+       "travel_x_mm": {
+        "value": 410.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_machinist_x35_defaults.json line 4-10: \"max-soft-limit\": 410 (motor 0, X)"
+       },
+       "travel_y_mm": {
+        "value": 410.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_machinist_x35_defaults.json line 4-10: \"max-soft-limit\": 410 (motors 1 and 2, Y)"
+       }
+      },
+      "facts": [
+       {
+        "what": "controller reset menu",
+        "value": "Machinist X-35 / Original (16x16\")",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/pug/templates/admin-general-view.pug line 29-41: Machinist X-35 / Original (16x16\")"
+       }
+      ]
+     },
+     {
+      "value": "woodworker-x35",
+      "title": "Woodworker X-35",
+      "sub": "816 x 816 mm",
+      "footprint_mm": [
+       816,
+       816
+      ],
+      "id": "onefinity-woodworker",
+      "name": "Onefinity Woodworker X-35 (original series)",
+      "short": "Woodworker X-35",
+      "params": {
+       "travel_x_mm": {
+        "value": 816.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x35_defaults.json line 4-10: \"max-soft-limit\": 816 (motor 0, X)"
+       },
+       "travel_y_mm": {
+        "value": 816.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x35_defaults.json line 4-10: \"max-soft-limit\": 816 (motors 1 and 2, Y)"
+       }
+      },
+      "facts": [
+       {
+        "what": "controller reset menu",
+        "value": "Woodworker X-35 / Original (32x32\")",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/pug/templates/admin-general-view.pug line 29-41: Woodworker X-35 / Original (32x32\")"
+       }
+      ]
+     },
+     {
+      "value": "woodworker-x50",
+      "title": "Woodworker X-50",
+      "sub": "816 x 816 mm",
+      "footprint_mm": [
+       816,
+       816
+      ],
+      "id": "onefinity-woodworker-x50",
+      "name": "Onefinity Woodworker X-50 (Pro series)",
+      "short": "Woodworker X-50",
+      "params": {
+       "travel_x_mm": {
+        "value": 816.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x50_defaults.json line 4-11: \"max-soft-limit\": 816 (motor 0, X)"
+       },
+       "travel_y_mm": {
+        "value": 816.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x50_defaults.json line 4-11: \"max-soft-limit\": 816 (motors 1 and 2, Y)"
+       },
+       "steps_per_mm_x": {
+        "value": 200.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_woodworker_x50_defaults.json line 4-11: \"travel-per-rev\": 16 on the X motor(s): 3200 / 16 = 200 steps/mm"
+       }
+      },
+      "facts": [
+       {
+        "what": "controller reset menu",
+        "value": "Woodworker X-50 / Pro (32x32\")",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/pug/templates/admin-general-view.pug line 29-41: Woodworker X-50 / Pro (32x32\")"
+       }
+      ]
+     },
+     {
+      "value": "journeyman-x50",
+      "title": "Journeyman X-50",
+      "sub": "1220 x 816 mm",
+      "footprint_mm": [
+       1220,
+       816
+      ],
+      "id": "onefinity-journeyman",
+      "name": "Onefinity Journeyman X-50 (Pro series)",
+      "short": "Journeyman X-50",
+      "params": {
+       "travel_x_mm": {
+        "value": 1220.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_journeyman_x50_defaults.json line 4-11: \"max-soft-limit\": 1220 (motor 0, X)"
+       },
+       "travel_y_mm": {
+        "value": 816.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_journeyman_x50_defaults.json line 4-11: \"max-soft-limit\": 816 (motors 1 and 2, Y)"
+       },
+       "steps_per_mm_x": {
+        "value": 200.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_journeyman_x50_defaults.json line 4-11: \"travel-per-rev\": 16 on the X motor(s): 3200 / 16 = 200 steps/mm"
+       }
+      },
+      "facts": [
+       {
+        "what": "controller reset menu",
+        "value": "Journeyman X-50 / Pro (48x32\")",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/pug/templates/admin-general-view.pug line 29-41: Journeyman X-50 / Pro (48x32\")"
+       }
+      ]
+     },
+     {
+      "value": "foreman-pro",
+      "title": "Foreman Pro",
+      "sub": "1220 x 1225 mm",
+      "footprint_mm": [
+       1220,
+       1225
+      ],
+      "id": "onefinity-foreman",
+      "name": "Onefinity Foreman Pro (original controller)",
+      "short": "Foreman Pro",
+      "params": {
+       "travel_x_mm": {
+        "value": 1220.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_foreman_pro_defaults.json line 4-13: \"max-soft-limit\": 1220 (motor 0, X)"
+       },
+       "travel_y_mm": {
+        "value": 1225.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_foreman_pro_defaults.json line 4-13: \"max-soft-limit\": 1225 (motors 1 and 2, Y)"
+       },
+       "steps_per_mm_x": {
+        "value": 200.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_foreman_pro_defaults.json line 4-13: \"travel-per-rev\": 16 on the X motor(s): 3200 / 16 = 200 steps/mm"
+       },
+       "steps_per_mm_y": {
+        "value": 200.0,
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_foreman_pro_defaults.json line 4-13: \"travel-per-rev\": 16 on the Y motor(s): 3200 / 16 = 200 steps/mm"
+       }
+      },
+      "facts": [
+       {
+        "what": "controller reset menu",
+        "value": "Foreman Pro (48x48\")",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/pug/templates/admin-general-view.pug line 29-41: Foreman Pro (48x48\")"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "makita",
+      "title": "Makita RT0701C",
+      "sub": "Dial 1-6, 10,000-30,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 10000.0,
+         "2": 12000.0,
+         "3": 17000.0,
+         "4": 22000.0,
+         "5": 27000.0,
+         "6": 30000.0
+        },
+        "source": "https://www.makitatools.com/products/details/RT0701C 'variable speed control dial (10,000-30,000 RPM)'; dial positions from Makita's RT0700C manual (https://makita.in/wp-content/uploads/2020/02/RT0700C-Manual.pdf, the 220 V model): '1 10,000 2 12,000 3 17,000 4 22,000 5 27,000 6 30,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "1/4 in",
+        "source": "https://www.makitatools.com/products/details/RT0701C 'Collet : 1/4\"'"
+       },
+       {
+        "what": "power",
+        "value": "1-1/4 HP maximum (no watt figure; not used for planning)",
+        "source": "https://www.makitatools.com/products/details/RT0701C 'Maximum Horsepower : 1-1/4 HP'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "options": [
+     {
+      "value": "probe",
+      "title": "Onefinity touch probe",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "probe block",
+        "value": "53.975 x 53.975 mm, 15.4 mm thick (the controller's probe defaults)",
+        "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 254-259: probe-xdim 53.975, probe-ydim 53.975, probe-zdim 15.4, probe-diameter 6.35"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "onefinity-woodworker",
+  "drive": {
+   "X": "ball_screw",
+   "Y": "ball_screw",
+   "Z": "ball_screw",
+   "motors": "stepper_open",
+   "lead_mm": {
+    "X": 10,
+    "Y": 10,
+    "Z": 4
+   },
+   "notes": "16 mm ball screws with a 10 mm lead on X and Y (X-50 rails: 16 mm lead on X; Foreman Pro: X and Y), a 12 mm ball screw with a 4 mm lead on the Z-16 slider (10 mm on the Z-20); open-loop 1.8 degree steppers at 16 microsteps; Y driven by two motors, each homed by stall detection (no switches), which squares the gantry; rails of two 35 mm hardened chrome steel tubes (X-50: 50 mm tubes on X).",
+   "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 280-293, 358-370: travel-per-rev 10 (X, Y), 4 (Z), step-angle 1.8, microsteps 16, homing-mode stall-min / stall-max; https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258 (Onefinity 'Specifications and Features' sheet, posted by OnefinityCNC 2021-08-17, image a1d1ad54b27bd3a4fefd63aa3b983c6088be3981.png) '16mm Ball Screws on X and Y axis', '12mm Ball Screw on Z axis', 'Chrome plated, hardened steel linear shafts on all axis'; https://www.easel.com/partners/machines/onefinity-original-x35 'two 35mm hardened-steel rail tubes'; Y screw 1610 per an owner: https://forum.onefinitycnc.com/t/ball-screw-backlash/23764 post 18"
+  },
+  "controller": {
+   "family": "bbctrl",
+   "simulator": "controllers/sim_bbctrl.py",
+   "hardware": "Onefinity controller: Raspberry Pi (web server, CAMotics planner) + AVR step generator, 4 motor channels, 7 in touch screen",
+   "host_link": "network only: HTTP API and a websocket on port 80 (no USB G-code stream)",
+   "settings": {
+    "firmware": "Onefinity controller firmware v1.6.6 (release package onefinity-1.6.6.tar.bz2, 2025-10-02; its onefinity_defaults.json says version 1.6.6); the git source at 44b85ba says 1.6.7 with the same motion values; 1.0.7 has the same motion values",
+    "home_corner": "front-left-top",
+    "mpos_offset_mm": [
+     816.0,
+     816.0,
+     0.0
+    ],
+    "mpos_offset_note": "controller MPos = OtterCNC MPos + this (sim_bbctrl.to_otter / from_otter); the offset is the size's X/Y travel",
+    "homing_order": "ZXY",
+    "homing_mode": {
+     "X": "stall-min",
+     "Y": "stall-min",
+     "Z": "stall-max"
+    },
+    "search_velocity_m_min": {
+     "X": 1.688,
+     "Y": 1.688,
+     "Z": 0.675
+    },
+    "zero_backoff_mm": {
+     "X": 1.5,
+     "Y": 1.5,
+     "Z": 1.0
+    },
+    "max_accel_km_min2": {
+     "X": 750.0,
+     "Y": 750.0,
+     "Z": 750.0
+    },
+    "max_jerk_km_min3": {
+     "X": 1000.0,
+     "Y": 1000.0,
+     "Z": 1000.0
+    },
+    "step_angle_deg": 1.8,
+    "microsteps": 16,
+    "drive_current_a": 2.8,
+    "idle_current_a": 1.0,
+    "junction_accel_mm_min2": 200000.0,
+    "max_deviation_mm": 0.05,
+    "junction_deviation_mm": 0.05,
+    "planner_lookahead_blocks": 4096,
+    "program_start": "G90\nG17\n",
+    "tool_change_macro": "onefinity",
+    "probe_zdim_mm": 15.4,
+    "min_spin_rpm": 6000.0,
+    "max_spin_rpm": 24000.0,
+    "homing_required_to_run": false,
+    "soft_limits_only_when_homed": true,
+    "estop_unhomes": true,
+    "feed_override_applied": false,
+    "motor_map": "motor 0 X, motors 1 and 2 Y (each Y motor stall-homes on its own), motor 3 Z"
+   },
+   "rx_buffer": null,
+   "planner_blocks": null,
+   "buffers_note": "Not a serial stream: the whole file is uploaded and planned on the Pi. CAMotics' look-ahead default is 4096 lines (PlannerConfig.h 52).",
+   "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad): src/resources/onefinity_defaults.json (motors 274-379, settings 3-9, tool 10-17, probe 254-259, gcode 430-434); src/js/admin-general-view.js 9-28 (per-machine defaults, Z slider variants); src/py/bbctrl/Mach.py 44-68, 276-316 (homing); State.py 394-470; Web.py 904-942 (API); Planner.py 82-104; src/avr/src/state.c 59-80; avr/src/exec.c 77; home corner: the config gives only the directions (X/Y stall-min with soft limits from 0, Z stall-max to 0); the front-left-top corner is from the Onefinity forum, https://forum.onefinitycnc.com/t/19898/60 'X home is on the leftmost position, Y is on the frontmost position, Z on the topmost'; https://github.com/CauldronDevelopmentLLC/CAMotics e84665f2 src/gcode/plan/PlannerConfig.h 42-59, LinePlanner.cpp 84-101 (read 2026-12-26)"
+  },
+  "axes": {
+   "travel_z_mm": {
+    "value": 133.0,
+    "unit": "mm",
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 366: Z \"min-soft-limit\": -133, max 0 (the Z-16 Original slider; src/js/admin-general-view.js lines 18-22)",
+    "kind": "vendor"
+   },
+   "steps_per_mm_z": {
+    "value": 800.0,
+    "unit": "steps/mm",
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 358-370: Z travel-per-rev 4, step-angle 1.8, microsteps 16: 200 x 16 / 4 = 800 steps/mm",
+    "kind": "vendor"
+   },
+   "max_rate_z_mm_min": {
+    "value": 3000.0,
+    "unit": "mm/min",
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 356: Z \"max-velocity\": 3 (m/min)",
+    "kind": "vendor"
+   },
+   "accel_z_mm_s2": {
+    "value": 240.6,
+    "unit": "mm/s^2",
+    "source": "derived from the controller's defaults (https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json lines 277-278 and 297 for X/Y, 355-356 and 375 for Z): max-velocity 3 m/min, max-jerk 1000 km/min^3, max-accel 750 km/min^2. The S-curve planner reaches full speed jerk-limited (750 km/min^2 = 208,333 mm/s^2 never binds); this is the mean acceleration of that ramp, sqrt(v j)/2, for trapezoid-model users. The controller simulator uses the jerk and accel themselves.",
+    "kind": "vendor"
+   }
+  },
+  "spindle": {
+   "kind": "router",
+   "rpm": [
+    10000,
+    30000
+   ],
+   "power_w": null,
+   "dial": [
+    10000,
+    12000,
+    17000,
+    22000,
+    27000,
+    30000
+   ],
+   "notes": "No spindle ships with the machine; Onefinity recommended the Makita RT0701C (Easel). The controller can drive a PWM or RS-485 VFD spindle (defaults: PWM, 6,000-24,000 rpm).",
+   "source": "https://www.makitatools.com/products/details/RT0701C 'variable speed control dial (10,000-30,000 RPM)'; dial positions from Makita's RT0700C manual (https://makita.in/wp-content/uploads/2020/02/RT0700C-Manual.pdf, the 220 V model): '1 10,000 2 12,000 3 17,000 4 22,000 5 27,000 6 30,000'; https://www.easel.com/partners/machines/onefinity-original-x35 'no router or spindle included; Onefinity recommended a Makita RT0701C router'; https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json line 14-16: tool-type PWM Spindle, min-spin 6000, max-spin 24000"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": [
+    816,
+    816
+   ],
+   "top_z_mm": null,
+   "notes": "The machine stands on the owner's table; Onefinity sold a Quick Change Waste Board Frame as an option. Wasteboard height is not published.",
+   "source": "https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258 (Onefinity 'Specifications and Features' sheet, posted by OnefinityCNC 2021-08-17, image a1d1ad54b27bd3a4fefd63aa3b983c6088be3981.png) (Optional Accessories: 'Quick Change Waste Board Frame')"
+  },
+  "errors": {},
+  "dims_source": "https://forum.onefinitycnc.com/t/original-series-gen-1-woodworker-spec-sheet-and-footprint-layout-x-35/35 (Woodworker footprint drawing and spec sheet, posted by OnefinityCNC 2020-06-24); https://forum.onefinitycnc.com/t/machine-dimensions/189 post 5 (Machinist drawing, 2020-07-06); https://forum.onefinitycnc.com/t/journeyman-spec-sheet/7258 (Onefinity 'Specifications and Features' sheet, posted by OnefinityCNC 2021-08-17, image a1d1ad54b27bd3a4fefd63aa3b983c6088be3981.png)",
+  "options": {
+   "z20": {
+    "axes": {
+     "travel_z_mm": {
+      "value": 160.0,
+      "unit": "mm",
+      "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/js/admin-general-view.js lines 23-27: \"Z-20 Heavy Duty\": travel-per-rev 10, min-soft-limit -160, max-velocity 7",
+      "kind": "vendor"
+     },
+     "steps_per_mm_z": {
+      "value": 320.0,
+      "unit": "steps/mm",
+      "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/js/admin-general-view.js lines 23-27: \"Z-20 Heavy Duty\": travel-per-rev 10, min-soft-limit -160, max-velocity 7; 200 x 16 / 10 = 320",
+      "kind": "vendor"
+     },
+     "max_rate_z_mm_min": {
+      "value": 7000.0,
+      "unit": "mm/min",
+      "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/js/admin-general-view.js lines 23-27: \"Z-20 Heavy Duty\": travel-per-rev 10, min-soft-limit -160, max-velocity 7",
+      "kind": "vendor"
+     },
+     "accel_z_mm_s2": {
+      "value": 367.5,
+      "unit": "mm/s^2",
+      "source": "derived from the controller's defaults (https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/resources/onefinity_defaults.json lines 277-278 and 297 for X/Y, 355-356 and 375 for Z): max-velocity 7 m/min, max-jerk 1000 km/min^3, max-accel 750 km/min^2. The S-curve planner reaches full speed jerk-limited (750 km/min^2 = 208,333 mm/s^2 never binds); this is the mean acceleration of that ramp, sqrt(v j)/2, for trapezoid-model users. The controller simulator uses the jerk and accel themselves. Z-20: max-velocity 7 m/min.",
+      "kind": "vendor"
+     }
+    }
+   },
+   "a-axis": {
+    "rotary": {
+     "axis": "A",
+     "option": "Onefinity rotary: the controller turns motor 2 (the second Y motor) into A",
+     "max_rate_deg_min": 6696.0,
+     "accel_deg_s2": 359.4,
+     "notes": "Rotary config (Web.py 693-702): min/max-soft-limit -3600/3600, max-velocity 6.696, max-accel 500, max-jerk 1000, step-angle 0.25714, travel-per-rev 360, microsteps 16 (degrees in place of mm). accel_deg_s2 is the jerk-limited ramp's mean, sqrt(v j)/2, as for the linear axes. With the rotary on, Y runs on motor 1 alone and its max-velocity is halved (Web.py 732); the simulator does not model that halving.",
+     "source": "https://github.com/OneFinityCNC/onefinity-firmware v1.6.6 (44b85bad) src/py/bbctrl/Web.py lines 693-702 and 720-733 (RotaryHandler)"
+    }
+   }
+  },
+  "missing": [
+   "Accuracy, repeatability, squareness and stiffness: nothing published by Onefinity for the original series.",
+   "Backlash: owners disagree (0.005-0.006 in by rocking the gantry against an indicator, under 0.0015 in by an indicator on a commanded move, about 30 um at 50 N on the ball nut: https://forum.onefinitycnc.com/t/ball-screw-backlash/23764 posts 1, 5, 17). Methods differ, so no value is applied; the core's ball-screw typicals apply.",
+   "Onefinity's 'Anatomy and Specifications ALL Machines (06.02.2021)' PDF (forum topic 6541) needs a forum login; not read.",
+   "Which Z slider each size shipped with: the controller offers Z-16 Original and Z-20 Heavy Duty for every size; the preset uses Z-16 (the original series' slider) and the z20 option fits the other.",
+   "Motor torque and model: not published for this generation (Easel: 'Stepper Motors: Not published by the manufacturer').",
+   "Foreman Pro footprint drawing: not found; its frame is drawn from the Woodworker's with the travel added."
+  ],
+  "assumptions": {
+   "cornering": "every move stops at its end; CAMotics blends corners, so run time is an upper bound",
+   "pause": "decelerates from the current speed as if acceleration were zero at that instant",
+   "jog": "acceleration-limited ramps, not jerk-limited",
+   "power_up_position": "mid-travel unless given; reported as 0 until homed (State.py reset)",
+   "stall_end": "the mechanical end found by stall homing is zero-backoff beyond the home soft limit",
+   "probe": "touches when the tip reaches probe_contact_z (machine Z); unset = never touches"
+  }
+ }
+}

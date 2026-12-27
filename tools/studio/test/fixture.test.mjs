@@ -135,6 +135,14 @@ test('a Haas is a Haas by its model, connected or not', async () => {
   assert.equal(mod.isHaas(app, 'shapeoko-4xl'), false);
 });
 
+test('Control offers no jog, zero or G-code file on a Haas, connected or not', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../js/ws/control.js', import.meta.url), 'utf8');
+  assert.match(src, /readOnly = \(\) => isHaas\(app, /, 'by its model, not by its connection');
+  assert.match(src, /order = \(\) => \(readOnly\(\) \? \['mline', 'readonly'\]/);
+  assert.match(src, /id: 'studio\.control\.gcode'.*enabled: \(\) => \(readOnly\(\) \?/, 'the palette says no too');
+});
+
 test('each setup keeps its own plans, and a plan another setup chose is never this one\'s', async () => {
   const { planRunKey, ownPlanResults } = await import('../js/views/flow_logic.js');
   assert.notEqual(planRunKey('lb', 's2'), planRunKey('lb', 's3'));

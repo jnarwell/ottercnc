@@ -120,6 +120,8 @@ export function haasCut(app, job) {
         h('div', { class: 'row' }, button('Plan again', { icon: 'solve', onClick: () => job.go('plan') }))) : null,
       stale ? h('div', { class: 'card warn' }, h('div', { class: 'note bad' }, `${stale.why}. Saving it now would give the control the old part.`),
         h('div', { class: 'row' }, button(stale.step === 'plan' ? 'Plan again' : 'Go to Setup', { icon: stale.step === 'plan' ? 'solve' : 'setup', kind: 'primary', onClick: () => job.go(stale.step) }))) : null,
+      pv && pv.hold ? h('div', { class: 'card warn' }, h('div', { class: 'note' }, h('b', {}, 'Not calibrated. '), `You can save this program, but it stops before its first move: ${pv.hold}. Connect to the real control, then save it again.`),
+        h('div', { class: 'row' }, button('Go to Machines', { icon: 'machine', onClick: () => app.setTab('machines') }))) : null,
       field('Folder', folder),
       isDefault ? h('small', { class: 'muted' }, 'OtterCNC\'s own folder. Change it to the USB stick or the Net Share.') : null,
       h('div', { class: 'row wrap' },
@@ -134,7 +136,7 @@ export function haasCut(app, job) {
         saveBtn = button(st.busy ? 'Saving…' : 'Save for the machine', { icon: 'save', kind: 'primary', tip: 'Writes O#####.nc there. Load and prove it out at the control.',
           disabled: why(), onClick: () => save(false) }),
         st.err && /already there/.test(st.err) ? button('Replace it', { kind: 'danger', onClick: () => save(true) }) : null),
-      st.saved ? h('div', { class: 'note ok' }, `Saved ${st.saved.filename} · ${st.saved.lines} lines`) : null,
+      st.saved ? h('div', { class: 'note ok' }, `Saved ${st.saved.filename} · ${st.saved.lines} lines${st.saved.hold ? ' · not calibrated, will not run' : ''}`) : null,
       nextCard(),
       // the whole program, scrolled in place, so it can be read before it is saved (haas m14)
       pv ? h('pre', { class: 'ncprev mono', 'aria-label': 'Program preview' }, pv.text) : null);

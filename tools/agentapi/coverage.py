@@ -298,6 +298,8 @@ ROWS: tuple[Row, ...] = (
       note="tool_map and rpm; saving is the person's approval (action haas.save)"),
     R("hz-saved", "9 Haas", "Saved as an O number", "studio_request_change", "studio_next_step", added=True,
       note="the job records the saved file, as the page does"),
+    R("hz-real", "9 Haas", "Not calibrated: read the real control, then save again", "studio_haas", "studio_request_change",
+      added=True, note="studio_haas preview's hold says why; the save card says it stops before its first move"),
     R("hz-next", "9 Haas", "Next: the soft jaws", "studio_next_step", "studio_plan_job", added=True,
       note="studio_next_step walks the setups in the strip's order"),
     R("hz-jaws", "9 Haas", "The soft jaws planned; Set it up", "studio_plan_job", "studio_write_program", added=True,

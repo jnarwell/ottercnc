@@ -222,6 +222,8 @@ def _job_preview(app, params: dict) -> Preview:
     jobs = app.jobs
     if jobs.running():
         raise ActionRefused("a job or move is running")
+    if why := jobs.not_calibrated():
+        raise ActionRefused(why)
     use_comp = jobs.want_comp(a["comp"])
     plan, region = jobs.plan(a["mode"], use_comp)  # the runner's own full pre-check; raises to refuse
     real = a["mode"] == "real"
@@ -685,11 +687,13 @@ def _haas_save_preview(app, params: dict) -> Preview:
              "tools: " + ", ".join(f"T{t['number']} {t.get('name') or t['plan_tool']} at {t.get('rpm') or '?'} rpm"
                                     for t in pv.get("tools") or []),
              "nothing moves: the machinist loads it at the control and proves it out"]
+    if pv.get("hold"):
+        lines[-1] = f"NOT CALIBRATED: the program stops before its first move, because {pv['hold']}. Read the real control, then save it again"
     if target.exists():
         lines.append(f"{pv['filename']} is already there: " + ("it is replaced" if b.get("overwrite") else "refused unless overwrite"))
     return Preview(f"Save {pv['filename']} for {mid}", tuple(lines),
                    {"machine_id": mid, "filename": pv["filename"], "folder": b["folder"], "text": pv["text"],
-                    "tools": pv.get("tools"), "units": pv["units"], "exists": target.exists()},
+                    "tools": pv.get("tools"), "units": pv["units"], "not_calibrated": pv.get("hold") or "", "exists": target.exists()},
                    digest(["haas.save", mid, b, pv["text"]]))
 
 

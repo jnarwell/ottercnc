@@ -1,0 +1,917 @@
+{
+ "format": "studio-machine-profile",
+ "version": 1,
+ "exported": "2026-12-26",
+ "profile": {
+  "schema_version": 1,
+  "id": "shapeoko-3",
+  "name": "Shapeoko 3 Standard (Carbide 3D, stock spec)",
+  "kind": "router",
+  "controller": "Grbl 1.1 (Carbide Motion 5)",
+  "params": {
+   "stiffness_x_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "stiffness_y_n_per_mm": {
+    "value": 40.0,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_x_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "lost_motion_y_um": {
+    "value": 50.0,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_x_mm_min": {
+    "value": 5000.0,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_y_mm_min": {
+    "value": 5000.0,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "max_rate_z_mm_min": {
+    "value": 1000.0,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_x_mm_s2": {
+    "value": 300.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_y_mm_s2": {
+    "value": 300.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "accel_z_mm_s2": {
+    "value": 150.0,
+    "unit": "mm/s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "steps_per_mm_x": {
+    "value": 40.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D): '$100 40 40 40', '$101 40 40 40', '$102 40 200 320' (belt / Z-Plus / HDZ); Z-Plus column",
+    "date": "2026-12-26"
+   },
+   "steps_per_mm_y": {
+    "value": 40.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D): '$100 40 40 40', '$101 40 40 40', '$102 40 200 320' (belt / Z-Plus / HDZ); Z-Plus column",
+    "date": "2026-12-26"
+   },
+   "steps_per_mm_z": {
+    "value": 200.0,
+    "unit": "steps/mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D): '$100 40 40 40', '$101 40 40 40', '$102 40 200 320' (belt / Z-Plus / HDZ); Z-Plus column",
+    "date": "2026-12-26"
+   },
+   "travel_x_mm": {
+    "value": 420.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95' (X)",
+    "date": "2026-12-26"
+   },
+   "travel_y_mm": {
+    "value": 430.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95' (Y)",
+    "date": "2026-12-26"
+   },
+   "travel_z_mm": {
+    "value": 95.0,
+    "unit": "mm",
+    "confidence": "estimated",
+    "sigma": null,
+    "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95' (Z)",
+    "date": "2026-12-26"
+   },
+   "spindle_dial_rpm": {
+    "value": {
+     "1": 10000.0,
+     "2": 12000.0,
+     "3": 17000.0,
+     "4": 22000.0,
+     "5": 27000.0,
+     "6": 30000.0
+    },
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_flutes_default": {
+    "value": 2,
+    "unit": "flutes",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_lines_hz": {
+    "value": [],
+    "unit": "Hz",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "cut_force_k_n_per_mm2": {
+    "value": {},
+    "unit": "N/mm^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "deflection_tool_mm_per_n": {
+    "value": {
+     "*": 0.025
+    },
+    "unit": "mm/N",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "chatter_onset_ap_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "mic_clipped_dials": {
+    "value": null,
+    "unit": "dial",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_xy_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "runner_feed_cap_z_mm_min": {
+    "value": null,
+    "unit": "mm/min",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_power_w": {
+    "value": null,
+    "unit": "W",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_max_rpm": {
+    "value": null,
+    "unit": "rpm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_lag_s": {
+    "value": null,
+    "unit": "s",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_accel_lag_s2": {
+    "value": null,
+    "unit": "s^2",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "servo_friction_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "loop_stiffness_n_per_mm": {
+    "value": null,
+    "unit": "N/mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "ferror_limit_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "axis_map": {
+    "value": null,
+    "unit": "joints",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "squareness_xy_deg": {
+    "value": null,
+    "unit": "deg",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_tilt_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "surface_residual_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "probe_plate_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "tool_sensor_repeat_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_x_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spindle_tram_y_mm_per_m": {
+    "value": null,
+    "unit": "mm/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "spoilboard_flatness_mm": {
+    "value": null,
+    "unit": "mm",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "pitch_error_x_um_per_m": {
+    "value": null,
+    "unit": "um/m",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   },
+   "periodic_error_x_um": {
+    "value": null,
+    "unit": "um",
+    "confidence": "default",
+    "sigma": null,
+    "source": "template",
+    "date": "2026-12-20"
+   }
+  }
+ },
+ "equipment": [],
+ "notes": "Preset from Carbide 3D's published documents and public owner data (read 2026-12-26). The Standard frame with the Z-Plus carriage and the Carbide Compact Router, as the 2020 kits shipped (assembly guides). Travel is Carbide's own travel table (Carbide Motion's travel dimensions), not the board's $130-$132. Values marked 'default' are typical for the kind, not claims about this machine. Nothing here is measured on this machine. The original belt-driven Z and the HDZ upgrade are simulator options (sim.options belt-z, hdz). Sizes, spindles and add-ons: the configure block.",
+ "sources": [
+  {
+   "field": "controller",
+   "url": "https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf",
+   "says": "'The Shapeoko 3 Carbide Motion board ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'"
+  },
+  {
+   "field": "travel",
+   "url": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11",
+   "says": "'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95', 'Shapeoko XL Z-Plus | 830 | 430 | 95', 'Shapeoko XXL Z-Plus | 830 | 850 | 95'"
+  }
+ ],
+ "configure": {
+  "model": "Shapeoko 3",
+  "sub": "Carbide 3D",
+  "axes": [
+   {
+    "key": "size",
+    "options": [
+     {
+      "value": "standard",
+      "title": "Standard",
+      "sub": "420 x 430 mm",
+      "footprint_mm": [
+       420.0,
+       430.0
+      ],
+      "id": "shapeoko-3",
+      "name": "Shapeoko 3 Standard (Carbide 3D, stock spec)",
+      "short": "Shapeoko 3",
+      "params": {
+       "travel_x_mm": {
+        "value": 420.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95' (X)"
+       },
+       "travel_y_mm": {
+        "value": 430.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95' (Y)"
+       }
+      },
+      "facts": [
+       {
+        "what": "footprint",
+        "value": "28.5 x 24 x 17.5 in",
+        "source": "https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf p. 3: 'The completed dimensions of the Shapeoko 3 are 28.5″ (X) × 24″ (Y) × 17.5″ (Z).'"
+       }
+      ]
+     },
+     {
+      "value": "xl",
+      "title": "XL",
+      "sub": "830 x 430 mm",
+      "footprint_mm": [
+       830.0,
+       430.0
+      ],
+      "id": "shapeoko-3-xl",
+      "name": "Shapeoko 3 XL (Carbide 3D, stock spec)",
+      "short": "Shapeoko 3 XL",
+      "params": {
+       "travel_x_mm": {
+        "value": 830.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko XL Z-Plus | 830 | 430 | 95' (X)"
+       },
+       "travel_y_mm": {
+        "value": 430.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko XL Z-Plus | 830 | 430 | 95' (Y)"
+       }
+      },
+      "facts": [
+       {
+        "what": "footprint",
+        "value": "44.8 x 23.9 x 18.5 in",
+        "source": "https://my.carbide3d.com/pdf/shapeoko3_xl_assembly.pdf: '44.8″ (X) x 23.9″ (Y) x 18.5″ (Z)'"
+       }
+      ],
+      "sim": {
+       "bed": {
+        "kind": "mdf",
+        "size_mm": [
+         1041.4,
+         580.0
+        ],
+        "drawing_top_z_mm": -80.0,
+        "source": "http://carbide3d.com/files/S3_XL_Wasteboard.pdf (S3XLWB): 1041.40 x 580 x 19.05 mm"
+       }
+      }
+     },
+     {
+      "value": "xxl",
+      "title": "XXL",
+      "sub": "830 x 850 mm",
+      "footprint_mm": [
+       830.0,
+       850.0
+      ],
+      "id": "shapeoko-3-xxl",
+      "name": "Shapeoko 3 XXL (Carbide 3D, stock spec)",
+      "short": "Shapeoko 3 XXL",
+      "params": {
+       "travel_x_mm": {
+        "value": 830.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko XXL Z-Plus | 830 | 850 | 95' (X)"
+       },
+       "travel_y_mm": {
+        "value": 850.0,
+        "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko XXL Z-Plus | 830 | 850 | 95' (Y)"
+       }
+      },
+      "facts": [
+       {
+        "what": "footprint",
+        "value": "44.8 x 40.3 x 16.6 in",
+        "source": "https://my.carbide3d.com/pdf/shapeoko3_xxl_assembly.pdf: '44.8\" W x 40.3\" L x 16.6\" H'"
+       }
+      ],
+      "sim": {
+       "bed": {
+        "kind": "mdf",
+        "size_mm": [
+         1066.8,
+         1003.3
+        ],
+        "boards": 2,
+        "drawing_top_z_mm": -80.0,
+        "source": "http://carbide3d.com/files/S3_XXL_Wasteboard.pdf sheet 2: two boards 1066.80 x 501.65 x 19.05 mm"
+       },
+       "errors": {
+        "lost_motion_x_um": {
+         "value": 35.0,
+         "unit": "um",
+         "kind": "measured_public",
+         "applies_to": "X",
+         "source": "https://community.carbide3d.com/t/backlash-deflection-and-vibration/28669 (LiamN, 2020-12-23), attached 'Shapeoko Deflection and Backlash.pdf': 'At the 1mm step size we see 0.03mm to 0.04mm backlash on this machine' (his Shapeoko 3 XXL with HDZ, X axis, V-wheel rolling resistance set 'just over 10 Newtons'); 35 um is the middle of the stated range",
+         "note": "one owner's machine; the same write-up: 'The belt deflections and backlash approximately double on the XL and XXL longer axes'"
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "spindle",
+    "options": [
+     {
+      "value": "ccr",
+      "title": "Carbide Compact Router",
+      "sub": "Dial 1-6, about 11,000-31,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 11000.0,
+         "2": 13500.0,
+         "3": 18250.0,
+         "4": 24500.0,
+         "5": 29250.0,
+         "6": 31000.0
+        },
+        "source": "https://carbide3d.com/hub/docs/carbide-compact-router/ and https://shop.carbide3d.com/products/carbide-compact-router 'RPM Settings Dial Value Approximate RPM 1 11,000 2 13,500 3 18,250 4 24,500 5 29,250 6 31,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "rpm range",
+        "value": "12,000-30,000 rpm",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router 'RPM Range 12,000 - 30,000' (Carbide publishes no wattage)"
+       },
+       {
+        "what": "collet",
+        "value": "1/4 in and 1/8 in (or the ER-11 model, 1/4 in max)",
+        "source": "https://shop.carbide3d.com/products/carbide-compact-router '.25 inch factory collet', 'Precision Collet Set, which includes a 1/4\" and 1/8\" collet'; https://shop.carbide3d.com/products/er11-compact-router ER-11, 'Other than the collets, there is no difference.'"
+       },
+       {
+        "what": "in the kit",
+        "value": "Carbide Compact Router or none (65 and 69 mm routers fit)",
+        "source": "https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf: 'Carbide Compact Router Box ... Contains the Compact Router and Accessories/Tools'; 'Sweepy Dust Boot (65 or 69mm)'"
+       }
+      ]
+     },
+     {
+      "value": "makita",
+      "title": "Makita RT0701C",
+      "sub": "Dial 1-6, 10,000-30,000 rpm",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 10000.0,
+         "2": 12000.0,
+         "3": 17000.0,
+         "4": 22000.0,
+         "5": 27000.0,
+         "6": 30000.0
+        },
+        "source": "https://cdn.makitatools.com/apps/cms/doc/prod/RT0/647d7eb3-3b81-48d3-b5c1-3ae0fe4e121d_RT0701C_IM.pdf dial table 'Number 1 10,000 / 2 12,000 / 3 17,000 / 4 22,000 / 5 27,000 / 6 30,000 min-1'"
+       }
+      },
+      "facts": [
+       {
+        "what": "collet",
+        "value": "1/4 in",
+        "source": "https://cdn.makitatools.com/apps/cms/doc/prod/RT0/647d7eb3-3b81-48d3-b5c1-3ae0fe4e121d_RT0701C_IM.pdf 'Collet chuck capacity 1/4\", 3/8\"'"
+       }
+      ]
+     },
+     {
+      "value": "dewalt",
+      "title": "DeWALT DWP611",
+      "sub": "Dial 1-6, 16,000-27,000 rpm (71 mm mount)",
+      "icon": "fc-router",
+      "params": {
+       "spindle_dial_rpm": {
+        "value": {
+         "1": 16000.0,
+         "2": 18200.0,
+         "3": 20400.0,
+         "4": 22600.0,
+         "5": 24800.0,
+         "6": 27000.0
+        },
+        "source": "https://assets.dewalt.com/GLOBALBOM/QU/DWP611/1/Instruction_Manual/EN/N336740_DWP611.pdf Speed Selection Chart '1 16,000 / 2 18,200 / 3 20,400 / 4 22,600 / 5 24,800 / 6 27,000'"
+       }
+      },
+      "facts": [
+       {
+        "what": "min rpm",
+        "value": 16000,
+        "source": "https://assets.dewalt.com/GLOBALBOM/QU/DWP611/1/Instruction_Manual/EN/N336740_DWP611.pdf 'variable speed dial (C) with an infinite number of speeds between 16,000 and 27,000 RPM'"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "none"
+    ],
+    "options": [
+     {
+      "value": "bitsetter",
+      "title": "BitSetter",
+      "sub": "Optional on the Shapeoko 3",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "fits",
+        "value": "Shapeoko 3 (BitSetter kit for Shapeoko 3)",
+        "source": "https://community.carbide3d.com/t/shapeoko-xxl-cm-5-12-wont-jog-z-below-zero/29725/1 (gdon_2003, Shapeoko XXL with HDZ: 'the default config for an XXL, BitSetter and BitRunner with HDZ'); not in the 2020 Shapeoko 3 kit list (https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf box contents)"
+       }
+      ]
+     },
+     {
+      "value": "bitzero",
+      "title": "BitZero",
+      "sub": "Touch probe",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "optional",
+        "value": "BitZero V2",
+        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero is an optional accessory ... compatible with all Shapeoko machines'"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
+ },
+ "sim": {
+  "version": 1,
+  "model3d": "shapeoko-3",
+  "drive": {
+   "X": "belt",
+   "Y": "belt",
+   "Z": "lead_screw",
+   "motors": "stepper_open",
+   "rev_mm": {
+    "X": 40.0,
+    "Y": 40.0
+   },
+   "notes": "X and Y: steel-core GT2 belts, 2 mm pitch ('Steel-Core Toothed Belt' x3, https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf; 9 mm wide on current kits, Shapeoko wiki B.O.M. https://web.archive.org/web/20210411061808/https://wiki.shapeoko.com/index.php/B.O.M), 20 tooth pulleys (wiki B.O.M. 'GT2 pulley, 20 tooth, 6.35mm bore'), two Y motors, V-wheels on the 85 x 55 mm rails. Motors: NEMA 23 steppers, no encoders (open loop). 40 steps/mm = 8 microsteps x 200 steps / (2 mm x 20 teeth) as upstream Grbl's DEFAULTS_SHAPEOKO_3 writes it. Z: the Z-Plus carriage (in the 2020 kits' 'X/Z+ Box', all three assembly guides); 'leadscrew-driven' (Carbide's Shapeoko 4 page describes the same Z-Plus: 'Z-Plus Z-axis assembly that's leadscrew-driven', https://shop.carbide3d.com/products/shapeoko4). 200 steps/mm at 8 x 200 microsteps per turn would be 8 mm per turn; Carbide publishes no lead and the microstep setting of the board is not published for this revision, so no Z lead is stated."
+  },
+  "controller": {
+   "family": "grbl11",
+   "version": "1.1f.20170131",
+   "opt": "VNPR",
+   "rx_buffer": 128,
+   "planner_blocks": 15,
+   "planner_blocks_reported": 14,
+   "planner_source": "Carbide's config.h (attached to topic 4559 post 2: https://community.carbide3d.com/uploads/default/original/2X/2/2398cd8fb51211174c855453827a3a9fe48cd778.h) defines USE_LINE_NUMBERS and leaves BLOCK_BUFFER_SIZE and RX_BUFFER_SIZE at Grbl's defaults; gnea/grbl grbl/planner.h: BLOCK_BUFFER_SIZE 15 with USE_LINE_NUMBERS; '$I' reports one less (14) and the 128 byte serial buffer",
+   "board": "Carbide Motion board (an owner's 'v2.2 Carbide Motion PCB', https://community.carbide3d.com/t/2272, 2016); later revisions not reported in '$I'",
+   "sender": "Carbide Motion 5 or later",
+   "settings": {
+    "$0": 10,
+    "$1": 255,
+    "$2": 0,
+    "$3": 2,
+    "$4": 0,
+    "$5": 0,
+    "$6": 0,
+    "$10": 255,
+    "$11": 0.02,
+    "$12": 0.01,
+    "$13": 0,
+    "$20": 0,
+    "$21": 0,
+    "$22": 1,
+    "$23": 0,
+    "$24": 100.0,
+    "$25": 2000.0,
+    "$26": 25,
+    "$27": 3.0,
+    "$30": 1000,
+    "$31": 0,
+    "$32": 0,
+    "$100": 40.0,
+    "$101": 40.0,
+    "$102": 200.0,
+    "$110": 10000.0,
+    "$111": 10000.0,
+    "$112": 1000.0,
+    "$120": 500.0,
+    "$121": 500.0,
+    "$122": 270.0,
+    "$130": 845.0,
+    "$131": 850.0,
+    "$132": 95.0
+   },
+   "notes": "$10=255: status reports MPos and buffer state. $20=0 soft limits off, $21=0 hard limits off, $22=1 homing on. $130-$132 are not the travel: every dump carries 845 / 850 whatever the size, and Carbide Motion keeps its own travel per size and Z axis (the travel table). $30=1000 in every public Shapeoko 3 dump. Upstream Grbl's own DEFAULTS_SHAPEOKO_3 block (gnea/grbl grbl/defaults.h, read in Inventables' GPLv3 copy grbl-xcp src/grbl/defaults.h line 238) is the original belt-Z machine as Grbl defined it: 40 steps/mm on X, Y and Z ('2mm belt pitch, 20 pulley teeth', 8 microsteps, 200 steps/rev), 5000 mm/min, 400 mm/s^2, travel 425 / 465 / 80 mm, homing off; Carbide's firmware as the dumps show differs and the dumps are used. Carbide Motion release notes: build 600 '(NEW) Tool change location is on the front right for Shapeoko.' (https://files.carbide3d.com/motion/667-11c867bf/changes.txt line 272); build 700 '(NEW) Disabled native GRBL parking in machines that support it.' (https://files.carbide3d.com/motion/708-ee5aba79/changes.txt line 50), although Carbide's config.h enables PARKING_ENABLE (topic 4559 attachment).",
+   "source": "https://community.carbide3d.com/t/xl-and-xxl-will-not-initialize-correctly-on-521/29302/10 (MattCA, 2021-01-11: '$$' from a Shapeoko 3 XL bought Jan 2021, Carbide Motion 521); the same values as https://community.carbide3d.com/t/hello-world-issue-z-plus/20067/11 (Julien, 2020-03-13: what Carbide Motion 508 'sends ... when \"Z-plus\" is selected'); version and options: https://community.carbide3d.com/t/bit-runner-pause-and-start-issue/24427/5 (Julien, 2020-07-20, '$I' on his Shapeoko: '[VER:1.1f.20170131:] [OPT:VNPR,14,128]'); https://community.carbide3d.com/t/grbl-1-1-changes-from-stock/4559/2 (robgrz, Carbide 3D, 2017-02-28: 'We don't modify anything but the config file', 'three different machines that we support with one hex file so we use CM to set the correct values'); https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf p. 2: 'The Shapeoko 3 Carbide Motion board ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'",
+   "travel_from_params": true,
+   "travel_from_params_why": "$130-$132 read 845 / 850 on every size; Carbide Motion keeps the travel (travel table, https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:')"
+  },
+  "spindle": {
+   "kind": "router",
+   "model": "Carbide Compact Router",
+   "rpm": [
+    11000,
+    31000
+   ],
+   "power_w": null,
+   "dial": {
+    "1": 11000,
+    "2": 13500,
+    "3": 18250,
+    "4": 24500,
+    "5": 29250,
+    "6": 31000
+   },
+   "source": "https://carbide3d.com/hub/docs/carbide-compact-router/ dial table 'RPM Settings Dial Value Approximate RPM 1 11,000 2 13,500 3 18,250 4 24,500 5 29,250 6 31,000'; Carbide publishes no wattage"
+  },
+  "tool_changer": null,
+  "rotary": null,
+  "bed": {
+   "kind": "mdf",
+   "size_mm": [
+    717.55,
+    580.0
+   ],
+   "drawing_top_z_mm": -80.0,
+   "top_z_convention": "the 3D drawing's bed height (twin/js/models/shapeoko-3.js: just under the lowest Y-plate wheels, an estimate from photos), not measured and not a tool tip; sim.bed.top_z_mm is left to the core",
+   "source": "http://carbide3d.com/files/S3_Wasteboard.pdf (S3SBB, 2016-05-27): 717.55 x 580 x 19.05 mm"
+  },
+  "errors": {},
+  "missing": [
+   "Any published accuracy, repeatability, stiffness, squareness or tram figure for the Shapeoko 3: none found. The one public measured term (LiamN's X lost motion on an XXL with HDZ) is on the XXL size option only.",
+   "The homing direction: no vendor document read states it; the dumps' $23=0 is used as is.",
+   "The Z-Plus and HDZ screw leads: Carbide publishes neither (forum: https://community.carbide3d.com/t/shapeoko-3-zplus-hdz-thread-specs/43185 asked and got no answer).",
+   "A public '$$' dump from a Shapeoko 3 Standard (the dumps found are XL and XXL; Carbide sends the same settings to every size).",
+   "The microstep setting on the later Carbide Motion boards (the wiki: 'new boards do not have DIP switches and the new standard for micro-stepping is 8x' is not a Carbide document).",
+   "Vendor CAD: Carbide publishes none; 3D model drawn from 2015 CC BY-NC drawings' dimensions and the 2020 assembly guides (docs/machines/shapeoko-3/SOURCES.md).",
+   "3D: the belt-drive Z and the HDZ are not drawn; the model always draws the Z-Plus of the 2020 kits."
+  ],
+  "assumptions": {
+   "controller.planner_blocks": "15 from Carbide's config.h (USE_LINE_NUMBERS) and Grbl planner.h; '$I' reports 14"
+  },
+  "options": {
+   "belt-z": {
+    "drive": {
+     "X": "belt",
+     "Y": "belt",
+     "Z": "belt",
+     "motors": "stepper_open",
+     "rev_mm": {
+      "X": 40.0,
+      "Y": 40.0,
+      "Z": 40.0
+     },
+     "notes": "X and Y: steel-core GT2 belts, 2 mm pitch ('Steel-Core Toothed Belt' x3, https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf; 9 mm wide on current kits, Shapeoko wiki B.O.M. https://web.archive.org/web/20210411061808/https://wiki.shapeoko.com/index.php/B.O.M), 20 tooth pulleys (wiki B.O.M. 'GT2 pulley, 20 tooth, 6.35mm bore'), two Y motors, V-wheels on the 85 x 55 mm rails. Motors: NEMA 23 steppers, no encoders (open loop). 40 steps/mm = 8 microsteps x 200 steps / (2 mm x 20 teeth) as upstream Grbl's DEFAULTS_SHAPEOKO_3 writes it. Z: the original belt-driven Z (Carbide's settings table column 'Belt Drive Z-axis', $102 40; upstream Grbl DEFAULTS_SHAPEOKO_3 'MM_PER_REV_Z (2.0*20) // 2mm belt pitch, 20 pulley teeth')."
+    },
+    "controller": {
+     "family": "grbl11",
+     "version": "1.1f.20170131",
+     "opt": "VNPR",
+     "rx_buffer": 128,
+     "planner_blocks": 15,
+     "planner_blocks_reported": 14,
+     "planner_source": "Carbide's config.h (attached to topic 4559 post 2: https://community.carbide3d.com/uploads/default/original/2X/2/2398cd8fb51211174c855453827a3a9fe48cd778.h) defines USE_LINE_NUMBERS and leaves BLOCK_BUFFER_SIZE and RX_BUFFER_SIZE at Grbl's defaults; gnea/grbl grbl/planner.h: BLOCK_BUFFER_SIZE 15 with USE_LINE_NUMBERS; '$I' reports one less (14) and the 128 byte serial buffer",
+     "board": "Carbide Motion board (an owner's 'v2.2 Carbide Motion PCB', https://community.carbide3d.com/t/2272, 2016); later revisions not reported in '$I'",
+     "sender": "Carbide Motion 5 or later",
+     "settings": {
+      "$0": 10,
+      "$1": 255,
+      "$2": 0,
+      "$3": 6,
+      "$4": 0,
+      "$5": 0,
+      "$6": 0,
+      "$10": 255,
+      "$11": 0.02,
+      "$12": 0.01,
+      "$13": 0,
+      "$20": 0,
+      "$21": 0,
+      "$22": 1,
+      "$23": 0,
+      "$24": 100.0,
+      "$25": 2000.0,
+      "$26": 25,
+      "$27": 3.0,
+      "$30": 1000,
+      "$31": 0,
+      "$32": 0,
+      "$100": 40.0,
+      "$101": 40.0,
+      "$102": 40.0,
+      "$110": 10000.0,
+      "$111": 10000.0,
+      "$112": 5000.0,
+      "$120": 500.0,
+      "$121": 500.0,
+      "$122": 400.0,
+      "$130": 845.0,
+      "$131": 850.0,
+      "$132": 100.0
+     },
+     "notes": "$10=255: status reports MPos and buffer state. $20=0 soft limits off, $21=0 hard limits off, $22=1 homing on. $130-$132 are not the travel: every dump carries 845 / 850 whatever the size, and Carbide Motion keeps its own travel per size and Z axis (the travel table). $30=1000 in every public Shapeoko 3 dump. Upstream Grbl's own DEFAULTS_SHAPEOKO_3 block (gnea/grbl grbl/defaults.h, read in Inventables' GPLv3 copy grbl-xcp src/grbl/defaults.h line 238) is the original belt-Z machine as Grbl defined it: 40 steps/mm on X, Y and Z ('2mm belt pitch, 20 pulley teeth', 8 microsteps, 200 steps/rev), 5000 mm/min, 400 mm/s^2, travel 425 / 465 / 80 mm, homing off; Carbide's firmware as the dumps show differs and the dumps are used. Carbide Motion release notes: build 600 '(NEW) Tool change location is on the front right for Shapeoko.' (https://files.carbide3d.com/motion/667-11c867bf/changes.txt line 272); build 700 '(NEW) Disabled native GRBL parking in machines that support it.' (https://files.carbide3d.com/motion/708-ee5aba79/changes.txt line 50), although Carbide's config.h enables PARKING_ENABLE (topic 4559 attachment).",
+     "source": "https://community.carbide3d.com/t/shapeoko-xxl-maxing-out-x-y-axis-at-job-start/25583/6 (bhamm, 2020-09-04, Shapeoko XXL) and https://community.carbide3d.com/t/my-shapeoko-3-xxl-is-not-responding-when-homing/60697/5 (Coachlos, 2023-03-30, Shapeoko 3 XXL): identical '$$' dumps; version and options: https://community.carbide3d.com/t/bit-runner-pause-and-start-issue/24427/5 (Julien, 2020-07-20, '$I' on his Shapeoko: '[VER:1.1f.20170131:] [OPT:VNPR,14,128]'); https://community.carbide3d.com/t/grbl-1-1-changes-from-stock/4559/2 (robgrz, Carbide 3D, 2017-02-28: 'We don't modify anything but the config file', 'three different machines that we support with one hex file so we use CM to set the correct values'); https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf p. 2: 'The Shapeoko 3 Carbide Motion board ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'",
+     "travel_from_params": true,
+     "travel_from_params_why": "$130-$132 read 845 / 850 on every size; Carbide Motion keeps the travel (travel table, https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:')"
+    },
+    "axes": {
+     "travel_z_mm": {
+      "value": 100.0,
+      "unit": "mm",
+      "kind": "vendor",
+      "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard Belt Drive | 420 | 430 | 100' (Z; 100 on every size)"
+     }
+    }
+   },
+   "hdz": {
+    "drive": {
+     "X": "belt",
+     "Y": "belt",
+     "Z": "ball_screw",
+     "motors": "stepper_open",
+     "rev_mm": {
+      "X": 40.0,
+      "Y": 40.0
+     },
+     "notes": "X and Y: steel-core GT2 belts, 2 mm pitch ('Steel-Core Toothed Belt' x3, https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf; 9 mm wide on current kits, Shapeoko wiki B.O.M. https://web.archive.org/web/20210411061808/https://wiki.shapeoko.com/index.php/B.O.M), 20 tooth pulleys (wiki B.O.M. 'GT2 pulley, 20 tooth, 6.35mm bore'), two Y motors, V-wheels on the 85 x 55 mm rails. Motors: NEMA 23 steppers, no encoders (open loop). 40 steps/mm = 8 microsteps x 200 steps / (2 mm x 20 teeth) as upstream Grbl's DEFAULTS_SHAPEOKO_3 writes it. Z: the HDZ, 'Designed around a ball screw and linear rails' (https://web.archive.org/web/20221219103034/https://shop.carbide3d.com/products/shapeoko-hdz); lead not published."
+    },
+    "controller": {
+     "family": "grbl11",
+     "version": "1.1f.20170131",
+     "opt": "VNPR",
+     "rx_buffer": 128,
+     "planner_blocks": 15,
+     "planner_blocks_reported": 14,
+     "planner_source": "Carbide's config.h (attached to topic 4559 post 2: https://community.carbide3d.com/uploads/default/original/2X/2/2398cd8fb51211174c855453827a3a9fe48cd778.h) defines USE_LINE_NUMBERS and leaves BLOCK_BUFFER_SIZE and RX_BUFFER_SIZE at Grbl's defaults; gnea/grbl grbl/planner.h: BLOCK_BUFFER_SIZE 15 with USE_LINE_NUMBERS; '$I' reports one less (14) and the 128 byte serial buffer",
+     "board": "Carbide Motion board (an owner's 'v2.2 Carbide Motion PCB', https://community.carbide3d.com/t/2272, 2016); later revisions not reported in '$I'",
+     "sender": "Carbide Motion 5 or later",
+     "settings": {
+      "$0": 10,
+      "$1": 255,
+      "$2": 0,
+      "$3": 2,
+      "$4": 0,
+      "$5": 0,
+      "$6": 0,
+      "$10": 255,
+      "$11": 0.02,
+      "$12": 0.01,
+      "$13": 0,
+      "$20": 0,
+      "$21": 0,
+      "$22": 1,
+      "$23": 0,
+      "$24": 100.0,
+      "$25": 2000.0,
+      "$26": 25,
+      "$27": 3.0,
+      "$30": 1000,
+      "$31": 0,
+      "$32": 0,
+      "$100": 40.0,
+      "$101": 40.0,
+      "$102": 320.0,
+      "$110": 10000.0,
+      "$111": 10000.0,
+      "$112": 1300.0,
+      "$120": 500.0,
+      "$121": 500.0,
+      "$122": 100.0,
+      "$130": 845.0,
+      "$131": 850.0,
+      "$132": 150.0
+     },
+     "notes": "$10=255: status reports MPos and buffer state. $20=0 soft limits off, $21=0 hard limits off, $22=1 homing on. $130-$132 are not the travel: every dump carries 845 / 850 whatever the size, and Carbide Motion keeps its own travel per size and Z axis (the travel table). $30=1000 in every public Shapeoko 3 dump. Upstream Grbl's own DEFAULTS_SHAPEOKO_3 block (gnea/grbl grbl/defaults.h, read in Inventables' GPLv3 copy grbl-xcp src/grbl/defaults.h line 238) is the original belt-Z machine as Grbl defined it: 40 steps/mm on X, Y and Z ('2mm belt pitch, 20 pulley teeth', 8 microsteps, 200 steps/rev), 5000 mm/min, 400 mm/s^2, travel 425 / 465 / 80 mm, homing off; Carbide's firmware as the dumps show differs and the dumps are used. Carbide Motion release notes: build 600 '(NEW) Tool change location is on the front right for Shapeoko.' (https://files.carbide3d.com/motion/667-11c867bf/changes.txt line 272); build 700 '(NEW) Disabled native GRBL parking in machines that support it.' (https://files.carbide3d.com/motion/708-ee5aba79/changes.txt line 50), although Carbide's config.h enables PARKING_ENABLE (topic 4559 attachment).",
+     "source": "https://community.carbide3d.com/t/shapeoko-xxl-cm-5-12-wont-jog-z-below-zero/29725/1 (gdon_2003, 2021-01-23, Shapeoko XXL with HDZ, 'I sent the default config for an XXL, BitSetter and BitRunner with HDZ'); version and options: https://community.carbide3d.com/t/bit-runner-pause-and-start-issue/24427/5 (Julien, 2020-07-20, '$I' on his Shapeoko: '[VER:1.1f.20170131:] [OPT:VNPR,14,128]'); https://community.carbide3d.com/t/grbl-1-1-changes-from-stock/4559/2 (robgrz, Carbide 3D, 2017-02-28: 'We don't modify anything but the config file', 'three different machines that we support with one hex file so we use CM to set the correct values'); https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf p. 2: 'The Shapeoko 3 Carbide Motion board ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.'",
+     "travel_from_params": true,
+     "travel_from_params_why": "$130-$132 read 845 / 850 on every size; Carbide Motion keeps the travel (travel table, https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:')"
+    },
+    "axes": {
+     "travel_z_mm": {
+      "value": 140.0,
+      "unit": "mm",
+      "kind": "vendor",
+      "source": "https://community.carbide3d.com/t/setting-grbl-configuration-in-cm-517-and-later/27681/11 (William Adams, Carbide 3D, 2021-02-18, edited 2022-03-10), 'The Travel Dimensions for the various machine sizes and options are:': 'Shapeoko 3 Standard HDZ | 420 | 430 | 140' (Z; 140 on every size). Carbide's shop page says '150mm of Z-travel' (https://web.archive.org/web/20221219103034/https://shop.carbide3d.com/products/shapeoko-hdz); $132=150 in the dumps"
+     }
+    }
+   }
+  }
+ }
+}

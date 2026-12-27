@@ -98,6 +98,7 @@ class Program:
     max_rpm: float | None = None  # the control's limit; a block over it is refused
     stamp: str = ""  # date or version shown in the header (kept out of golden tests by default)
     optional_stop: bool = True  # M01 before each tool change after the first (a prove-out stop; Haas post)
+    hold: str = ""  # why the control must not run this yet: the Haas post ends the program before its first move
     meta: dict = field(default_factory=dict, compare=False)
 
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 
+import dataclasses
 import datetime as dt
 import json
 import threading
@@ -34,6 +35,7 @@ from controllers import haas_capture as HC
 from controllers import haas_proto as HP
 from learn import haas_learn as HL
 from learn import haas_passive as HPV
+from learn import calibrated as CAL
 from learn import profile as P
 
 PERSON_ONLY = {"add", "relearn", "save", "dnc", "stream", "link", "folder", "probe", "options"}  # probe: no network scans by an agent
@@ -388,12 +390,11 @@ def build(app, mid: str, b: dict):
                             rpm=b.get("rpm") or {}, coolant=str(b.get("coolant") or "flood"),
                             control_tools=ctl.get("tool_table") or {}, max_rpm=max_rpm,
                             stamp=dt.date.today().isoformat(), optional_stop=_optional_stop(b, load_link(mid, root)))
-    if not ctl and not load_link(mid, root)["host"]:
-        from cam.posts import PostError
-        raise PostError("This Haas is not connected, so OtterCNC has no tool table to check the T numbers and "
-                        "length offsets against. Press Connect on its plan in Machines, then "
-                        "save the program.")
-    check_tools(prog.tools, ctl.get("tool_table") if ctl else None)
+    # a Haas whose real control was never read: the program is written, tagged, and ends before its first
+    # move (Program.hold). Saving it again once the control has been read writes it without the tag.
+    prog = dataclasses.replace(prog, hold=CAL.haas_why(ctl))
+    if ctl:
+        check_tools(prog.tools, ctl.get("tool_table"))
     post = posts.get("haas")
     text = post.write(prog)
     cuts = FJ.cut_map(dirs, {t.plan_tool: t.number for t in prog.tools})
@@ -437,7 +438,7 @@ def preview(app, mid: str, b: dict) -> dict:
                 "need_rpm": getattr(exc, "tool_key", None),
                 "tools": [{**t, "number": (b.get("tool_map") or {}).get(t["plan_tool"]) or _own_number(t["plan_tool"])}
                           for t in FJ.plan_tools(dirs)]}
-    return {**head, "ok": True, "filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
+    return {**head, "ok": True, "hold": prog.hold, "filename": post.filename(prog), "text": text, "lines": text.count("\n"), "units": prog.units,
             "tools": [{"number": t.number, "plan_tool": t.plan_tool, "name": t.name, "rpm": t.rpm,
                        "diameter_mm": t.diameter_mm} for t in prog.tools]}
 
@@ -456,7 +457,7 @@ def save(app, mid: str, b: dict) -> dict:
     if w is not None:
         w.reload_programs()
     return {"path": str(out), "filename": out.name, "lines": text.count("\n"), "units": prog.units,
-            "tools": [t.number for t in prog.tools], "cut_moves": len(cuts)}
+            "tools": [t.number for t in prog.tools], "cut_moves": len(cuts), "hold": prog.hold}
 
 
 def stream(app, mid: str, b: dict) -> dict:

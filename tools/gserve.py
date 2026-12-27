@@ -526,6 +526,13 @@ class App:
                         "gain_source": self.ex.cal.gain_source},
                 "job": self.job_status(st), "audio": self.audio_status()}
 
+    def require_calibration(self) -> None:
+        """The real machine: a job runs only once this machine has been calibrated (learn.calibrated)."""
+        from learn import calibrated
+        from studioapi.settings import default_machine
+        self.jobs.calibration_fn = lambda: calibrated.router_why(
+            default_machine(self), getattr(self, "machines_root", None))
+
     def job_status(self, bench: dict | None = None) -> dict:
         """jobrun's status plus the cut gates (flowrules.cut_gates): which gate blocks the air cut and
         the real cut now, decided here so the page and an assistant read the same answer."""
@@ -1150,6 +1157,7 @@ def start(argv: list[str]) -> tuple[App, ThreadingHTTPServer, object, str]:
                                                    rpm_hint=float(rpm) if rpm else None))
         audio_dir = day / "rec" / "audio" if "--no-record" not in argv else None
         app.ex.audio_dir = audio_dir
+        app.require_calibration()
         label = "real machine"
     runs.mkdir(parents=True, exist_ok=True)
     # a caller that is neither an identified agent nor the Studio / twin page (its session cookie)

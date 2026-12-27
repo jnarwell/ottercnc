@@ -25,6 +25,8 @@ STEPS = ("part", "plan", "setup", "cut", "check")
 def _machine_gate(bench: dict, job: dict) -> dict | None:
     if not bench.get("connected"):
         return {"code": "not_connected", "detail": None}
+    if job.get("not_calibrated"):
+        return {"code": "not_calibrated", "detail": job["not_calibrated"]}
     if bench.get("tripped"):
         return {"code": "tripped", "detail": bench.get("tripped")}
     if bench.get("busy"):
@@ -73,6 +75,7 @@ def _real_gate(bench: dict, job: dict, key: str) -> dict:
 # what each code means, for an assistant (the page has its own short words for the same codes)
 GATE_TEXT = {
     "not_connected": "The machine is not connected.",
+    "not_calibrated": "The program is saved but cannot run: {detail}.",
     "tripped": "The machine was stopped (watchdog tripped: {detail}). A person re-arms it at the machine, then it is homed again.",
     "busy": "The machine is busy: {detail}.",
     "running": "A program is running.",

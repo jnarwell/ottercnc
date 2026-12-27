@@ -175,6 +175,7 @@ export function createRun(app) {
     if (!g) return '';
     switch (g.code) {
       case 'not_connected': return 'not connected';
+      case 'not_calibrated': return 'not calibrated';
       case 'tripped': return 'stopped: re-arm and home';
       case 'busy': return busyWords(g.detail);
       case 'running': return 'running';
@@ -268,10 +269,12 @@ export function createRun(app) {
     const dfmLine = [!!j.dfm_ok, j.dfm_ok ? 'Program checked' : 'Program not checked by a person: air cut only'];
     const holds = [showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal ? tick : null, showReal ? realB : null,
       !airDone(j) && !j.running && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null];
+    const calNote = !j.not_calibrated ? null : h('div', {}, h('div', { class: 'note warn' }, 'Measure this machine once before it runs a program. The travel check is the quickest test.'),
+      h('div', { class: 'row', style: { margin: '6px 0' } }, button('Go to Machines', { icon: 'machine', onClick: () => app.setTab('machines') })));
     const note = ([ok, txt]) => h('div', { class: `note ${ok ? 'ok' : 'bad'}` }, `${ok ? '✓' : '✕'} ${txt}`);
     if (opts.job) {
       // in a job's Cut step the job is the page's own subject: no name card, no segment count (the title says it)
-      return h('div', { class: 'card nextcard' }, gates,
+      return h('div', { class: 'card nextcard' }, gates, calNote,
         h('div', { class: 'checks' }, !g.c ? travel : [...travel, dfmLine].map(x => ln(x[0], x[1]))),
         !cp.available ? null : compBox, !au.available ? null : govBox, ...holds);
     }
@@ -286,10 +289,10 @@ export function createRun(app) {
     const more = h('details', { class: 'gmore', open: moreOpen || null }, sum, ...(moreOpen ? moreBody() : []));
     more.addEventListener('toggle', () => { moreOpen = more.open; more.replaceChildren(sum, ...(more.open ? moreBody() : [])); });
     return h('div', { class: 'card' },
-      h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
+      h('div', { class: 'row between' }, h('div', { class: 'row' }, icon('job', 16), h('b', { class: 'ell' }, name), j.not_calibrated ? h('span', { class: 'badge warn', 'data-tip': 'It can be saved and loaded, but not run, until one measuring test has been run on this machine and accepted' }, 'not calibrated') : null, h('span', { class: `badge ${j.dfm_ok ? 'ok' : 'warn'}`, 'data-tip': j.dfm_ok ? 'Planned or checked: it may real-cut' : 'Not planned by Studio: air cut only until a person checks it' }, j.dfm_ok ? 'checked' : 'air cut only')),
         h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Unload job', 'data-tip': 'Unload this job', onclick: () => app.act('/api/job/unload', {}, { what: 'unload job' }) }, icon('close', 14))),
       h('div', { class: 'note' }, `${j.segments ?? '?'} moves${j.pauses ? ` · ${j.pauses} pause${j.pauses > 1 ? 's' : ''}` : ''}${g.real && g.real.est_s ? ` · ~${fmtDur(g.real.est_s)}` : ''}${j.tool ? ` · tool ${j.tool.name || j.tool.id || ''}` : ''}`),
-      programView(j), gates,
+      programView(j), gates, calNote,
       failing.length ? h('div', { class: 'checks' }, g.c ? failing.map(note) : failing) : null,
       ...holds, more);
   }

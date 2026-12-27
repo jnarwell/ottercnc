@@ -40,6 +40,7 @@ dives diagonally: going down, XY first; going up, Z first.
 from __future__ import annotations
 
 import re
+import textwrap
 
 from cam.posts.base import MM_PER_INCH, Arc, Drill, Move, Post, PostError, Program, Speed, ToolBlock, validate
 
@@ -53,6 +54,11 @@ def comment(text: str) -> str:
     in a job name can end the comment early or be read as a word."""
     s = _COMMENT_BAD.sub(" ", str(text).upper())  # parentheses and ';' are outside the set
     return "(" + " ".join(s.split())[:70] + ")"
+
+
+def _wrapped(text: str, width: int = 68) -> list[str]:
+    """A sentence as several comments: one comment is cut at 70 characters."""
+    return [comment(x) for x in textwrap.wrap(str(text), width)]
 
 
 class _Fmt:
@@ -78,7 +84,13 @@ class HaasPost(Post):
         p = validate(program)
         fm = _Fmt(p.units)
         out = ["%", f"O{p.number:05d} {comment(p.name)}"]
+        if p.hold:
+            out += [comment("NOT CALIBRATED - DO NOT RUN"), *_wrapped(p.hold)]
         out += [comment(n) for n in self._header(p, fm)]
+        if p.hold:
+            # M30 before anything else ends the program: nothing after it is reached from the top. Not a
+            # #3000 alarm: with macros switched off a control may read that line as a comment and run on.
+            out += [comment("M30 BELOW STOPS IT HERE - CALIBRATE THEN SAVE AGAIN"), "M30"]
         out += [SAFE_START, "G20" if p.units == "inch" else "G21"]
         for i, tb in enumerate(p.tools):
             if i and p.optional_stop:

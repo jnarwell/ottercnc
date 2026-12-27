@@ -29,6 +29,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import lostmotion
 import resume as resume_mod
@@ -575,6 +576,9 @@ class JobRunner:
         self.carry: dict | None = None
         # the gates a resumed run was started on (carried from its stop), good while that run's epoch lasts
         self.run_gates: dict | None = None
+        # why this machine may not run a job yet, "" = it may (gserve sets it on the real machine:
+        # learn.calibrated.router_why). The simulator and a bare runner have no such gate.
+        self.calibration_fn: Callable[[], str] | None = None
 
     # ---- loading / settings
     def running(self) -> bool:
@@ -589,6 +593,9 @@ class JobRunner:
         wd = self.svc.wd
         if wd is not None and wd.tripped:
             raise JobRefused(f"watchdog tripped ({wd.tripped}): press Re-arm when the machine is still")
+
+    def not_calibrated(self) -> str:
+        return self.calibration_fn() if self.calibration_fn is not None else ""
 
     def load(self, job_id: str) -> dict:
         self._idle_only()
@@ -965,6 +972,9 @@ class JobRunner:
         self._armed()
         if self.svc.st.busy:
             raise JobRefused(f"machine busy: {self.svc.st.busy}")
+        why = self.not_calibrated()
+        if why:
+            raise JobRefused(why)
         if mode == "real" and confirm is not True:
             raise JobRefused("confirm that the router is ON at speed and the plate is clamped")
         carried = None
@@ -1434,7 +1444,7 @@ class JobRunner:
         zero = dict(self.svc.work_zero)
         chk = self.check_summary()
         return {"loaded": True, "id": j.id, "segments": len(j.segs), "pauses": len(j.pauses),
-                "dfm_ok": j.dfm_ok, "dfm_text": j.dfm_text, "work_zero": zero, "air_mm": self.air_mm,
+                "not_calibrated": self.not_calibrated(), "dfm_ok": j.dfm_ok, "dfm_text": j.dfm_text, "work_zero": zero, "air_mm": self.air_mm,
                 "stock": j.stock, "tool": j.tool,
                 "check": chk, "lint": self.lint(), "running": self.running(), "progress": p or None,
                 "feed_ovr": self._ovr(), "held": bool(link and link.status and link.status.state == "Hold"),

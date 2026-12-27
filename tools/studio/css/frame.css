@@ -113,7 +113,7 @@ table td.mono, .pg > .v.mono { font-family: var(--font); }
 .dtab[aria-selected="true"]::after { content: ""; position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: -1px; height: 2px; background: var(--accent); }
 .dtab .badge { margin-left: 2px; }
 #dockTabs .spacer { flex: 1; }
-#dockBody { flex: 1; min-height: 0; position: relative; }
+#dockBody { flex: 1; min-height: 0; position: relative; container: dockbody / size; }
 #app.dock-collapsed #dockBody { display: none; }
 
 /* ---------------------------------------------------------------- status bar */

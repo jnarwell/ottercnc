@@ -11,7 +11,7 @@ globalThis.localStorage ??= { getItem: k => mem.get(k) ?? null, setItem: (k, v) 
 
 const { createRunner } = await import('../js/ui/setup.js');
 const { jobSetupFlow, stackFromAnswers, answersFrom } = await import('../js/flows/job_setup.js');
-const { defaultMaterial, cutLock, nominal, FAMILY_MATERIAL, SETUP_ITEMS } = await import('../js/views/flow_logic.js');
+const { haasToolWords, planWords, defaultMaterial, cutLock, nominal, FAMILY_MATERIAL, SETUP_ITEMS } = await import('../js/views/flow_logic.js');
 const { stlNote } = await import('../js/views/part_import.js');
 const { createPlayer } = await import('../js/ui/player.js');
 const { MATERIALS, newDoc } = await import('../js/ws/doc.js');
@@ -209,6 +209,29 @@ test('the job bar has no machine picker, quantity or priority, and no dropdown',
   assert.doesNotMatch(head, /picker\(|stepper\(|segmented\(|<select|'select'/);
 });
 
+test('on a Haas, T is always a pocket: a shop tool never shows its library number as one (build 32 review)', () => {
+  assert.match(haasToolWords('102', { 102: 7 }), /^T7 \(1\/8" .*flat\)$/);
+  assert.match(haasToolWords('102'), /^1\/8" .*flat$/, 'no pocket yet: the cutter alone');
+  assert.equal(haasToolWords('T6'), 'T6', 'the control\'s own tool is already its pocket');
+  assert.equal(haasToolWords('999', {}), 'tool 999');
+  const doc = { setups: [{ features: [{ id: 'o', name: 'Outline', intent: {} }] }] };
+  const w = planWords({ choices: { o: { tool: '102', time_s: 60 } } }, doc, 'mm', k => haasToolWords(k, { 102: 7 }));
+  assert.match(w[0].text, /^Outline: T7 \(1\/8"/);
+  const js = f => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', f), 'utf8');
+  assert.match(js('js/views/job_plan.js'), /planWords\(res, doc, undefined, isHaas\(/, 'the plan page uses it');
+  assert.match(js('js/views/job_shop.js'), /tools\.map\(k => haasToolWords\(k, /, 'the Setup page uses it');
+  assert.match(js('js/views/job_shop.js'), /onHaas\(\) \? 'You confirmed everything below/, 'nothing was read from the machine');
+  assert.match(js('js/views/job_shop.js'), /'not written', it\.post && !stale\]/, 'an out-of-date program is not ticked');
+});
+
+test('job setup on a Haas: the blank goes where the hold says, not always the vise (build 32 review)', () => {
+  for (const [hold, title] of [['vise', 'Put the blank in the vise'], ['clamps', 'Put the blank on the table']]) {
+    const { S, app } = rig({ haas: true });
+    S.stack = () => ({ under: 'none', hold });
+    assert.equal(jobSetupFlow(app, S).steps.find(x => x.id === 'blank').title, title);
+  }
+});
+
 test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut use that number (build 28 review)', () => {
   const { S, app } = rig({ haas: true });
   const pockets = {};
@@ -223,6 +246,7 @@ test('job setup on a Haas: a shop tool asks its pocket, the tools page and Cut u
   assert.match(f.steps.find(s => s.id === 'pk_102').title, /^Which pocket is the 1\/8" .*flat in\?$/, 'the cutter, not T102: on a Haas T is the pocket');
   f.steps.find(s => s.id === 'pk_102').onNext({ pk_102: '7' });
   assert.deepEqual(pockets, { 102: 7 });
+  assert.equal(jobSetupFlow(app, S).state.pk_102, 7, 'set up again: the pocket given before is filled in');
   const raw = f.steps.find(s => s.id === 'tool').line;
   const line = typeof raw === 'function' ? raw({}) : raw;   // worked out when the page shows, after the pocket page
   assert.match(line, /T7: Outline/, 'the tools page names the pocket the program calls');

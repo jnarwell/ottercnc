@@ -10,7 +10,7 @@ import * as C from '../core/commands.js';
 import { runTask } from '../ws/tasks.js';
 import { stockFrame } from '../ws/doc.js';
 import { fmtTol, sizeText, lenText, inchText } from '../ws/units.js';
-import { SETUP_ITEMS, HAAS_SETUP_ITEMS, setupProgress, checkRows, ownProgram, reachProblems, checkBlocked, toolsInOrder, toolUses, toolWords, cutPlan, programStale, pauseWords, stepStates } from './flow_logic.js';
+import { SETUP_ITEMS, HAAS_SETUP_ITEMS, setupProgress, checkRows, ownProgram, reachProblems, checkBlocked, toolsInOrder, toolUses, toolWords, haasToolWords, cutPlan, programStale, pauseWords, stepStates } from './flow_logic.js';
 import { lenStepper } from './part_edit.js';
 import { playerView } from '../ui/player.js';
 import { emptyState } from '../ws/mfg_sim.js';
@@ -153,12 +153,12 @@ export function setupStep(app, job) {
     const rows = [
       ['Blank', `at least ${sizeText([frame0().x, frame0().y, frame0().z], app.units(), 1)}`, it.material],
       ['Under and around', fx && !fx.refused ? `the ${fx.kind === 'plate' ? 'fixture plate' : 'soft jaws'} OtterCNC designed` : stackWords(st), it.stack],
-      [onHaas() ? 'Tools' : 'First tool', tools.length ? (onHaas() ? tools.join(', ') : toolWords(tools[0])) : '-', it.tool],
+      [onHaas() ? 'Tools' : 'First tool', tools.length ? (onHaas() ? tools.map(k => haasToolWords(k, (doc.job.setup || {}).pockets)).join(', ') : toolWords(tools[0])) : '-', it.tool],
       [onHaas() ? 'Work offset' : 'Work zero', it.zero ? 'set' : 'not set', it.zero],
-      ['Program', it.post ? (onHaas() ? 'written' : 'written and loaded') : 'not written', it.post],
+      ['Program', it.post && stale ? 'written for an earlier plan' : it.post ? (onHaas() ? 'written' : 'written and loaded') : 'not written', it.post && !stale],
     ];
     return h('div', { class: 'setupview' }, h('h3', {}, pr.complete && !stale ? 'The machine is set up' : 'Set up the machine'),
-      h('p', { class: 'lead' }, pr.complete && !stale ? 'Everything below was checked on the machine.' : pr.done ? `${pr.done} of ${pr.total} checked. The pages you have answered keep your answers.` : 'One page per decision: the blank, what holds it, the tool, work zero and the program.'),
+      h('p', { class: 'lead' }, pr.complete && !stale ? (onHaas() ? 'You confirmed everything below at the machine.' : 'Everything below was checked on the machine.') : pr.done ? `${stale ? '' : `${pr.done} of ${pr.total} checked. `}The pages you have answered keep your answers.` : 'One page per decision: the blank, what holds it, the tool, work zero and the program.'),
       stale ? h('div', { class: 'card warn' }, h('div', { class: 'note bad' }, `${stale.why}.`)) : null,
       h('div', { class: 'pg setupsum' }, ...rows.flatMap(([l, v, ok]) => [h('div', { class: 'l' }, ok ? icon('check', 14) : null, l), h('div', { class: 'v' }, v)])),
       h('div', { class: 'row' }, pr.complete && !stale ? [button('Go to Cut', { icon: 'cut', kind: 'primary', onClick: () => job.go('cut') }), go('Set up again', '')]

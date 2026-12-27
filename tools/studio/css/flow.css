@@ -59,6 +59,8 @@ table.caps tr.on td { background: var(--accent-bg); }
 .stepbox.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-bg); }
 .stepbox.sel .sl b { color: var(--text); }
 .stephist { display: flex; gap: var(--sp-3); align-items: center; font-size: var(--fs-label); color: var(--text-2); overflow: hidden; white-space: nowrap; }
+/* a short dock has room for the step boxes only: no half-cut History row */
+@container dockbody (max-height: 95px) { .stephist { display: none; } }
 .stephist .he { padding: 1px var(--sp-2); border-radius: var(--r); background: var(--bg-2); }
 
 /* ---- right panel: decisions + the guide */

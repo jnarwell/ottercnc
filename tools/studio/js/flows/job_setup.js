@@ -25,7 +25,7 @@ import * as C from '../core/commands.js';
 import { createJog } from '../ws/control_jog.js';
 import { UNDER, HOLD, THROUGH, SHEETS, PARALLEL_W, PARALLEL_H, STACK_VERSION, stackWords, stackBoxes } from '../ws/stack.js';
 import { sizeText, lenText } from '../ws/units.js';
-import { toolWords } from '../views/flow_logic.js';
+import { toolWords, haasToolWords as haasWords } from '../views/flow_logic.js';
 
 const HOLD_SUB = {
   clamps: 'Toe clamps or hold-downs beside the stock',
@@ -204,25 +204,26 @@ export function jobSetupFlow(app, S) {
   const uses = haas && S.toolUses ? S.toolUses() : [];
   const libTool = k => !/^T\d+$/.test(String(k));
   // the cutter without its library number: on a Haas "T201" would read as a pocket
-  const cutter = k => { const m = /^T\d+ \((.*)\)$/.exec(toolWords(k)); return m ? `the ${m[1]}` : toolWords(k); };
+  const cutter = k => (libTool(k) ? `the ${haasWords(k)}` : k);
   for (const u of uses.filter(x => libTool(x.tool))) {
     const key = `pk_${u.tool}`;
+    if (S.pockets()[u.tool]) state[key] = S.pockets()[u.tool];   // set up again: the pocket given before stays
     steps.push({ id: key, title: `Which pocket is ${cutter(u.tool)} in?`,
       line: `Load it in the tool changer with its length offset (H) set. The program calls it by this pocket number (${u.features.join(', ')}).`,
       visual: { icon: 'fl-wrench' },
       body: { type: 'field', key, number: true, min: 1, max: 200, placeholder: String(S.pockets()[u.tool] || 1) },
       onNext: st => { const n = Math.round(+st[key] || +S.pockets()[u.tool] || 0); if (n >= 1) S.setPocket(u.tool, n); } });
   }
-  const pocketOf = k => (libTool(k) ? (S.pockets()[k] ? `T${S.pockets()[k]}` : toolWords(k)) : k);
+  const pocketOf = k => (libTool(k) ? (S.pockets()[k] ? `T${S.pockets()[k]}` : haasWords(k)) : k);
   // the review names a shop tool by the pocket it went in: "T7 (1/8" 2FL flat)", not its library number
-  const haasToolWords = k => { const n = libTool(k) && S.pockets && S.pockets()[k]; return n ? `T${n} (${toolWords(k).replace(/^T\d+ \(|\)$/g, '')})` : toolWords(k); };
+  const haasToolWords = k => haasWords(k, S.pockets && S.pockets());
   const toolT = haas ? (tools.length ? 'Load the plan\'s tools at the control' : 'Load the tools at the control')
     : tools.length ? `Put in ${toolWords(tools[0])}` : 'Put in the first tool';
   steps.push({ id: 'tool', title: toolT,
     // a Haas plans with the control's own tool table, so the T numbers are the pockets he already has
     line: haas ? (S.toolUses && S.toolUses().length
       ? () => `${S.toolUses().map(u => `${pocketOf(u.tool)}: ${u.features.join(', ')}`).join('. ')}. Each in its pocket with its length offset (H) set; the program calls them by these numbers.`
-      : `${tools.length ? `${tools.map(toolWords).join(', ')}, ` : ''}each with its length offset (H) set. The program calls them by these numbers.`)
+      : `${tools.length ? `${tools.map(haasToolWords).join(', ')}, ` : ''}each with its length offset (H) set. The program calls them by these numbers.`)
       : tools.length > 1 ? `It is the first of ${tools.length}. Cut says when to change to ${tools.slice(1).map(toolWords).join(', then ')}.` : 'Tighten it with the stickout your tool library gives.',
     visual: { icon: 'fl-wrench' }, action: { kind: 'confirm', ok: haas ? 'Tools are loaded' : 'Tool is in' }, onNext: tick('tool') });
 
@@ -289,6 +290,7 @@ export function jobSetupFlow(app, S) {
   // a page's title is read as it opens: two pages name what the answer before them chose
   const titled = (id, fn, prop = 'title') => { const x = steps.find(y => y.id === id); if (x) Object.defineProperty(x, prop, { get: () => fn(flowState() || {}), enumerable: true }); };
   titled('clamp', () => S.clampWords() || 'Put what holds it where the 3D view shows it: the plan keeps every move off it.', 'line');
+  if (haas) titled('blank', st => (st.hold && st.hold !== 'vise' ? 'Put the blank on the table' : 'Put the blank in the vise'));
   titled('count', st => (st.hold === 'screws' ? 'How many screws hold it?' : 'How many clamps hold it?'));
   titled('layer2', st => (st.under === 'plate' ? 'How thick is the fixture plate?' : 'How thick is the spoilboard?'));
   let flow = null;

@@ -6,7 +6,8 @@
 import { h, icon, fmt } from '../core/dom.js';
 import { button, stepper } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
-import { planWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults, holdQuestion } from './flow_logic.js';
+import { isHaas } from '../ws/control_haas.js';
+import { planWords, haasToolWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults, holdQuestion } from './flow_logic.js';
 import { toast } from '../ui/overlay.js';
 import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
@@ -253,7 +254,7 @@ export function planStep(app, job) {
       parts.push(h('div', { class: 'planwords' }, h('h3', {}, `The plan (${(ALTS.find(x => x[0] === chosen.alt) || [])[1]})`, typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null),
         h('p', {}, `Cut from ${matName}, a blank of at least ${sizeText([st.x, st.y, st.z], app.units(), 1)}, about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
         quantityEl(doc, res),
-        h('ol', {}, planWords(res, doc).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
+        h('ol', {}, planWords(res, doc, undefined, isHaas(app, doc.machine) ? k => haasToolWords(k, (doc.job.setup || {}).pockets) : undefined).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
           refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, refusalText(g)))),
         h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: job.lock() || (res.ok ? '' : 'The plan cannot hold everything yet'), onClick: () => job.openSetup() }))));
       // a part cut free with nothing under it and no tabs comes loose: offer the tabs (tools/intent/stack.py)

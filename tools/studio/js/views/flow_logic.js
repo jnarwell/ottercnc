@@ -217,6 +217,15 @@ export function toolUses(result, names = {}) {
 /** a tool in words: "T102 (1/8" 2FL flat)", the T number the tool library and Plan details use */
 export const toolWords = k => { const n = toolName(k); if (!/^\d+$/.test(String(k))) return n; return n === `T${k}` ? n : `T${k} (${n})`; };  // a Haas's tools are already T<n>
 
+/** a tool on a Haas, where T is the pocket: "T7 (1/4" 3FL flat)" once its pocket is known, the cutter alone
+ *  before ("1/4" 3FL flat"), and a tool from the control's own table as it is ("T6") */
+export function haasToolWords(k, pockets = {}) {
+  if (!/^\d+$/.test(String(k))) return toolWords(k);
+  const name = toolName(k), n = (pockets || {})[k];
+  if (name === `T${k}`) return n ? `T${n}` : `tool ${k}`;
+  return n ? `T${n} (${name})` : name;
+}
+
 /** the features that got a plan: a feature the solver could not plan has choice null (C2) */
 export const plannedChoices = result => Object.entries((result && result.choices) || {}).filter(([, c]) => c && typeof c === 'object');
 
@@ -297,7 +306,7 @@ export function planErrors(result, doc) {
 
 /** the plan in words, one line per feature; ok is false where the prediction misses the tolerance
  *  or the solver found no plan for it */
-export function planWords(result, doc, unit = tolUnit()) {
+export function planWords(result, doc, unit = tolUnit(), words = toolWords) {
   const byId = Object.fromEntries(doc.setups.flatMap(s => s.features).map(f => [f.id, f]));
   const order = result.cut_order || [];
   const rank = fid => { const i = order.indexOf(fid); return i < 0 ? order.length : i; };
@@ -319,7 +328,7 @@ export function planWords(result, doc, unit = tolUnit()) {
     const bottom = ((result.stack || {}).lines || {})[fid];
     const bt = bottom ? ` ${mmInText(bottom[0].toUpperCase() + bottom.slice(1))}.` : '';
     return { fid, name: f.name, ok: !misses, bottom: bottom || null,
-      text: `${f.name}: ${toolWords(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${holds}${bt}`,
+      text: `${f.name}: ${words(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${holds}${bt}`,
       detail: `${f.name}: ${passWords(c, +f.depth)}${more ? `; ${more}` : ''}.` };
   });
 }

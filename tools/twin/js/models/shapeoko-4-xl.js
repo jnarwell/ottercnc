@@ -44,21 +44,46 @@ const BEAM = 130; // X-rail centre behind the tool (machine3d.js gantry geometry
 const FOOT_Z = -168; // underside of the feet (machine3d.js)
 const RAIL = 527; // Y-rail centres from the frame centre: the 992 mm baseboard fits between 61 mm rails
 
-/** Frame dimensions for this travel (mm). The XL frame is fixed by Carbide's numbers; the travel only
- *  places it: X centred on the travel, the 600 mm base centred on the gantry wheels' Y span. */
+/** Overall footprint per size (in, X x Y x Z), from the same shop Specs tab as XL (Wayback capture
+ *  20260821005409 of shop.carbide3d.com/products/shapeoko4): Standard 33 x 24 x 19, XL 50 x 24 x 19,
+ *  XXL 50 x 41 x 19. The XL's drawn numbers (base, rail spacing, endplates) scale with them below. */
+export const FOOTPRINT = Object.freeze({
+  standard: [33 * IN, 24 * IN, 19 * IN], xl: XL.footprint, xxl: [50 * IN, 41 * IN, 19 * IN],
+});
+
+/** 'standard' | 'xl' | 'xxl' from the travel (mm): Carbide's cutting areas are 17.5 or 33 in per axis. */
+export function sizeOf(travel = {}) {
+  const tx = +travel.X || XL.travel.X, ty = +travel.Y || XL.travel.Y, mid = 25 * IN;
+  return ty > mid ? 'xxl' : tx > mid ? 'xl' : 'standard';
+}
+
+/** Frame dimensions for this travel (mm). Each size's frame comes from its published footprint: the
+ *  width sets the Y-rail spacing (the XL's 108 mm from the footprint edge to the rail centre kept) and
+ *  the depth sets the base (the XL's endplate allowance kept). Build 38: every size drew the XL's frame,
+ *  so the XXL's tool ran 241 mm past its front. The base stays centred on the X rail's sweep so the
+ *  gantry wheels stay on the rails. OPEN (critic round, needs photos): with the generic 130 mm from the
+ *  tool to the X rail (BEAM, not from any Carbide source) the tool still reaches about 50 mm past the
+ *  front at full Y on the XL and Standard; the tool-to-rail offset is the likely error. */
 export function dims(travel = {}, info = {}) {
+  const size = sizeOf(travel), fp = FOOTPRINT[size];
   const tx = +travel.X || XL.travel.X, ty = +travel.Y || XL.travel.Y, tz = +travel.Z || XL.travel.Z;
-  const cy = BEAM - ty / 2; // middle of the X rail's Y sweep
-  const baseFront = cy - XL.base.depth / 2, baseRear = cy + XL.base.depth / 2;
-  const plate = (XL.footprint[1] - XL.base.depth) / 2; // endplate thickness: footprint minus base, each end
+  const plate = (XL.footprint[1] - XL.base.depth) / 2; // endplate allowance: XL footprint minus its base, each end
+  const baseDepth = fp[1] - 2 * plate;
+  const rail = fp[0] / 2 - (XL.footprint[0] / 2 - RAIL); // XL: 527
+  const cy = BEAM - ty / 2; // middle of the X rail's Y sweep: the gantry wheels stay on the rails
+  const baseFront = cy - baseDepth / 2, baseRear = cy + baseDepth / 2;
+  const baseWidth = XL.base.width - (XL.footprint[0] - fp[0]);
+  const slats = Math.max(1, Math.round(baseWidth / (XL.base.width / XL.slats))); // the XL's strip pitch kept (SIM CHOICE off the XL)
+  // crossmembers: the XL drawing's front and rear rows 25.4 mm in, then one about every 275 mm between (SIM CHOICE off the XL)
+  const inner = baseDepth - 2 * XL.crossY[0], n = Math.max(1, Math.round(inner / (XL.crossY[1] - XL.crossY[0])));
+  const crossY = Array.from({ length: n + 1 }, (_, i) => baseFront + XL.crossY[0] + (inner * i) / n);
   const arc = Math.PI * 35;
   return {
-    kind: 'router', model: id,
-    width: XL.footprint[0], depth: XL.footprint[1], height: XL.footprint[2],
-    front: baseFront - plate, baseFront, baseRear, plate, deck: DECK_Z, foot: FOOT_Z, cx: -tx / 2, rail: RAIL,
+    kind: 'router', model: id, size,
+    width: fp[0], depth: fp[1], height: fp[2],
+    front: baseFront - plate, baseFront, baseRear, plate, deck: DECK_Z, foot: FOOT_Z, cx: -tx / 2, rail,
     travel: { X: tx, Y: ty, Z: tz },
-    crossY: XL.crossY.map(v => baseFront + v),
-    slats: XL.slats, pitch: XL.base.width / XL.slats,
+    crossY, slats, pitch: baseWidth / slats,
     chainLinks: Math.ceil((arc + ty / 2 + 40) / 18),
   };
 }
@@ -67,7 +92,7 @@ export function build(travel = {}, info = {}) {
   const d = dims(travel, info);
   const root = new THREE.Group(), base = new THREE.Group(), gantry = new THREE.Group(),
     carriage = new THREE.Group(), slide = new THREE.Group(), router = new THREE.Group();
-  root.name = 'Shapeoko 4 XL';
+  root.name = `Shapeoko 4 ${{ standard: 'Standard', xl: 'XL', xxl: 'XXL' }[d.size]}`;
   base.name = 'Baseframe, Y rails, endplates and hybrid table';
   gantry.name = 'Y gantry plates and X rail';
   carriage.name = 'X/Z carrier plate and Z-Plus';
@@ -86,7 +111,7 @@ export function build(travel = {}, info = {}) {
 
   // ---- baseframe: three crossmembers at the drawing's hole rows (S4 XL MDF LAYOUT sheet 6)
   for (const y of d.crossY) {
-    box(base, alu, cx, y, -145, 2 * RAIL - 30, 49, 31);
+    box(base, alu, cx, y, -145, 2 * d.rail - 30, 49, 31);
     for (let i = -5; i <= 5; i++) fasten(base, cx + 96 * i, y - 24.5, -145, 'y', 3.2);
   }
 
@@ -126,7 +151,7 @@ export function build(travel = {}, info = {}) {
   // ---- Y rails, endplates (outside the rail ends), skirts
   const bz = 77;
   for (const sign of [-1, 1]) {
-    const rx = cx + sign * RAIL, px = cx + sign * (RAIL + 39);
+    const rx = cx + sign * d.rail, px = cx + sign * (d.rail + 39);
     // tall box extrusion with flat faces (guide figs. 2-2, 2-3, 4-5): the decal face inside, the
     // V-rails along the outside top and bottom edges where the gantry wheels ride
     box(base, silver, rx, cy, -92, 61, baseDepth, 138);
@@ -176,12 +201,12 @@ export function build(travel = {}, info = {}) {
     for (const z of [38, 77, 114]) fasten(gantry, px, BEAM - 41, z, 'y', 4);
   }
   // front-right endplate carries the power button, back-right the Y proximity switch (guide 4.1)
-  const rR = cx + RAIL;
+  const rR = cx + d.rail;
   cyl(base, red, rR + 40, baseFront - endT - 1.5, -60, 8, 3, 'y', 20);
   box(base, black, rR + 30, baseRear + 1 - 22, -40, 16, 18, 26);
 
   // X extrusion between the two Y plates
-  const xLen = 2 * (RAIL + 39) - 10;
+  const xLen = 2 * (d.rail + 39) - 10;
   box(gantry, silver, cx, BEAM, bz, xLen, 62, 94);
   for (const side of [-1, 1]) {
     // plain aluminium beam with a flat front face (cover photo, fig. 8-3); V-rail lips top and bottom
@@ -189,8 +214,8 @@ export function build(travel = {}, info = {}) {
   }
   box(gantry, rubber, cx, BEAM - 6, 126, xLen - 14, 15, 3); // X belt (15 mm GT2) along the rail top
   for (const side of [-1, 1]) {
-    box(gantry, powder, cx + side * (RAIL + 4), BEAM - 6, 129, 42, 20, 4);
-    fasten(gantry, cx + side * (RAIL - 9), BEAM - 6, 132);
+    box(gantry, powder, cx + side * (d.rail + 4), BEAM - 6, 129, 42, 20, 4);
+    fasten(gantry, cx + side * (d.rail - 9), BEAM - 6, 132);
   }
 
   // X/Z carrier plate, idlers, Z-Plus lead screw, Z plate and 65 mm router mount (shop: "New, more
@@ -206,22 +231,22 @@ export function build(travel = {}, info = {}) {
   for (const side of [-1, 1]) {
     box(carriage, raw, side * 51, 155, 166, 12, 136, 8);
     box(carriage, powder, side * 51, side < 0 ? 215 : 183, 149, 12, 9, 31);
-    box(gantry, raw, cx + side * (RAIL + 56), BEAM + 41, 32, 56, 16, 7);
+    box(gantry, raw, cx + side * (d.rail + 56), BEAM + 41, 32, 56, 16, 7);
   }
   const chainX1 = k.chain(gantry, 'x', cx - 51, 215, 87, -1, 30, 32), chainX2 = k.chain(gantry, 'x', cx + 51, 184, 87, 1, 30, 32);
   const chainsY = [];
   for (const side of [-1, 1]) {
-    const runX = cx + side * (RAIL + 55);
+    const runX = cx + side * (d.rail + 55);
     box(base, powder, runX, cy, -40, 42, baseDepth - 20, 5); // Y drag chain support panel
     chainsY.push(k.chain(base, 'y', cy + 41, runX, -28, 1, 35, chainLinks));
-    cable(gantry, [[runX, BEAM + 40, 42], [runX, BEAM + 82, 97], [cx + side * (RAIL + 11), 201, 109], [cx + side * (RAIL - 9), 196, 83]], 4);
+    cable(gantry, [[runX, BEAM + 40, 42], [runX, BEAM + 82, 97], [cx + side * (d.rail + 11), 201, 109], [cx + side * (d.rail - 9), 196, 83]], 4);
   }
   // controller on the rear of the Y-right drag chain support panel, power and USB to the back (guide 9.2, 9.3)
-  const ctlX = cx + RAIL + 80, ctlY = baseRear - 20 - 111; // clear of the gantry plate's sweep
+  const ctlX = cx + d.rail + 80, ctlY = baseRear - 20 - 111; // clear of the gantry plate's sweep
   box(base, dark, ctlX, ctlY, -99, 58, 222, 96);
   for (let i = 0; i < 12; i++) box(base, black, ctlX + 29.3, ctlY - 63 + i * 11, -98, 1.1, 4, 46);
   box(base, blue, ctlX - 4, ctlY + 112, -93, 26, 4, 14);
-  cable(base, [[ctlX - 9, ctlY + 112, -117], [ctlX - 6, ctlY + 135, -111], [ctlX - 8, ctlY + 139, -65], [ctlX - 17, ctlY + 112, -42], [cx + RAIL + 55, cy + 60, -33]], 5);
+  cable(base, [[ctlX - 9, ctlY + 112, -117], [ctlX - 6, ctlY + 135, -111], [ctlX - 8, ctlY + 139, -65], [ctlX - 17, ctlY + 112, -42], [cx + d.rail + 55, cy + 60, -33]], 5);
 
   // the router's power cord, from the Z plate to the router chain's head bracket
   const cord = routerCord(carriage, m);

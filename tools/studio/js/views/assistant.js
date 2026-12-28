@@ -74,8 +74,8 @@ export function openAssistant(app) {
           h('div', { class: 'grow' }, h('b', {}, 'Claude Code, inside OtterCNC'),
             h('div', { class: 'note' }, !term ? 'The terminal is not available on this server.'
               : !term.available ? term.why
-                : term.claude.installed ? 'Installed. Run it in the Terminal panel and sign in with your Claude account there.'
-                  : "Not installed yet. Install runs Anthropic's installer in the Terminal panel.")),
+                : term.claude.installed ? 'Installed. Run it in the Claude tab on the right and sign in with your Claude account there.'
+                  : "Not installed yet. Install runs Anthropic's installer in the Claude tab on the right.")),
           term && term.available ? button(term.claude.installed ? 'Run Claude Code' : 'Install Claude Code', { icon: term.claude.installed ? 'agent' : 'import', kind: 'primary', onClick: () => inTerminal(term.claude.installed ? 'run' : 'install') }) : null,
           term && term.available ? button('Open terminal', { icon: 'terminal', onClick: () => inTerminal('open') }) : null),
         h('div', { class: 'asst-alt' },

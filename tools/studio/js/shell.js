@@ -13,7 +13,7 @@ export function createShell(app) {
   const { getState, set } = app;
 
   // ---------------------------------------------------------------- machine selector (the user's machines, from settings)
-  const sw = picker({ items: [], value: null, label: 'Machine', placeholder: 'No machine yet', width: '210px',
+  const sw = picker({ items: [], value: null, label: 'Machine', placeholder: 'No machine yet', width: '210px', manage: { label: 'Add a machine…', run: () => app.openAddMachine() },
     onChange: id => { app.saveSettings({ active_machine: id }).then(() => app.reenter()); } });
   $('machineSwitch').append(sw);
   const CONN = { 'this-server': 'this Studio', serial: 'USB', linuxcnc: 'LinuxCNC', haas: 'Haas', 'profile-only': 'not connected yet' };

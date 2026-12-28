@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRunner, optionsOf, textOf } from '../js/ui/setup.js';
-import { firstRunFlow, SHOP, MATERIAL, shopStores, shopFrom, intakeFrom } from '../js/flows/firstrun.js';
+import { firstRunFlow, SHOP, CUTTERS, GAUGES, MATERIAL, shopStores, shopFrom, intakeFrom } from '../js/flows/firstrun.js';
 import { machinePages, machineOptions, connectOptions, linkFirst, linkedLine } from '../js/flows/machine.js';
 import { demoFlow } from '../js/flows/demo.js';
 import { plainError } from '../js/core/humane.js';
@@ -108,7 +108,8 @@ test('connect: the likely way first; the simulator is a choice; "not connected y
   const scanning = connectOptions({}, { caps: { sim: true }, preset: LIB[0] });
   assert.equal(scanning[0].note, true, 'the scan shows as a line, not a choice');
   assert.match(scanning[0].title, /Looking/);
-  assert.deepEqual(scanning.filter(o => !o.note).map(o => o.value), ['lcnc', 'haas', 'sim', 'later']);
+  assert.deepEqual(scanning.filter(o => !o.note).map(o => o.value), ['sim', 'later'], 'a Grbl machine has USB and no network choices');
+  assert.deepEqual(connectOptions({ found: { serial: [] } }, { caps: { sim: true } }).filter(o => !o.note).map(o => o.value), ['lcnc', 'sim', 'later'], 'an unknown router: one network choice');
   const found = connectOptions({ found: { serial: [{ device: '/dev/cu.usbmodem1', status: 'found', family: 'grblhal', version: '1.1f' }] } }, { caps: { sim: true }, preset: LIB[0] });
   assert.equal(found[0].value, 'usb:/dev/cu.usbmodem1');
   assert.equal(found[0].title, 'grblHAL 1.1f on USB');
@@ -153,7 +154,7 @@ test('first run: titles and one sentence each, no account page, cannot be closed
   const f = firstRunFlow(fakeApp(), { library: LIB, caps: { sim: true } });
   assert.equal(f.closable, false);
   const ids = f.steps.map(s => s.id);
-  assert.deepEqual(ids, ['welcome', 'units', 'machine', 'cfg-size', 'cfg-spindle', 'cfg-addons', 'import', 'connect', 'address', 'code', 'link', 'shop', 'material', 'assistant', 'data', 'done']);
+  assert.deepEqual(ids, ['welcome', 'units', 'machine', 'cfg-size', 'cfg-spindle', 'cfg-addons', 'import', 'connect', 'address', 'code', 'link', 'cutters', 'shop', 'material', 'assistant', 'data', 'done']);
   assert.ok(!ids.some(id => /account|sign|login|email|role|experience|worr|tolerance/.test(id)));
   const states = [{}, { machine: 'haas-vf-2', connect: 'haas' }, { linked: 'sim', connect: 'later' }];
   for (const s of f.steps) for (const st of states) {
@@ -185,7 +186,13 @@ test('the shop is one list: equipment ids Learn knows, tools the catalog has, ro
   assert.deepEqual(st.equipment, ['tool_102', 'v_bit', 'dial_indicator', 'touch_plate']);
   assert.deepEqual(shopFrom(st.equipment, st.tools).sort(), [...picked].sort());
   // one page of tiles for each kind of machine (a router's list, a mill's list)
-  assert.ok(SHOP.filter(o => !o.mill).length <= 15 && SHOP.filter(o => !o.cutter && !o.router).length <= 15, 'one page of tiles');
+  assert.ok(CUTTERS.length <= 15 && GAUGES.filter(o => !o.mill).length <= 15 && GAUGES.filter(o => !o.router).length <= 15, 'one page of tiles each');
+  // each cutter is drawn from the catalog's own numbers
+  for (const o of CUTTERS) {
+    const m = new RegExp(`"${o.tool}": Tool\\("${o.tool}", '[^']*', "(\\w+)", ([\\d.]+), (\\d+), ([\\d.]+)(?:, angle=([\\d.]+))?`).exec(cam);
+    assert.ok(m, `cutter ${o.tool} not read`);
+    assert.deepEqual([m[1], +m[2], +m[3], +m[4], m[5] ? +m[5] : undefined], [o.like.kind, o.like.dia_mm, o.like.flutes, o.like.flute_len_mm, o.like.angle_deg], o.tool);
+  }
 });
 
 test('materials are real library keys', () => {
@@ -213,8 +220,11 @@ test('first run on the simulator: every answer lands where it is used, and it en
   r.choose('shapeoko-4-xl'); r.next(); await settle();
   assert.equal(r.snapshot().step, 'connect');
   r.choose('sim'); r.next(); await settle(80);
-  assert.equal(r.snapshot().step, 'shop', `stuck on ${r.snapshot().step}: ${r.snapshot().error || ''}`);
-  for (const v of ['tool:102', 'tool:201', 'calipers', 'dial_indicator']) r.toggle(v);
+  assert.equal(r.snapshot().step, 'cutters', `stuck on ${r.snapshot().step}: ${r.snapshot().error || ''}`);
+  for (const v of ['tool:102', 'tool:201']) r.toggle(v);
+  r.next(); await settle();
+  assert.equal(r.snapshot().step, 'shop');
+  for (const v of ['calipers', 'dial_indicator']) r.toggle(v);
   r.next(); await settle();
   r.choose('6061'); r.next(); await settle();
   r.next(); await settle();                // assistant: Not now (the default)
@@ -235,8 +245,8 @@ test('first run on the simulator: every answer lands where it is used, and it en
   assert.ok(sw < posts.findIndex(p => p[0] === '/api/studio/machines' && p[1].from === 'this-server'), 'built before it is added');
   assert.ok(!posts.some(p => p[0] === '/api/studio/machines' && p[1].from === 'library'), 'no second entry for the same machine');
   assert.equal(saved.active_machine, 'shapeoko-4xl', 'the simulator is the active machine');
-  assert.deepEqual(saved.equipment, ['tool_102', 'tool_201', 'calipers', 'dial_indicator']);
-  assert.deepEqual(posts.find(p => p[0] === '/api/tools/shelf')[1], { keys: ['102', '201'] }, 'the tool library is what was picked');
+  assert.deepEqual([...saved.equipment].sort(), ['calipers', 'dial_indicator', 'tool_102', 'tool_201'], 'both pages land in the one list');
+  assert.deepEqual(posts.find(p => p[0] === '/api/tools/shelf')[1], { keys: ['201', '102'] }, 'the tool library is what was picked');
   assert.equal(saved.material, '6061');
   assert.equal(saved.first_run_done, true);
   assert.deepEqual(posts.find(p => p[0] === '/api/tester/sharing')[1], { on: false });

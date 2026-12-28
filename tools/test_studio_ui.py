@@ -90,7 +90,10 @@ def server(settings_file):
     (d / "install-standin.sh").write_text(
         f"#!/bin/sh\necho Stand-in installer\nmkdir -p '{claude.parent}'\n"
         f"cp '{d / 'claude-standin'}' '{claude}'\nchmod +x '{claude}'\necho INSTALL-DONE-$((40+2))\n")
-    env = {**os.environ, "STUDIO_SETTINGS": str(settings_file),
+    # its own data folder: servers of parallel workers shared the repo's jobs/ and overwrote each
+    # other's "Plate" (saves that never landed, a feature that changed back), and wrote into the repo
+    (d / "data").mkdir(exist_ok=True)
+    env = {**os.environ, "STUDIO_SETTINGS": str(settings_file), "STUDIO_DATA_ROOT": str(d / "data"),
            "STUDIO_TERMINAL_INSTALL_CMD": f"sh '{d / 'install-standin.sh'}'",
            "STUDIO_TERMINAL_CLAUDE_BIN": str(claude), "STUDIO_TERMINAL_DIR": str(d / "assistant"), "SHELL": "/bin/sh"}
     proc = subprocess.Popen([sys.executable, "gserve.py", "--sim", "--port", str(port), "--no-record", "--no-mic"],
@@ -255,10 +258,10 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         p.pg.click(".sa .sa-row:has-text('The simulator')")
         _setup_continue(p)
 
-        _setup_page(p, "What is in your shop?")
-        for t in ("1/4\" end mill", "Calipers"):
+        for title, t in (("Which cutters do you have?", "1/4\" end mill"), ("Which gauges do you have?", "Calipers")):
+            _setup_page(p, title)
             p.pg.click(f".sa .sa-tile:has-text({json.dumps(t)})")
-        _setup_continue(p)
+            _setup_continue(p)
 
         _setup_page(p, "What do you cut most?")
         p.pg.click(".sa .sa-tile:has-text('Aluminium')")
@@ -280,7 +283,7 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         st = json.loads(settings_file.read_text())
         sim = next(m for m in st["machines"] if m["connection"]["kind"] == "this-server")
         assert st["first_run_done"] and st["active_machine"] == sim["id"], "lands on the simulator"
-        assert any(m["name"] == "Shapeoko 4 XL" and m["connection"]["kind"] == "profile-only" for m in st["machines"])
+        assert [m["name"] for m in st["machines"]] == ["Shapeoko 4 XL (simulator)"], "the simulator is the machine picked (776ce61)"
         assert st["equipment"] == ["tool_201", "calipers"], "the shop list is the one equipment list"
         assert st["material"] == "6061" and st["units"] == "mm"
         assert st.get("assistant", {}).get("enabled", False) is False, "the assistant stays off unless turned on"
@@ -350,6 +353,7 @@ def test_tabs_new_close_reorder_and_recent(live, settings_file):
     live.pg.click(".modal >> text=Cancel")
     live.pg.wait_for_timeout(300)
     assert len(live.ev("__studio.getState().tabs.tabs")) == 4
+    live.ev("__studio.app.editDoc('rename', d => Object.freeze({ ...d, name: 'Changed again' }))")   # autosave (1.2 s) may have taken the first
     live.pg.keyboard.press("Control+w")
     live.pg.click(".modal >> text=Don't save")
     live.pg.wait_for_timeout(500)
@@ -432,6 +436,15 @@ def _new_job_with_part(p: Page):
 def _zero_mid_bed(p: Page):
     """Homed, then work zero over the middle of the bed, so a job's air cut stays inside the box."""
     _connect_and_home(p)
+    _mid_bed(p)
+    for _ in range(20):  # the move's executor lets go a moment after the twin reads Idle
+        if _post(p, "workzero/set", {"axes": "xyz"}) == 200:
+            break
+        p.pg.wait_for_timeout(500)
+    p.pg.wait_for_function("((__studio.getState().twin || {}).work_zero || [null]).every(v => v != null)", timeout=10000)
+
+
+def _mid_bed(p: Page):
     p.ev("""(async () => {
       const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.json());
       const pl = await post('/api/move/plan', {target: {x: -400, y: -150, z: -60}, frame: 'machine'});
@@ -439,11 +452,6 @@ def _zero_mid_bed(p: Page):
     })()""")
     p.pg.wait_for_function("Math.abs((__studio.getState().twin || {mpos: [0]}).mpos[0] + 400) < 0.5", timeout=60000)
     _idle(p)
-    for _ in range(20):  # the move's executor lets go a moment after the twin reads Idle
-        if _post(p, "workzero/set", {"axes": "xyz"}) == 200:
-            break
-        p.pg.wait_for_timeout(500)
-    p.pg.wait_for_function("((__studio.getState().twin || {}).work_zero || [null]).every(v => v != null)", timeout=10000)
 
 
 def test_job_part_plan_setup_cut_check(live):
@@ -452,7 +460,9 @@ def test_job_part_plan_setup_cut_check(live):
     assert live.pg.locator(".partsvg .feat").count() >= 4
     # say what matters on a feature: the drafted pocket (a size that matters) becomes cosmetic
     pocket = live.ev("__studio.getState().doc.setups[0].features.find(f => f.name === 'Pocket1')")
-    assert pocket["matters"] == "tolerance" and pocket["intent"]["tolerance_mm"] == 0.05
+    # +-0.05 mm, opened to twice what the machine holds: 0.11 on a Shapeoko 4 XL nobody has measured yet
+    # (0.05 needs the repo's own measured machine, which this server's empty data folder does not have)
+    assert pocket["matters"] == "tolerance" and pocket["intent"]["tolerance_mm"] == 0.11
     assert "Tolerance" in live.pg.locator(".frow:has-text('Pocket1') .chipbtn").inner_text()
     live.pg.click(".frow:has-text('Pocket1')")
     seg = "[role=radiogroup][aria-label='What matters']"
@@ -467,11 +477,22 @@ def test_job_part_plan_setup_cut_check(live):
     live.pg.click(".stepbox[data-step=plan]")   # the Plan step plans by itself when nothing is planned
     live.pg.wait_for_selector("#center .taskbar", timeout=5000)
     assert "Cancel" in live.text("#center .taskbar")
-    live.pg.wait_for_selector(".planwords", timeout=60000)
+    live.pg.wait_for_selector(".planwords", timeout=180000)   # nothing cached in a new data folder: 32 s alone
     live.pg.wait_for_function("document.querySelectorAll('.alts .alt').length === 3", timeout=60000)
-    words = live.text(".planwords")
-    hole1 = next((ln for ln in words.splitlines() if ln.startswith("Hole1:")), "")
-    assert re.search(r"\d+ pass(es)?, about", hole1), f"Hole1's passes in words: {words}"
+    hole1 = live.pg.locator(".planrows li:has(b:text-is('Hole1'))").inner_text()
+    assert re.search(r"\d+ pass(es)?", hole1) and re.search(r"\d+ s", hole1) and "holds" in hole1, f"Hole1's row: {hole1}"
+    # Watch it cut: the drawn machine follows the player over every tool, and goes back where it was on Close
+    was = live.ev("__studio.app.scene.live && __studio.app.scene.live.slice()")
+    live.pg.click("button:has-text('Watch it cut')")
+    live.pg.wait_for_selector("[data-watch]", timeout=5000)
+    live.ev("(() => { const p = __studio.app.player; p.pause(); p.seek(p.total() * 0.5); })()")
+    live.pg.wait_for_timeout(400)
+    at = live.ev("(() => { const w = __studio.app.workspace(__studio.getState().ws).pose(); return { pose: w, live: __studio.app.scene.live }; })()")
+    assert at["pose"] and at["live"] and max(abs(a - b) for a, b in zip(at["pose"], at["live"])) < 0.01, at
+    live.pg.click("[data-watch] button:has-text('Close')")
+    live.pg.wait_for_timeout(500)
+    back = live.ev("__studio.app.scene.live.slice()")
+    assert was and max(abs(a - b) for a, b in zip(was, back)) < 0.5, (was, back)
     assert live.ev("document.querySelector('details.hood').open") is False
     # the numbers behind each line (pass depth, prediction, what set the feed) are under Plan details
     live.pg.click("details.hood > summary")
@@ -484,6 +505,9 @@ def test_job_part_plan_setup_cut_check(live):
     # setup: the setup assistant (js/flows/job_setup.js), one decision per page, driven through
     # __studio.app.setup; its "Writing the job" page writes and loads the job, and work zero is set
     # on its zero page with that page's own buttons (the machine sits over the middle of the bed)
+    # after an earlier STOP (tripped, not homed) the setup's homing page re-arms by itself (Jamie, build 38)
+    live.ev("fetch('/api/motion/abort', {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}'})")
+    live.pg.wait_for_function("(__studio.getState().twin || {}).tripped", timeout=10000)
     live.pg.click(".stepbox[data-step=setup]")
     live.pg.click("button:has-text('Set up the machine')")
     live.pg.wait_for_selector(".sa .sa-card", timeout=10000)
@@ -495,6 +519,7 @@ def test_job_part_plan_setup_cut_check(live):
         if not seen or seen[-1] != snap["step"]:
             seen.append(snap["step"])
         if snap["step"] == "zero" and not zeroed:
+            _mid_bed(live)   # the setup homed the machine: back over the middle, as a person jogs to the stock
             live.pg.click(".sa .sa-card button:has-text('Zero XY here')")
             live.pg.wait_for_timeout(800)
             live.pg.click(".sa .sa-card button:has-text('Zero Z here')")
@@ -507,6 +532,8 @@ def test_job_part_plan_setup_cut_check(live):
             live.ev(f"__studio.app.setup.choose({json.dumps(snap['options'][0])})")
         live.pg.wait_for_timeout(500)
     assert zeroed and "post" in seen and "zero" in seen, seen
+    assert "homing" in seen and seen.index("homing") < seen.index("zero"), seen
+    assert not live.ev("__studio.getState().twin.tripped")
     live.pg.wait_for_selector(".sa", state="detached", timeout=10000)
     live.pg.wait_for_function("(__studio.getState().jobStatus || {}).loaded", timeout=60000)
     live.pg.wait_for_function("((__studio.getState().twin || {}).work_zero || [null]).every(v => v != null)", timeout=10000)
@@ -789,18 +816,43 @@ def test_jog_before_connect_refuses_loudly(live):
     assert "not connected" in live.ev("document.body.innerText").lower()
 
 
-def test_jog_chips_follow_the_server_caps(live):
+def test_jog_speed_is_typed_and_capped_by_the_server_limits(live):
+    """Jamie, build 38: one number entry instead of speed chips. Too fast is brought to the cap;
+    empty shows the range and jogs nothing."""
     live.ev("__studio.app.setTab('control')")
     _connect_and_home(live)
-    lim = live.ev("__studio.getState().twin.limits")
+    cap = live.ev("__studio.getState().twin.limits.jog_feed_xy")
     live.ev("__studio.app.set({jog: 'continuous'})")
     live.pg.wait_for_timeout(400)
-    feeds = [float(t) for t in live.ev("Array.from(document.querySelectorAll('[data-sec=\"jog\"] .chip, #inspector .chip')).map(b => b.innerText.trim()).filter(t => /^\\d+$/.test(t))")]
-    assert feeds and max(feeds) <= lim["jog_feed_xy"] and 3000 not in feeds
+    box = live.pg.locator("#inspector input[aria-label='Jog speed']")
+    box.fill("99999")
+    box.press("Tab")
+    live.pg.wait_for_timeout(400)
+    assert float(box.input_value()) <= cap
+    box.fill("450")
+    box.press("Tab")
+    live.pg.wait_for_timeout(400)
+    b = live.pg.locator("[data-jog='X\u2212']").bounding_box()
+    live.pg.mouse.move(b["x"] + 10, b["y"] + 10)
+    live.pg.mouse.down()
+    live.pg.wait_for_timeout(450)
+    live.pg.mouse.up()
+    live.pg.wait_for_timeout(300)
+    assert live.posts("jog/hold")[-1]["feed"] == 450
+    _idle(live)
+    n = len(live.posts("jog/hold"))
+    box.fill("")
+    box.press("Tab")
+    live.pg.wait_for_timeout(400)
+    assert " to " in box.get_attribute("placeholder")
+    live.pg.click("[data-jog='X\u2212']", force=True)
+    live.pg.wait_for_timeout(400)
+    assert len(live.posts("jog/hold")) == n, "an empty speed never jogs"
+    box.fill("1000")
+    box.press("Tab")
     live.ev("__studio.app.set({jog: 'step'})")
     live.pg.wait_for_timeout(400)
-    txt = live.ev("document.getElementById('inspector').innerText")
-    assert "50" not in [t.strip() for t in txt.split()], "a 50 mm step chip the server would clamp"
+    assert "50" not in [t.strip() for t in live.ev("document.getElementById('inspector').innerText").split()], "a 50 mm step chip the server would clamp"
     assert live.errors == []
 
 
@@ -984,7 +1036,8 @@ def test_studio_js_logic():
     if node is None or not any(tests.glob("*.test.mjs")):
         pytest.skip("node or studio logic tests not present")
     r = subprocess.run([node, "--test", *map(str, tests.glob("*.test.mjs"))], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
+    bad = [b[:1500] for b in re.split(r"(?m)^(?=(?:not )?ok )", r.stdout) if b.startswith("not ok")]
+    assert r.returncode == 0, "\n".join(bad) or r.stdout[-3000:] + r.stderr[-2000:]
 
 
 
@@ -1034,7 +1087,7 @@ def test_terminal_runs_a_command_then_installs_and_runs_claude_stand_ins(live, s
     live.pg.click(".termbar button:has-text('Run Claude Code')")
     live.pg.wait_for_function("document.querySelector('.termscreen .xterm-rows').innerText.includes('CLAUDE-STANDIN in')", timeout=10000)
     folder = settings_file.parent / "assistant"
-    assert str(folder) in _screen(live)
+    assert str(folder) in _screen(live).replace('\n', '')   # the narrow right column wraps the path
     mcp = json.loads((folder / ".mcp.json").read_text())["mcpServers"]["ottercnc"]
     assert mcp["env"]["STUDIO_AGENT"] == "Claude Code" and mcp["env"].get("STUDIO_TOKEN")
     live.pg.wait_for_selector(".termbar:has-text('Running')", timeout=8000)
@@ -1097,3 +1150,83 @@ def test_follow_never_takes_a_field_being_typed_in(live, server):
     assert live.ev("__studio.getState().ws") == f"job:{name}" and live.ev("document.activeElement.tagName") == "INPUT"
     live.pg.wait_for_function("__studio.getState().ws === 'control'", timeout=6000)   # after the person paused
     _http(server, "POST", "/api/studio/settings", {"assistant": {"enabled": False}})
+
+
+# ---------------------------------------------------------------- Jamie's build 38 notes
+
+def test_machine_card_menu_renames_and_the_switcher_adds(live, server):
+    """Right-click on a machine card and its ... button give one menu; Rename keeps the machine; the
+    title bar's machine list ends with Add a machine."""
+    live.ev("__studio.app.setTab('machines')")
+    live.pg.wait_for_selector(".mrow", timeout=8000)
+    before = _http(server, "GET", "/api/studio/settings")[1]["machines"]
+    live.pg.click(".mrow >> nth=0", button="right")
+    live.pg.wait_for_selector(".pop.menu", timeout=3000)
+    assert [t for t in live.text(".pop.menu").splitlines() if t.strip()] == ["Use in Control", "Rename…", "Export profile", "Remove…"]
+    live.pg.click(".pop.menu .mi:has-text('Rename')")
+    live.pg.fill(".modal input[aria-label='Name']", "Garage router")
+    live.pg.click(".modal button:has-text('Rename')")
+    live.pg.wait_for_selector(".mrow:has-text('Garage router')", timeout=5000)
+    after = _http(server, "GET", "/api/studio/settings")[1]["machines"]
+    assert after == [{**before[0], "name": "Garage router"}, *before[1:]], "only the name changed"
+    assert "Garage router" in live.text(".mpage h2") and "Garage router" in live.text("#machineSwitch")
+    live.pg.click("#machineSwitch .picker")
+    live.pg.click(".pickpop button:has-text('Add a machine')")
+    _setup_page(live, "What machine do you have?")
+    live.ev("__studio.app.setup.close && __studio.app.setup.close()")
+    _http(server, "POST", "/api/studio/settings", {"machines": before})
+
+
+SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='60mm' height='40mm' viewBox='0 0 60 40'><rect x='0' y='0' width='60' height='40'/></svg>"
+
+
+def test_files_dropped_on_the_window_each_get_a_job(live):
+    """Two files at once make two jobs, and a drop on a job that has a part leaves that part alone."""
+    _new_job_with_part(live)
+    n = len(live.ev("__studio.getState().tabs.tabs"))
+    live.ev("""(svg => { const d = new DataTransfer();
+      for (const n of ['one.svg', 'two.svg']) d.items.add(new File([svg], n, { type: 'image/svg+xml' }));
+      document.querySelector('#center').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); })(%s)""" % json.dumps(SVG))
+    for name in ("one", "two"):
+        live.pg.wait_for_selector(f".modal:has-text('How thick is {name}.svg')", timeout=15000)
+        live.pg.click(".modal button:has-text('Import')")
+    live.pg.wait_for_function("(__studio.getState().doc || {}).name === 'two' && __studio.getState().doc.setups[0].features.length > 0", timeout=20000)
+    tabs = live.ev("__studio.getState().tabs.tabs.map(t => t.title)")
+    assert len(tabs) == n + 2 and tabs[-3:] == ["Plate", "one", "two"], tabs
+    live.ev("__studio.app.setTab(__studio.getState().tabs.tabs.slice(-2)[0].id)")
+    live.pg.wait_for_function("(__studio.getState().doc || {}).name === 'one' && __studio.getState().doc.setups[0].features.length > 0", timeout=8000)
+    live.ev("__studio.app.setTab(__studio.getState().tabs.tabs.slice(-3)[0].id)")
+    live.pg.wait_for_function("(__studio.getState().doc || {}).name === 'Plate' && __studio.getState().doc.setups[0].features.length === 4", timeout=8000)
+    assert live.errors == []
+
+
+def test_tools_and_gauges_one_page(live):
+    """Cutters and gauges are one page (Jamie, build 38): change a number, then add a cutter one question at a time."""
+    tools = "fetch('/api/tools').then(r => r.json()).then(d => d.tools)"
+    live.ev("__studio.app.setTab('machines')")
+    live.pg.wait_for_timeout(500)
+    live.ev("__studio.app.views.machines.showTools()")
+    live.pg.click("[data-tool='201']")
+    live.pg.fill(".modal input[aria-label='Stick-out']", "22")
+    live.pg.keyboard.press("Enter")
+    live.pg.wait_for_selector(".modal", state="detached", timeout=5000)
+    assert live.ev(f"{tools}.then(t => t.find(x => x.key === '201').stickout_mm)") == 22
+    n = live.ev(f"{tools}.then(t => t.filter(x => x.in_library).length)")
+    live.pg.click("[data-tool='new']")
+    for title, pick in (("What kind of cutter is it?", "Flat end mill"), ("Is it one of these?", "A different one"),
+                        ("What is its cutting diameter?", "8 mm"), ("How many flutes?", "2")):
+        _setup_page(live, title)
+        live.pg.click(f".sa .sa-tile:has-text('{pick}'), .sa .sa-row:has-text('{pick}')")
+        _setup_continue(live)
+    _setup_page(live, "How long are the cutting edges?")
+    live.pg.fill(".sa-input", "20")
+    _setup_continue(live)
+    live.pg.click(".sa .sa-row:has-text('Carbide')")
+    _setup_continue(live)
+    _setup_page(live, "8 mm flat end mill")
+    live.pg.click(".sa-next:has-text('Add it')")
+    live.pg.wait_for_selector(".sa", state="detached", timeout=5000)
+    live.pg.wait_for_selector(".tcard:has-text('8 mm flat end mill')", timeout=5000)
+    new = live.ev(f"{tools}.then(t => t.filter(x => x.in_library).find(x => x.dia_mm === 8))")
+    assert new and new["flute_len_mm"] == 20 and new["flutes"] == 2
+    assert live.ev(f"{tools}.then(t => t.filter(x => x.in_library).length)") == n + 1

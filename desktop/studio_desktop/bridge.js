@@ -70,26 +70,18 @@
       const strip = vis(document.getElementById('dockTabs'));
       const st = chip.style;
       st.top = st.bottom = st.left = st.right = 'auto';
-      if (strip) {
-        // left of the strip's own controls at its right end (the collapse button), centred in the strip
-        const tail = [...document.querySelectorAll('#dockTabs > .spacer ~ *')].map(vis).filter(Boolean);
-        const edge = tail.length ? Math.min(...tail.map(r => r.left)) : strip.right;
-        const spacer = vis(document.querySelector('#dockTabs > .spacer'));
-        st.right = `${Math.max(8, innerWidth - edge + 8)}px`;
-        st.top = `${Math.round(strip.top + (strip.height - chip.offsetHeight) / 2)}px`;
-        st.maxWidth = `${Math.max(240, edge - 16 - (spacer ? spacer.left : strip.left))}px`;
-        chip.dataset.at = 'dock';
-      } else {
-        // the panel hidden: the bottom right corner above the status bar, or the left one while toasts are there
-        const sb = vis(document.getElementById('statusbar'));
-        st.bottom = `${(sb ? innerHeight - sb.top : 0) + 12}px`;
-        st.right = '12px';
-        st.maxWidth = '560px';
-        chip.dataset.at = 'corner';
-        const host = document.getElementById('toasts');
-        const t = host && host.children.length ? vis(host) : null, c = chip.getBoundingClientRect();
-        if (t && t.left < c.right && c.left < t.right && t.top < c.bottom && c.top < t.bottom) { st.right = 'auto'; st.left = '12px'; }
-      }
+      // a card of its own above the bottom strip, never squeezed in beside the strip's buttons
+      st.height = '44px'; st.gap = '14px'; st.paddingLeft = '16px'; st.borderRadius = '10px';
+      st.paddingRight = chip.querySelector('.ib') ? '10px' : '16px';
+      const below = strip || vis(document.getElementById('statusbar'));
+      st.bottom = `${(below ? innerHeight - below.top : 0) + 12}px`;
+      st.right = '12px';
+      st.maxWidth = `${Math.min(560, innerWidth - 24)}px`;
+      chip.dataset.at = 'card';
+      // never over a message: the other corner while one is there
+      const host = document.getElementById('toasts');
+      const t = host && host.children.length ? vis(host) : null, c = chip.getBoundingClientRect();
+      if (t && t.left < c.right && c.left < t.right && t.top < c.bottom && c.top < t.bottom) { st.right = 'auto'; st.left = '12px'; }
     },
     async updateChip(s) {
       await whenReady().catch(() => null);

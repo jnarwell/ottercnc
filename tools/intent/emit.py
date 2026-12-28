@@ -85,7 +85,8 @@ def _check_pauses(tj: ToolJob, moves: list) -> None:
 def _plan_s(plan: Plan, tj: ToolJob) -> float:
     """The plan's predicted time for the features this tool job cuts (seconds)."""
     fids = dict.fromkeys(q.feature.id for q in tj.ops)
-    return float(sum(((plan.features.get(f) or {}).get("chosen") or {}).get("time_s") or 0.0 for f in fids))
+    rows = [(plan.features.get(f) or {}).get("chosen") or {} for f in fids]
+    return float(sum(c.get("path_s") or c.get("time_s") or 0.0 for c in rows))
 
 
 def explain_doc(plan: Plan, tj: ToolJob, cycle_s: float, segments: list | None = None) -> dict:

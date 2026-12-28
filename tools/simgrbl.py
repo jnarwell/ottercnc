@@ -129,6 +129,8 @@ class Block:
 
 
 class SimGrbl(FakeGrbl):
+    simulated = True   # safety.connect_gate: see controllers/firmsim.py
+
     def __init__(self, params: MachineParams | None = None, seed: int = 0, clock=time.monotonic,
                  lookahead: bool = True, **kw) -> None:
         super().__init__(**kw)

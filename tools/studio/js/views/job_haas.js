@@ -136,7 +136,7 @@ export function haasCut(app, job) {
         saveBtn = button(st.busy ? 'Saving…' : 'Save for the machine', { icon: 'save', kind: 'primary', tip: 'Writes O#####.nc there. Load and prove it out at the control.',
           disabled: why(), onClick: () => save(false) }),
         st.err && /already there/.test(st.err) ? button('Replace it', { kind: 'danger', onClick: () => save(true) }) : null),
-      st.saved ? h('div', { class: 'note ok' }, `Saved ${st.saved.filename} · ${st.saved.lines} lines${st.saved.hold ? ' · not calibrated, will not run' : ''}`) : null,
+      st.saved ? h('div', { class: 'note ok' }, `Saved ${st.saved.filename} · ${st.saved.lines} lines${st.saved.hold ? ' · not calibrated, will not run' : ''}. Program ${f.number} above is the next one.`) : null,
       nextCard(),
       // the whole program, scrolled in place, so it can be read before it is saved (haas m14)
       pv ? h('pre', { class: 'ncprev mono', 'aria-label': 'Program preview' }, pv.text) : null);

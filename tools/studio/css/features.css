@@ -9,7 +9,10 @@
 .featlist .frow.on { background: var(--accent-bg); }
 .featlist .panehead { padding: var(--sp-1) var(--sp-2); }
 .finsp { display: flex; flex-direction: column; gap: var(--sp-2); }
-.finsp .tin.fname { width: 100%; }
+.finsp .tin.fname { flex: 1; min-width: 0; font-weight: 600; border-color: transparent; background: none; padding-left: var(--sp-1); }
+.finsp .tin.fname:hover, .finsp .tin.fname:focus { border-color: var(--line); background: var(--bg-0, var(--bg-1)); }
+.finsp > .row.wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2); }
+.finsp > .row.wrap .stepper, .finsp > .fld .stepper { width: 100% !important; }
 .finsp .sep { height: 1px; background: var(--line-2); margin: 2px 0; }
 .finsp .seg { flex-wrap: wrap; }
 .finsp .fld { display: flex; flex-direction: column; gap: 2px; }
@@ -37,34 +40,32 @@
 
 /* ---- Machines: tool library */
 .tlib { display: flex; flex-direction: column; gap: var(--sp-3); }
-.tlib table.kvt td.n { text-align: right; }
-.tlib tr.on td { background: var(--accent-bg); }
-.tlib tr.cat td { color: var(--text-2); }
-.tlib tr { cursor: pointer; }
-.tform { display: flex; flex-direction: column; gap: var(--sp-2); }
-.tform .row { align-items: flex-end; }
-.tform .tin { width: 100%; }
-.tform .row > .fld:last-child:has(input.tin) { flex: 1; }
+.tcards { display: grid; grid-template-columns: repeat(auto-fill, 148px); gap: var(--sp-3); }
+.tcard { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 176px; padding: var(--sp-3) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-float);
+  background: var(--bg-2); color: var(--text); font: inherit; text-align: center; cursor: pointer; }
+.tcard:hover { background: var(--bg-3); }
+.tcard:focus-visible { outline: 3px solid rgba(0, 122, 255, .55); outline-offset: 2px; }
+.tcard .ta { flex: 0 0 104px; display: grid; place-items: center; }
+.tcard b { font-size: var(--fs-body); font-weight: 600; line-height: var(--lh-tight); }
+.tcard small { font-size: var(--fs-label); color: var(--text-2); }
+.tcard .tn { color: var(--warn); }
+.tcard.away .ta { opacity: .4; }
+.tcard.add { border-style: dashed; background: none; justify-content: center; color: var(--text-2); }
+.eqtile { position: relative; }
+.eqtile .tick { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 9px; display: none; place-items: center; background: var(--accent); }
+.eqtile .tick svg.ic { width: 12px; height: 12px; color: #fff; }
+.eqtile[aria-pressed="true"] .tick { display: grid; }
+.modal.mid { width: min(680px, 92vw); }
+.modal.mid .mb { max-height: 72vh; overflow: auto; }
+.tbox { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-5); }
+.tbox .tpic { display: grid; place-items: start center; }
+.tgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); align-items: end; }
+.tgrid .full { grid-column: 1 / -1; margin: 0; }
+.tgrid .fld, .tgrid .stepper, .tgrid .picker, .tgrid .tin { width: 100%; }
 
 /* ---- Machines: probe entry */
 .probe .msg { font-size: var(--fs-body); line-height: var(--lh); margin: var(--sp-1) 0 0; }
 .probe .row { align-items: flex-end; }
-.tlib table.kvt { table-layout: fixed; width: 100%; }
-.tlib table.kvt th:nth-child(1) { width: 24%; }
-.tlib table.kvt th:nth-child(2) { width: 12%; }
-.tlib table.kvt th:nth-child(3), .tlib table.kvt th:nth-child(4), .tlib table.kvt th:nth-child(8) { width: 7%; }
-.tlib table.kvt th:nth-child(5), .tlib table.kvt th:nth-child(6), .tlib table.kvt th:nth-child(7) { width: 10%; }
-.tlib table.kvt th:nth-child(9) { width: 13%; }
-.tlib table.kvt td.n { white-space: nowrap; }
-.tlib table.kvt th.n { text-align: right; }
-/* the control's tool table (a Haas): seven columns, so the shelf table's widths above made the numbers overlap */
-.tlib table.kvt.ctl th:nth-child(1) { width: 7%; }
-.tlib table.kvt.ctl th:nth-child(2) { width: 16%; }
-.tlib table.kvt.ctl th:nth-child(3) { width: 24%; }
-.tlib table.kvt.ctl th:nth-child(4) { width: 8%; }
-.tlib table.kvt.ctl th:nth-child(5) { width: 17%; }
-.tlib table.kvt.ctl th:nth-child(6) { width: 13%; }
-.tlib table.kvt.ctl th:nth-child(7) { width: 15%; }
 
 /* ---- Part: actions first, so they stay in reach on short windows */
 .partside > .partact { justify-content: flex-end; }

@@ -26,16 +26,23 @@ class SafetyAbort(RuntimeError):
     pass
 
 
-def _fail(link: GrblLink, why: str) -> None:
+SIM_NOTE = "This is the simulator: nothing real is moving"
+SIM_BANNER = re.compile(r"^GrblHAL \d")   # taken as a banner from the simulator only: letting a real board that
+# says it through this gate is Jamie's decision (asked 2026-12-28)
+
+
+def _fail(link: GrblLink, why: str, simulated: bool = False) -> None:
     try:
         link.stop_now()
     except Exception as exc:  # port may be gone; the message below still stands
         link._record("err", f"stop_now failed: {exc!r}")
-    raise SafetyAbort(f"{why}. {CUT_POWER}.")
+    # a real controller always gets the power warning; only a simulated one (its transport says so) does not
+    raise SafetyAbort(f"{why}. {SIM_NOTE if simulated else CUT_POWER}.")
 
 
-def _banner_index(link: GrblLink) -> int | None:
-    return next((i for i, m in enumerate(link.messages) if m.startswith("Grbl ")), None)
+def _banner_index(link: GrblLink, simulated: bool = False) -> int | None:
+    return next((i for i, m in enumerate(link.messages)
+                 if m.startswith("Grbl ") or (simulated and SIM_BANNER.match(m))), None)
 
 
 def connect_gate(link: GrblLink, transport, mode: str = "attach", boot_s: float = 3.0,
@@ -49,6 +56,7 @@ def connect_gate(link: GrblLink, transport, mode: str = "attach", boot_s: float 
     Output before the banner is boot noise (logged). Output after it must be Grbl's.
     A board still booting after boot_s is the Run 2 failure: abort.
     """
+    sim = getattr(transport, "simulated", False) is True
     if mode == "reset":
         link._record("note", "gate: DTR pulse + 0x18 (Carbide Motion sequence)")
         transport.pulse_reset()
@@ -57,28 +65,28 @@ def connect_gate(link: GrblLink, transport, mode: str = "attach", boot_s: float 
         link._record("note", "gate: attach (no reset)")
     end = time.time() + boot_s
     while time.time() < end:
-        if _banner_index(link) is not None:
+        if _banner_index(link, sim) is not None:
             time.sleep(0.2)
             break
         time.sleep(0.05)
-    b = _banner_index(link)
+    b = _banner_index(link, sim)
     if b is None and (link.messages or mode == "reset"):
-        _fail(link, f"controller still booting after {boot_s:.0f} s (no Grbl banner)")
+        _fail(link, f"controller still booting after {boot_s:.0f} s (no Grbl banner)", sim)
     seen: list[Status] = []
     for _ in range(polls):
         try:
             seen.append(link.poll(timeout=1.0))
         except Exception:
-            _fail(link, "controller did not answer a status query")
+            _fail(link, "controller did not answer a status query", sim)
         time.sleep(0.2)
     after = link.messages[(b + 1):] if b is not None else link.messages
-    odd = [m for m in after if not KNOWN.match(m)]
+    odd = [m for m in after if not KNOWN.match(m) and not (sim and SIM_BANNER.match(m))]
     if odd:
-        _fail(link, f"unexpected output from controller: {odd[0][:40]!r}")
+        _fail(link, f"unexpected output from controller: {odd[0][:40]!r}", sim)
     if any(s.state not in ("Alarm", "Idle") for s in seen):
-        _fail(link, f"controller state {seen[-1].state} at connect: it is moving")
+        _fail(link, f"controller state {seen[-1].state} at connect: it is moving", sim)
     if len({s.mpos for s in seen}) != 1:
-        _fail(link, "position changed during connect: machine is moving")
+        _fail(link, "position changed during connect: machine is moving", sim)
     controller_state(link)
     return seen[-1]
 

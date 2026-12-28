@@ -29,6 +29,27 @@ export function diaText(mm, unit = lenUnit()) {
   return unit === 'in' ? `${main} (${+(+mm).toFixed(3)} mm)` : main;
 }
 const kindWord = t => (t.kind === 'vee' ? `${t.angle_deg ?? ''}° V` : t.kind === 'chamfer' ? `${t.angle_deg ?? ''}° chamfer` : t.kind === 'spot' ? `${t.angle_deg ?? ''}° spot` : t.kind === 'drill' && t.angle_deg ? `${t.angle_deg}° drill` : t.kind);
+/** a cutter as a person says it: '1/4" flat end mill', '60° V-bit, 1/2"'. A name the person typed wins;
+ *  the catalog's own names ("#201 1/4" 3-flute flat") carry a maker's number, so they are not used. */
+export function cutterName(t) {
+  const nm = String(t.name || '');
+  if (nm && !/^#\d/.test(nm)) return nm;
+  const d = fraction(t.nominal_dia_mm ?? t.dia_mm), a = t.angle_deg ? `${+t.angle_deg}° ` : '';
+  if (t.kind === 'vee') return /engraver/i.test(nm) ? `${a}engraver` : `${a}V-bit, ${d}`;
+  if (t.kind === 'chamfer') return `${a}chamfer mill, ${d}`;
+  if (t.kind === 'spot') return `${a}spot drill, ${d}`;
+  if (t.kind === 'drill') return `${d} twist drill`;
+  return `${d} ${/downcut/i.test(nm) ? 'downcut ' : t.kind === 'ball' ? 'ball ' : 'flat '}end mill`;
+}
+export const cutterSub = t => (t.kind === 'drill' ? (t.angle_deg ? `${+t.angle_deg}° point` : 'Drill') : `${t.flutes} ${+t.flutes === 1 ? 'flute' : 'flutes'}`);
+
+/** the shop's cutters as the equipment ids tests ask for (learn/catalog.py: "1/8 in 2-flute flat end
+ *  mill", "1/4 in 3-flute flat end mill", "V-bit"): any cutter that is one counts, whoever made it */
+export function testCutters(rows) {
+  const has = f => rows.some(t => t.in_library && (t.count ?? 1) > 0 && f(t));
+  const is = (mm, n) => t => t.kind === 'flat' && Math.abs((t.nominal_dia_mm ?? t.dia_mm) - mm) < 0.01 && +t.flutes === n;
+  return [['tool_102', has(is(3.175, 2))], ['tool_201', has(is(6.35, 3))], ['v_bit', has(t => t.kind === 'vee')]];
+}
 export const toolTag = k => (/^\d+$/.test(String(k)) ? `T${k}` : String(k));
 export const toolLabel = t => `${toolTag(t.key)} · ${fraction(t.dia_mm)} ${t.flutes}FL ${kindWord(t)}`;
 
@@ -36,7 +57,7 @@ export const toolLabel = t => `${toolTag(t.key)} · ${fraction(t.dia_mm)} ${t.fl
 export function forMaterial(lib, material) {
   const m = MATERIALS.find(x => x.value === material);
   const g = m ? m.group : null;
-  return lib.filter(t => t.in_library && (t.count ?? 1) > 0 && PLANNED.includes(t.kind) && (!t.materials || !t.materials.length || t.materials.includes(g))).map(t => t.key);
+  return lib.filter(t => t.in_library && t.for_this !== false && (t.count ?? 1) > 0 && PLANNED.includes(t.kind) && (!t.materials || !t.materials.length || t.materials.includes(g))).map(t => t.key);
 }
 /** keys not on the shelf (not in the library, or none left) */
 export function missingTools(lib, keys) {

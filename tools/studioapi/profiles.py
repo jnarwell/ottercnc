@@ -140,10 +140,10 @@ def merge_tools(path: Path, tools) -> dict:
     have = {t["key"]: t for t in TL.load(path)}
     for raw in tools[:500]:
         try:
-            t = TL.validate(raw)
+            t = {**TL.validate(raw), "machines": None}   # the other computer's machine ids mean nothing here
         except TL.ToolLibError as exc:
             raise ProfileFileError(f"bundle tool {raw.get('key') if isinstance(raw, dict) else raw!r}: {exc}") from exc
-        dup = next((k for k, h in have.items() if {**h, "key": ""} == {**t, "key": ""}), None)
+        dup = next((k for k, h in have.items() if {**h, "key": "", "machines": None} == {**t, "key": ""}), None)
         if dup:
             same.append(dup)
             continue

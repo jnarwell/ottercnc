@@ -248,3 +248,39 @@ def test_lost_motion_preview_uses_runner_compensator():
 def test_keep_out_refused():
     plan = S.solve(job("pocket", POCKET, tol=0.1, keep_out=[[30, 20, 40, 30]]), PROFILE)
     assert not plan.ok and any("keep-out" in e for e in plan.errors)
+
+
+def _pareto_every_pair(obj):
+    """The definition, row against every row: slow, and what the fast one must equal."""
+    keep = [not ((obj <= r).all(1) & (obj < r).any(1)).any() for r in obj]
+    idx = np.flatnonzero(keep)
+    _, first = np.unique(np.round(obj[idx], 9), axis=0, return_index=True)
+    return np.sort(idx[first])
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_fast_front_is_the_front(seed):
+    rng = np.random.default_rng(seed)
+    obj = rng.random((3000, 3))
+    if seed % 2:
+        obj = np.round(obj, 1)              # ties and duplicates, as a grid of feeds and depths gives
+    if seed >= 4:
+        obj[:, 2] = 1.0 / (obj[:, 0] + 0.1)  # a real trade-off: a long front
+        obj[::7, 1] = np.nan
+    assert O.pareto(obj).tolist() == _pareto_every_pair(obj).tolist()
+
+
+@pytest.mark.parametrize("mill", [True, False])
+def test_a_refusal_on_a_mill_never_calls_a_library_cutter_by_a_pocket_number(mill):
+    """On a Haas "T201" would read as pocket 201 of its changer."""
+    from intent import refusal
+    spec = SP.from_dict({"name": "h", "stock": {"x": 30, "y": 30, "z": 6, "material": "6061"}, "tools": ["102", "201"],
+                         "features": [{"id": "a", "kind": "bore", "geometry": {"cx": 15, "cy": 15, "dia": 2.0}, "depth": 6,
+                                       "intent": {"tolerance_mm": 0.1}}]})
+    g = {"tool": ["102", "201"], "ok": [False, False], "why": ["bore 2.00 too small for a helix"] * 2}
+    r = refusal.explain(spec.features[0], spec, g, mill=mill)
+    if mill:
+        assert r["text"].startswith("The 3.17 mm cutter and the 6.35 mm cutter are too wide"), r["text"]
+        assert "T102" not in str(r) and "T201" not in str(r)
+    else:
+        assert "T102 (3.17 mm) and T201 (6.35 mm)" in r["text"]

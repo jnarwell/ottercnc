@@ -57,3 +57,29 @@ def test_a_machine_with_no_preset_has_no_model(sim):
     assert code == 200, s
     code, m = req(port, "GET", f"/api/studio/machines/{s['added']}/model")
     assert code == 200 and m == {}, m
+
+
+def test_each_machine_carries_its_own_travel(sim):
+    """Build 38: a Nomad 3 added while the simulator was a Shapeoko 4 XXL was drawn with the XXL's
+    travel (the page read it once at start), its head outside the enclosure."""
+    port, _ = sim
+    req(port, "POST", "/api/sim/machine", {"id": "shapeoko-4-xxl"})
+    _, s = req(port, "POST", "/api/studio/machines", {"from": "this-server"})
+    code, m = req(port, "GET", f"/api/studio/machines/{s['added']}/model")
+    assert code == 200 and m["from"] == "simulator" and m["travel"]["Y"] == pytest.approx(838.2), m
+    code, s = req(port, "POST", "/api/studio/machines", {"from": "library", "key": "nomad-3"})
+    code, m = req(port, "GET", f"/api/studio/machines/{s['added']}/model")
+    assert code == 200 and m["model3d"] == "nomad-3", m
+    assert m["travel"] == pytest.approx({"X": 203.2, "Y": 203.2, "Z": 76.2}), "the Nomad's own travel, not the XXL's"
+
+
+def test_a_simulator_entry_for_another_machine_is_drawn_as_that_machine(sim):
+    """An entry saved for one simulated machine is not drawn as whichever simulator runs now."""
+    from studioapi import settings as S
+    port, app = sim
+    req(port, "POST", "/api/sim/machine", {"id": "nomad-3"})
+    st = S.load(app)
+    S.update(app, {"machines": st["machines"] + [{"id": "sim-shapeoko-4-xxl", "name": "Shapeoko 4 XXL (simulator)",
+                   "connection": {"kind": "this-server", "label": "simulator in this Studio", "sim": "sim-shapeoko-4-xxl"}}]})
+    code, m = req(port, "GET", "/api/studio/machines/sim-shapeoko-4-xxl/model")
+    assert code == 200 and m["model3d"] == "shapeoko-4-xl" and m["preset"] == "shapeoko-4-xxl" and m["from"] == "profile", m

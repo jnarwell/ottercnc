@@ -276,7 +276,8 @@
 .jog .row.demos, .row.demos { margin-top: var(--sp-2); align-items: center; gap: var(--sp-2); }
 /* Machines: a summary card, three "measure next" cards, then the details on request (8 px grid) */
 .mpage .msum { display: grid; gap: var(--sp-2); padding: var(--sp-4); margin-bottom: var(--sp-5); }
-.mpage .msum h2 { margin: 0; }
+.mpage .msum h2 { margin: 0; flex: 1 1 240px; }   /* a long name keeps its line: the buttons go below it */
+.mpage .msum > .row.between { flex-wrap: wrap; }
 .mpage .cando { margin: 0; font-size: var(--fs-head); }
 .covm { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-body); color: var(--text-2); }
 .covm .mbar { flex: 0 1 320px; height: 8px; border-radius: var(--r); background: var(--bg-3); overflow: hidden; }
@@ -331,6 +332,7 @@
 .agenttag { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--ctl-h); max-width: 460px; padding: 0 2px 0 var(--sp-3);
   border: 1px solid var(--accent-line); border-radius: var(--r-pill); background: var(--accent-bg); color: var(--text); font-size: var(--fs-label); }
 .agenttag[hidden] { display: none; }
+@media (max-width: 1599px) { .agenttag { max-width: 240px; } }   /* beside an approval it pushed the tabs out of a 1280 window */
 .agenttag .agdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
 .agenttag.refused { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--bg-2)); }
 .agenttag.refused .agdot { background: var(--warn); }

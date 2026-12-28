@@ -633,3 +633,29 @@ def test_sim_server_refuses_ports_outside_the_sim_range():
     with pytest.raises(ValueError):
         from controllers.simserver import SimServer
         SimServer(FirmwareSim(), 8765)
+
+
+def test_sim_carriage_stops_at_the_frame_and_homing_finds_it():
+    """Build 38: before homing, jogs ran the drawn head out of the machine. The carriage now stops at
+    the frame (2 mm past the travel, a SIM CHOICE) while MPos keeps counting, as Grbl does; homing
+    brings the two together again."""
+    c = Clock()
+    s = FirmwareSim(config_for("grbl11"), clock=c)
+    drain(s)
+    s.write(b"$X\n")
+    s.write(b"$J=G91 G21 X50 F6000\n")      # from power-up at 0: 50 mm into the frame
+    c.t = 2.0
+    drain(s)
+    assert s.pos[0] == pytest.approx(50.0) and s.physical()[0] == pytest.approx(FirmwareSim.MECH_OVER_MM)
+    s.write(b"$J=G91 G21 X-10 F6000\n")     # back off: the lost 48 mm stay lost
+    c.t = 4.0
+    drain(s)
+    assert s.pos[0] == pytest.approx(40.0) and s.physical()[0] == pytest.approx(FirmwareSim.MECH_OVER_MM - 10)
+    s.write(b"$J=G91 G21 Y-2000 F6000\n")   # past the far end
+    c.t = 30.0
+    drain(s)
+    assert s.physical()[1] == pytest.approx(-s.cfg.travel[1] - FirmwareSim.MECH_OVER_MM)
+    s.write(b"$H\n")
+    c.t = 31.0
+    drain(s)
+    assert s.homed and s.physical() == pytest.approx(s.pos[:3]), "homing finds the carriage again"

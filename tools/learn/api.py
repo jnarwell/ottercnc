@@ -112,8 +112,8 @@ def accept_update(machine_id: str, keys: list[str] | None = None, by: str = "use
     return _wrap(PG.accept, machine_id, keys, by, root)
 
 
-def reject_update(machine_id: str, by: str = "user", reason: str = "", root: Path | None = None) -> dict:
-    return _wrap(PG.reject, machine_id, by, reason, root)
+def reject_update(machine_id: str, by: str = "user", reason: str = "", root: Path | None = None, practice: bool = False) -> dict:
+    return _wrap(PG.reject, machine_id, by, reason, root, practice)
 
 
 # Things a person must do or attest at the machine (audit 1, C10): an agent cannot tick them.
@@ -329,7 +329,9 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                         TL.sync(TL.load(TL.path_for(app)))
                 return 200, done
             if rest == ["reject"]:
-                return 200, reject_update(mid, b.get("by") or "user", b.get("reason", ""), root=R)
+                from learn import observe
+                return 200, reject_update(mid, b.get("by") or "user", b.get("reason", ""), root=R,
+                                          practice=R is not None and observe.sim_hint(app) is not None)
         return None
     except (ApiError, ValueError) as exc:
         return 400, {"error": str(exc)}

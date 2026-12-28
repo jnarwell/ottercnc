@@ -24,7 +24,11 @@ import { h, icon } from '../core/dom.js';
 import * as C from '../core/commands.js';
 import { createJog } from '../ws/control_jog.js';
 import { UNDER, HOLD, THROUGH, SHEETS, PARALLEL_W, PARALLEL_H, STACK_VERSION, stackWords, stackBoxes } from '../ws/stack.js';
+import { MATERIALS } from '../ws/doc.js';
 import { sizeText, lenText } from '../ws/units.js';
+import { holdArt, hasHoldArt, marginArt } from '../ui/hold_art.js';
+import { cutterArt } from '../ui/cutter_art.js';
+import { cutterName, cutterSub } from '../ws/toollib.js';
 import { toolWords, haasToolWords as haasWords } from '../views/flow_logic.js';
 
 const HOLD_SUB = {
@@ -128,10 +132,12 @@ export function jobSetupFlow(app, S) {
   let margin0 = state.margin;
   const marginChanged = st => st.margin != null && st.margin !== margin0;
 
+  const drawn = ([value, title, sub]) => ({ value, title, sub, ...(hasHoldArt(value) ? { art: () => holdArt(value) } : {}) });
   const steps = [];
   // ---------------------------------------------------------------- the blank
   if (s0.stock && s0.stock.mode === 'model' && !haas) {
-    steps.push({ id: 'margin', title: 'How much extra on each side?', line: 'The blank is the part plus this much on every side, to clamp and to face.',
+    steps.push({ id: 'margin', title: 'How much bigger is your blank than the part?', line: 'The spare material past each edge of the part: it gets cut away.',
+      visual: { view: (el, ctx) => marginView(el, S.part(), ctx, u) },
       body: { type: 'field', key: 'margin', unit: u, number: true, min: 0, max: u === 'in' ? 4 : 100, placeholder: u === 'in' ? '0.1' : '2' } });
   }
   steps.push({ id: 'blank', title: haas ? 'Put the blank in the vise' : 'Put the blank on the bed',
@@ -154,7 +160,7 @@ export function jobSetupFlow(app, S) {
   } else {
     steps.push({ id: 'under', title: 'What is under the stock?', line: haas ? 'The plan cuts to match: through-cuts stop short of the parallels, never into a plate.' : 'The plan cuts to match: into a sheet you can cut, never into a plate.',
       // a VMC has no spoilboard or sacrificial sheet: parallels in the vise, a fixture plate, or nothing
-      body: { type: 'choice', key: 'under', options: UNDER.filter(([v]) => !haas || HAAS_UNDER.includes(v)).map(([value, title, sub]) => ({ value, title, sub })) } });
+      body: { type: 'choice', grid: true, pics: true, key: 'under', options: UNDER.filter(([v]) => !haas || HAAS_UNDER.includes(v)).map(drawn) } });
     steps.push({ id: 'layer', when: st => st.under === 'sheet', title: 'How thick is the sheet?', line: 'The plan cuts into it and never through it.',
       body: { type: 'field', key: 'layer', unit: u, number: true, min: u === 'in' ? 0.02 : 0.5, max: u === 'in' ? 4 : 100, placeholder: u === 'in' ? '0.25' : '6' } });
     // optional: empty means "not known", and the field says so instead of showing a number
@@ -163,11 +169,11 @@ export function jobSetupFlow(app, S) {
     steps.push({ id: 'sheet', when: st => st.under === 'sheet', title: 'What is the sheet made of?', line: 'The plan cuts half a millimetre into it, past the stock.',
       body: { type: 'choice', key: 'sheet', options: SHEETS.map(([value, title]) => ({ value, title })) } });
     steps.push({ id: 'through', when: st => st.under === 'spoilboard', title: 'How should cuts through the stock end?', line: 'Straight under the stock is the spoilboard, so a through-cut needs a choice.',
-      body: { type: 'choice', key: 'through', options: THROUGH.map(([value, title, sub]) => ({ value, title, sub })) } });
+      body: { type: 'choice', grid: true, pics: true, key: 'through', options: THROUGH.map(drawn) } });
     steps.push({ id: 'parallels', when: st => st.under === 'parallels', title: 'How tall are the parallels?', line: 'Two parallels under the front and back edges; the plan keeps every cut off them.',
       body: { type: 'field', key: 'par_h', unit: u, number: true, min: u === 'in' ? 0.04 : 1, max: u === 'in' ? 12 : 300, placeholder: u === 'in' ? '0.5' : '12.7' } });
     steps.push({ id: 'hold', title: 'What holds it down?', line: 'The plan keeps every move off what holds the stock.',
-      body: { type: 'choice', key: 'hold', options: HOLD.filter(([v]) => !haas || HAAS_HOLD.includes(v)).map(([value, title]) => ({ value, title, sub: (haas && HAAS_HOLD_SUB[value]) || HOLD_SUB[value] })) } });
+      body: { type: 'choice', grid: true, pics: true, key: 'hold', options: HOLD.filter(([v]) => !haas || HAAS_HOLD.includes(v)).map(([value, title]) => drawn([value, title, (haas && HAAS_HOLD_SUB[value]) || HOLD_SUB[value]])) } });
     steps.push({ id: 'jaws', when: st => st.hold === 'vise', title: 'How much stands above the jaws?', line: 'From the jaw tops to the stock top. 0 means nothing may cut past the front and back faces.',
       body: { type: 'field', key: 'jaws', unit: u, number: true, min: 0, max: fromMm(Math.max(1, fr().z), u), placeholder: '0' } });
     steps.push({ id: 'count', when: st => st.hold === 'clamps' || st.hold === 'screws', title: 'How many clamps hold it?', line: 'OtterCNC puts them at the sides of the stock and keeps every move off them.',
@@ -225,8 +231,8 @@ export function jobSetupFlow(app, S) {
     line: haas ? (S.toolUses && S.toolUses().length
       ? () => `${S.toolUses().map(u => `${pocketOf(u.tool)}: ${u.features.join(', ')}`).join('. ')}. Each has its length offset (H) set; the program calls them by these numbers.`
       : `${tools.length ? `${tools.map(haasToolWords).join(', ')}, ` : ''}each with its length offset (H) set. The program calls them by these numbers.`)
-      : tools.length > 1 ? `It is the first of ${tools.length}. Cut says when to change to ${tools.slice(1).map(toolWords).join(', then ')}.` : 'Tighten it with the stickout your tool library gives.',
-    visual: { icon: 'fl-wrench' }, action: { kind: 'confirm', ok: haas ? 'Tools are loaded' : 'Tool is in' }, onNext: tick('tool') });
+      : tools.length > 1 ? `It is the first of ${tools.length}. Cut says when to change to ${tools.slice(1).map(toolWords).join(', then ')}.` : 'Tighten it so it sticks out of the collet as shown.',
+    visual: !haas && tools.length ? { view: el => toolView(el, app, tools[0], u) } : { icon: 'fl-wrench' }, action: { kind: 'confirm', ok: haas ? 'Tools are loaded' : 'Tool is in' }, onNext: tick('tool') });
 
   // ---------------------------------------------------------------- the program
   steps.push({ id: 'post', title: haas ? 'Writing the program' : 'Writing the job', line: haas ? 'Cut saves it as a Haas program for the control.' : 'One program per tool, in cutting order. The first is loaded in Control.',
@@ -253,12 +259,20 @@ export function jobSetupFlow(app, S) {
         if (!r.ok && r.status !== 409) throw new Error(r.error || 'the machine did not answer');
         await until(() => tw().connected, ctx.signal, 15000, 'the machine did not answer: check the USB cable and power');
       } } });
-    steps.push({ id: 'homeok', when: () => !tw().homed, title: 'Home the machine first', line: 'Z goes up first, then X and Y run to their home switches. Keep the path clear and a hand near STOP.',
+    steps.push({ id: 'homeok', when: () => !tw().homed || !!tw().tripped, title: 'Home the machine first', line: 'Z goes up first, then X and Y run to their home switches. Keep the path clear and a hand near STOP.',
       visual: { icon: 'fl-arrow-move' }, action: { kind: 'confirm', ok: 'Path is clear', key: 'homeok_seen' } });
-    steps.push({ id: 'homing', when: st => !!st.homeok_seen && !tw().homed, title: 'Homing', line: 'Stay clear of the machine until it stops. Esc is STOP.',
+    steps.push({ id: 'homing', when: st => !!st.homeok_seen && (!tw().homed || !!tw().tripped), title: 'Homing', line: 'Stay clear of the machine until it stops. Esc is STOP.',
       visual: { icon: 'fl-arrow-move' }, moves: true,
       action: { kind: 'run', working: 'Homing…', done: 'Homed.', stoppedText: 'Stopped. Home again before setting zero.',
         async run(ctx) {
+          // after a STOP the server refuses every move until it is re-armed; "Path is clear" was just said
+          if (tw().tripped) {
+            ctx.say('Re-arming…');
+            const a = await app.post('/api/rearm', {});
+            if (!a.ok) throw new Error(a.error || 'the machine is not still yet: wait, then try again');
+            await until(() => !tw().tripped, ctx.signal, 10000, 'the machine did not re-arm: try again');
+            ctx.say('Homing…');
+          }
           const r = await app.post('/api/home', {});
           if (!r.ok) throw new Error(r.error || 'the machine did not home');
           await until(() => tw().homed && !tw().busy, ctx.signal, 180000, 'homing did not finish: check the machine, then try again');
@@ -331,6 +345,33 @@ function until(cond, signal, ms, why) {
 // ------------------------------------------------------------------ the 3D slot
 /** the machine with the stock (and what is under and around it) where it will be; opts.tool draws
  *  the tool at its live position; the view follows the answers as they change */
+/** the cutter to put in, drawn from its own numbers, with how far it sticks out */
+export function toolView(el, app, key, u) {
+  let on = true;
+  app.get('/api/tools').then(r => {
+    const t = on && r.ok ? r.data.tools.find(x => String(x.key) === String(key)) : null;
+    if (t) el.append(cutterArt(t, { w: 300, h: 138, pxmm: Math.min(8, 100 / (t.stickout_mm || 20)), collet: true, dims: lenText(t.stickout_mm, u, 1) }), h('div', { class: 'sa-numlabel' }, `${cutterName(t)}, ${cutterSub(t)}`));
+  });
+  return () => { on = false; };
+}
+/** the blank around the part, redrawn as the number is typed */
+function marginView(el, part, ctx, u) {
+  const m = marginArt(part);
+  el.append(m.el);
+  let on = true, was = null;
+  const tick = () => {
+    if (!on) return;
+    const v = ctx.state.margin;
+    if (v !== was) { was = v; m.draw(toMm(v, u), v == null ? '' : `${v} ${u}`); }
+    requestAnimationFrame(tick);
+  };
+  tick();
+  return () => { on = false; };
+}
+/** the stock's colour by what it is made of (a picture, not a material model) */
+const LOOK = { Wood: 0xd6b07a, Plastic: 0xe6ebf0, Plastics: 0xe6ebf0, 'Copper alloys': 0xcaa24c, Steel: 0x8f98a5, Composites: 0x4d7a5a };
+export const stockLook = material => { const m = MATERIALS.find(x => x.value === material); return m ? LOOK[m.group] : undefined; };
+
 export function stockView(el, app, at, opts = {}) {
   let stop = false, renderer = null;
   (async () => {
@@ -366,10 +407,10 @@ export function stockView(el, app, at, opts = {}) {
       const t = app.getState().twin || {};
       if (opts.tool && t.mpos && m.setTip) m.setTip(t.mpos);
       const a = at();
-      const k = JSON.stringify(a ? [a.fr.x, a.fr.y, a.fr.z, a.z, a.boxes] : null);
+      const k = JSON.stringify(a ? [a.fr.x, a.fr.y, a.fr.z, a.z, a.boxes, a.color] : null);
       if (k !== key) {
         key = k;
-        if (a) stock.set({ x: a.fr.x, y: a.fr.y, z: a.fr.z, layers: a.boxes }, a.z);
+        if (a) stock.set({ x: a.fr.x, y: a.fr.y, z: a.fr.z, layers: a.boxes, color: a.color }, a.z);
         else stock.set(null, null);
       }
       // close on the stock, the machine around it for context; with the tool drawn, on the tool

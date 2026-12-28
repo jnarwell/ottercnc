@@ -18,6 +18,7 @@ from pathlib import Path
 from . import tester as T
 
 MAX_LEARN = 4
+DONE = ("done", "practised")   # practised: run to the end on the simulator, nothing kept
 PLAN_VERSION = 3  # a stored plan is made again when this changes (2: the prerequisite read comes first;
                   # 3: a Haas is read by its connect step, not by a second step)
 FIRST = ("controller-settings", "linuxcnc-config", "haas-control")  # the read every other test builds on
@@ -57,8 +58,8 @@ def _allowed(t: dict, intake: dict) -> bool:
 
 def pick_tests(tests: list[dict], intake: dict, limit: int = MAX_LEARN) -> list[dict]:
     """Greedy: the best test whose prerequisites are done or already in the plan, until limit."""
-    done = {t["id"] for t in tests if t.get("status") == "done"}
-    pool = sorted([t for t in tests if t.get("status") != "done" and _allowed(t, intake)], key=lambda t: _order_key(t, intake))
+    done = {t["id"] for t in tests if t.get("status") in DONE}
+    pool = sorted([t for t in tests if t.get("status") not in DONE and _allowed(t, intake)], key=lambda t: _order_key(t, intake))
     chosen: list[dict] = [t for t in pool if t["id"] in FIRST and not t.get("blocked_by")][:1]
     while len(chosen) < limit:
         have = done | {t["id"] for t in chosen}
@@ -153,7 +154,7 @@ def for_machine(app, mid: str, goals: list[str], root) -> dict:
     for s in plan["steps"]:
         done = s.get("done", False)
         if s["kind"] == "learn":
-            done = status.get(s["test_id"]) == "done" or (s["test_id"] not in status)  # gone from the list: nothing left
+            done = status.get(s["test_id"]) in DONE or (s["test_id"] not in status)  # gone from the list: nothing left
             if s["test_id"] in words:
                 w = words[s["test_id"]]
                 s = {**s, "runs_machine": w["runs_machine"], "note": w["note"], "read_only": w["read_only"]}

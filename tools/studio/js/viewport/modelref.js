@@ -5,7 +5,7 @@
 // was made from); a Haas adds what its control reported (pockets, changer). No model known: the
 // generic router or VMC, as before.
 
-/** { kind: 'router' | 'mill' | 'lathe', travel: {X, Y, Z} | null (null: the router's live travel), info } */
+/** { kind: 'router' | 'mill' | 'lathe', travel: {X, Y, Z} | null (null: the router's live travel, when its own is unknown), info } */
 export async function machineModel(m, get, { haasInfo = null } = {}) {
   if (!m) return { kind: 'router', travel: null, info: {} };
   const pr = await get(`/api/learn/${m.id}/profile`);
@@ -18,7 +18,10 @@ export async function machineModel(m, get, { haasInfo = null } = {}) {
   }
   const mr = await get(`/api/studio/machines/${m.id}/model`);
   if (mr.ok && mr.data && mr.data.model3d) info = { ...info, ...mr.data };
-  if (kind === 'router') return { kind, travel: null, info };
+  // a router is drawn at its own travel when the server knows it (a Nomad 3 added on a Shapeoko XXL
+  // simulator was drawn with the XXL's travel, its head outside the enclosure); else the live travel
+  const own = mr.ok && mr.data && mr.data.travel;
+  if (kind === 'router') return { kind, travel: own && ['X', 'Y', 'Z'].every(k => +own[k] > 0) ? { X: +own.X, Y: +own.Y, Z: +own.Z } : null, info };
   const v = k => (((prof && prof.params) || {})[k] || {}).value;
   return { kind, travel: { X: v('travel_x_mm'), Y: v('travel_y_mm'), Z: v('travel_z_mm') }, info };
 }

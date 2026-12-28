@@ -53,6 +53,7 @@ export function dims(travel = {}, info = {}) {
     width, depth, height, front, back, deck, floor, top, cx, cy: front + depth / 2,
     deckPlate: floor + PH.deck, tableTop: floor + PH.tableTop,
     moving: 'table-y',
+    movingTable: 'Y', // the axis that moves the table, not the tool (same key as the 3018; the jog pad reads it)
     frame: { c: [cx, front + depth / 2 - 20, (floor + top) / 2 - 20], r: 0.5 * Math.hypot(width, depth, height) },
     span: Math.max(width, depth, height),
   };

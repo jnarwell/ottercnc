@@ -87,3 +87,7 @@ test('setTool takes an end mill and a vee bit', () => {
   m.setTool({ kind: 'flat', dia: 3.175 });
   m.setTool(null);
 });
+
+test('names the axis that moves the table, as the 3018 does', () => {
+  assert.equal(M.dims(T).movingTable, 'Y');
+});

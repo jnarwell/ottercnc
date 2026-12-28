@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -191,11 +192,22 @@ def _search(report: dict) -> dict:
     return out
 
 
-def solve(job_spec: dict, root: Path | None = None, progress=None, library: list[dict] | None = None) -> dict:
+def _solve_apart(s, prof, progress=None) -> tuple[S.Plan, list]:
+    """_solve in its own process (intent.worker says why); here if that process cannot give an answer."""
+    from intent import worker
+    try:
+        return worker.solve(s, prof, progress)
+    except worker.WorkerFailed as exc:
+        print(f"intent: solving in the server's process ({exc})", file=sys.stderr)
+        return _solve(s, prof, progress)
+
+
+def solve(job_spec: dict, root: Path | None = None, progress=None, library: list[dict] | None = None,
+          apart: bool = False) -> dict:
     """library: the shop's tool library (intent.toollib); tools the plan chose that are not in it
     come back as "not_in_library" (the person must buy, borrow or swap them)."""
     s, prof = _load(job_spec, root)
-    plan, reads = _solve(s, prof, progress)
+    plan, reads = (_solve_apart if apart else _solve)(s, prof, progress)
     d = json.loads(json.dumps(_plan_dict(plan, job_spec, reads), default=_plain))  # what the client will hold
     if library is not None:
         from intent import toollib as TL
@@ -222,7 +234,7 @@ def _stable(plan: dict) -> str:
 def _resolve_again(plan: dict, s, prof, progress=None) -> S.Plan:
     """A plan this server no longer holds (Studio restarted, A10): solve its spec again against
     the same profile and use it only if it is the same plan the person reviewed."""
-    again, reads = _solve(s, prof, progress)
+    again, reads = _solve_apart(s, prof, progress)
     d = json.loads(json.dumps(_plan_dict(again, plan["job_spec"], reads if "profile_reads" in plan else None),
                               default=_plain))
     if _stable(d) != _stable(plan):
@@ -343,7 +355,8 @@ def _library(app, machine: str | None = None) -> list[dict] | None:
     from intent import toollib as TL
     from intent import toolsapi
     lib = toolsapi.library_for(app, machine)
-    TL.sync(lib)
+    # the planner's tools hold the whole shop: a job for another machine still finds its own cutter
+    TL.sync(lib if toolsapi._haas(app, machine) else TL.load(TL.path_for(app)))
     return lib
 
 
@@ -392,7 +405,7 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
             lib = _library(app, mach)
 
             def work(rep, spec=spec, lib=lib):
-                d = solve(spec, root, rep, lib)
+                d = solve(spec, root, rep, lib, apart=True)
                 try:
                     keep_plan(app, d)
                 except OSError:  # a plan that cannot be kept is still a plan

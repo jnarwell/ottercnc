@@ -18,7 +18,7 @@ import { isHaas } from '../ws/control_haas.js';
 import { haasCut } from './job_haas.js';
 import { plainError } from '../core/humane.js';
 import { STACK_VERSION, stackOf, stackWords, stackBoxes } from '../ws/stack.js';
-import { openJobSetup } from '../flows/job_setup.js';
+import { openJobSetup, stockLook } from '../flows/job_setup.js';
 import { createStopCard, stopNext } from './job_stop.js';
 
 const fmtLenU = (mm, u) => (u === 'in' ? inchText(mm / 25.4) : fmt(mm, 2));
@@ -103,7 +103,9 @@ export function setupStep(app, job) {
       if (job.doc().job.plan) job.stale('part');   // the plan was made for the stack it had
       placeStock();
     },
-    at: st => (onTable() ? tableStockAt(st) : stockAt(st)),
+    at: st => { const a = onTable() ? tableStockAt(st) : stockAt(st); return a ? { ...a, color: stockLook(job.doc().job.material) } : a; },
+    // the finished part's own size: the blank less its margin on each side
+    part: () => { const f = frame0(), m = S.margin(); return { x: Math.max(1, f.x - 2 * m), y: Math.max(1, f.y - 2 * m) }; },
     result, tools: toolList, post, postWhy: () => postErr,
     // a Haas: what each control tool cuts, in plan order ("T6: Outline"), for the load-the-tools page
     toolUses: () => {
@@ -237,7 +239,8 @@ export function setupStep(app, job) {
     const s0 = job.doc().setups[0];
     const stack = over || stackOf(s0, machineKind(), fr).stack;
     // the soft jaws or fixture plate OtterCNC designed for this setup (tools/intent/fixture.py)
-    const boxes = [...stackBoxes(stack, fr), ...(((s0.fixture || {}).boxes) || [])];
+    // the spoilboard is the machine's own bed, already drawn: a second slab of it under the stock read as a block
+    const boxes = [...stackBoxes(stack, fr).filter(b => b.name !== 'spoilboard'), ...(((s0.fixture || {}).boxes) || [])];
     // no work zero yet: the stock top 20 mm up, or higher when the stock and what stands under it are taller
     const below = Math.max(fr.z, ...boxes.map(b => -b.z0));
     const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, -app.travel.Z + Math.max(20, below)];

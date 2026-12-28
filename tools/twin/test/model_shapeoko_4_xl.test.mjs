@@ -83,3 +83,19 @@ test('setTool draws end mills and V-bits without throwing', () => {
   m.setTool({ kind: 'vee', dia: 12.7, angle: 60 });
   m.setTool(null);
 });
+
+test('each size draws its own published footprint, not the XL frame (build 38)', async () => {
+  const M = await import('../js/models/shapeoko-4-xl.js');
+  const IN = 25.4;
+  const cases = [
+    [{ X: 444.5, Y: 444.5, Z: 101.6 }, 'standard', 33 * IN, 24 * IN],
+    [{ X: 865, Y: 456, Z: 95 }, 'xl', 50 * IN, 24 * IN],
+    [{ X: 838.2, Y: 838.2, Z: 101.6 }, 'xxl', 50 * IN, 41 * IN],
+  ];
+  for (const [t, size, w, dep] of cases) {
+    const d = M.dims(t);
+    assert.equal(d.size, size);
+    assert.ok(Math.abs(d.width - w) < 0.01 && Math.abs(d.depth - dep) < 0.01, `${size}: ${d.width} x ${d.depth}`);
+    assert.ok(d.baseRear - d.baseFront > t.Y, `${size}: the base is deeper than the Y travel`);
+  }
+});

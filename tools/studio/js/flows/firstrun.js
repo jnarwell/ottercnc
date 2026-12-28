@@ -11,29 +11,43 @@
 //   material     settings.material (new jobs start on it)
 //   assistant    settings.assistant.enabled
 //   data         the sharing consent (/api/tester/sharing); a tester build also gets the intake
+import { cutterArt } from '../ui/cutter_art.js';
 import { machinePages, linkedLine, presetOf } from './machine.js';
 
 // the shop: cutters (tool-library catalog keys; the ones Learn names are equipment too) and gauges
 // (Learn's equipment ids). One list, one store.
-export const SHOP = [
-  { value: 'tool:102', title: '1/8" end mill', icon: 'fc-endmill', tool: '102', eq: 'tool_102', cutter: true },
-  { value: 'tool:201', title: '1/4" end mill', icon: 'fc-endmill', tool: '201', eq: 'tool_201', cutter: true },
-  { value: 'tool:112', title: '1/16" end mill', icon: 'fc-endmill', tool: '112', cutter: true },
-  { value: 'tool:101', title: '1/8" ball end mill', icon: 'fc-ballmill', tool: '101', cutter: true },
-  { value: 'tool:302', title: '60° V-bit', icon: 'fc-vbit', tool: '302', eq: 'v_bit', cutter: true },
-  { value: 'tool:501', title: 'PCB engraver', icon: 'fc-engraver', tool: '501', cutter: true },
+// Cutters are drawn from the catalog's own numbers (cam/tools.py; test/firstrun.test.mjs compares them).
+const cut = (tool, title, eq, t) => ({ value: `tool:${tool}`, title, tool, ...(eq ? { eq } : {}), cutter: true, like: t, art: () => cutterArt(t, { w: 84, h: 72, pxmm: 2.8 }) });
+export const CUTTERS = [
+  cut('201', '1/4" end mill', 'tool_201', { kind: 'flat', dia_mm: 6.35, flutes: 3, flute_len_mm: 19 }),
+  cut('102', '1/8" end mill', 'tool_102', { kind: 'flat', dia_mm: 3.175, flutes: 2, flute_len_mm: 12.7 }),
+  cut('112', '1/16" end mill', null, { kind: 'flat', dia_mm: 1.5875, flutes: 2, flute_len_mm: 6.35 }),
+  cut('101', '1/8" ball end mill', null, { kind: 'ball', dia_mm: 3.175, flutes: 2, flute_len_mm: 12.7 }),
+  cut('302', '60° V-bit', 'v_bit', { kind: 'vee', dia_mm: 12.7, flutes: 2, flute_len_mm: 11.1, angle_deg: 60 }),
+  cut('301', '90° V-bit', 'v_bit', { kind: 'vee', dia_mm: 6.35, flutes: 2, flute_len_mm: 6.35, angle_deg: 90 }),
+  cut('501', '60° engraver', null, { kind: 'vee', dia_mm: 3.175, flutes: 1, flute_len_mm: 3, angle_deg: 60 }),
+  cut('502', '40° engraver', null, { kind: 'vee', dia_mm: 3.175, flutes: 1, flute_len_mm: 3, angle_deg: 40 }),
+];
+export const GAUGES = [
   { value: 'calipers', title: 'Calipers', icon: 'fc-calipers', eq: 'calipers' },
   { value: 'dial_indicator', title: 'Dial indicator', icon: 'fc-dial', eq: 'dial_indicator' },
   { value: 'micrometer', title: 'Micrometer', icon: 'fc-micrometer', eq: 'micrometer' },
   { value: 'pin_quarter', title: '1/4" pin gauge', icon: 'fc-pin', eq: 'pin_quarter' },
+  { value: 'pin_gauges', title: 'Pin gauge set', icon: 'fc-pins', eq: 'pin_gauges' },
+  { value: 'shim', title: 'Feeler gauge', icon: 'fc-shim', eq: 'shim' },
+  { value: 'block_123', title: '1-2-3 block', icon: 'fc-block', eq: 'block_123' },
+  { value: 'steel_rule_300', title: '300 mm rule', icon: 'fc-rule', eq: 'steel_rule_300' },
+  { value: 'steel_rule_600', title: '600 mm rule', icon: 'fc-rule', eq: 'steel_rule_600' },
   { value: 'touch_plate', title: 'Touch plate', icon: 'fc-plate', eq: 'touch_plate', router: true },
   // a VMC's probing (Renishaw, Haas WIPS): run by its control; OtterCNC records it (studioapi/probe.py)
   { value: 'spindle_probe', title: 'Spindle probe', icon: 'fc-setter', eq: 'spindle_probe', mill: true },
   { value: 'tool_sensor', title: 'Tool setter', icon: 'fc-setter', eq: 'tool_sensor' },
   { value: 'force_gauge', title: 'Force gauge', icon: 'fc-force', eq: 'force_gauge' },
+  { value: 'surfacing_bit', title: 'Surfacing bit', icon: 'fc-face', eq: 'surfacing_bit', router: true },
   { value: 'camera', title: 'Camera', icon: 'fl-camera', eq: 'camera' },
   { value: 'microphone', title: 'USB microphone', icon: 'fl-mic', eq: 'microphone' },
 ];
+export const SHOP = [...CUTTERS, ...GAUGES];
 
 // the material cut most: one real material from the library each (GET /api/materials keys)
 export const MATERIAL = [
@@ -50,12 +64,13 @@ export const MATERIAL = [
 /** the shop page's answer split into its two stores */
 export function shopStores(picked) {
   const on = SHOP.filter(o => (picked || []).includes(o.value));
-  return { equipment: on.filter(o => o.eq).map(o => o.eq), tools: on.filter(o => o.tool).map(o => o.tool) };
+  return { equipment: [...new Set(on.filter(o => o.eq).map(o => o.eq))], tools: on.filter(o => o.tool).map(o => o.tool) };
 }
 /** the two stores read back as the shop page's answer */
 export function shopFrom(equipment, tools) {
   const eq = new Set(equipment || []), tl = new Set((tools || []).map(String));
-  return SHOP.filter(o => (o.eq && eq.has(o.eq)) || (o.tool && tl.has(o.tool))).map(o => o.value);
+  // a cutter is had when it is in the tool library; its equipment id only says a test may use it
+  return SHOP.filter(o => (o.tool ? tl.has(o.tool) : eq.has(o.eq))).map(o => o.value);
 }
 
 // the tester dataset's words for the answers (studioapi/tester.py INTAKE_FIELDS)
@@ -87,13 +102,15 @@ export function firstRunFlow(app, { library = [], caps = {}, desk = {}, tester =
   const lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en-GB').toLowerCase();
   const units = again || st.units === 'in' ? st.units || 'mm' : /^en-(us|lr|mm)$/.test(lang) ? 'in' : 'mm';
   const sh = (tester && tester.sharing) || {};
+  const millOf = s => ((presetOf(library, s.machine) || {}).kind || s.importedKind) === 'mill';
   const flow = {
     id: 'firstrun',
     title: 'Set up OtterCNC',
     closable: false,
     state: {
       units,
-      shop: again ? shopFrom(st.equipment, owned) : shopFrom(st.equipment, []),
+      cutters: again ? shopFrom([], owned) : [],
+      shop: shopFrom(st.equipment, []),
       material: st.material || null,
       assistant: st.assistant && st.assistant.enabled ? 'on' : 'off',
       share: sh.consent_at ? (sh.on ? 'share' : 'keep') : null,
@@ -107,14 +124,13 @@ export function firstRunFlow(app, { library = [], caps = {}, desk = {}, tester =
           { value: 'in', title: 'Inches', sub: 'Imperial drawings and cutters' }] },
         save: s => { if (app.units() !== s.units) app.toggleUnits(); } },
       ...machinePages(app, { library, caps, desk }),
-      { id: 'shop', title: 'What is in your shop?', line: 'Choose the cutters and gauges you have; plans and tests use only these.',
-        body: { type: 'tiles', key: 'shop', options: s => {
-          const kind = (presetOf(library, s.machine) || {}).kind || s.importedKind;
-          // a mill's tools are the ones in its control, and it probes with a spindle probe, not a touch plate
-          return kind === 'mill' ? SHOP.filter(o => !o.cutter && !o.router) : SHOP.filter(o => !o.mill);
-        } },
+      // a mill's cutters are the ones in its control
+      { id: 'cutters', when: s => !millOf(s), title: 'Which cutters do you have?', line: 'Add any other size or type later, in Machines.',
+        body: { type: 'tiles', key: 'cutters', options: CUTTERS } },
+      { id: 'shop', title: 'Which gauges do you have?', line: 'Tests use only these, and you can change the list any time in Machines.',
+        body: { type: 'tiles', key: 'shop', options: s => GAUGES.filter(o => (millOf(s) ? !o.router : !o.mill)) },
         save: async s => {
-          const { equipment, tools } = shopStores(s.shop);
+          const { equipment, tools } = shopStores([...(millOf(s) ? [] : s.cutters || []), ...(s.shop || [])]);
           await app.saveSettings({ equipment });
           const kind = (presetOf(library, s.machine) || {}).kind || s.importedKind;
           if (kind !== 'mill') await app.post('/api/tools/shelf', { keys: tools });
@@ -145,12 +161,15 @@ export function firstRunFlow(app, { library = [], caps = {}, desk = {}, tester =
         line: s => linkedLine(s, s.addedName || 'Your machine'),
         visual: { icon: 'fl-checkmark-circle-filled' } },
     ],
+    flourish: true,
     async onDone(s) {
       await app.saveSettings({ first_run_done: true });
       if (tester && tester.build === 'tester') app.post('/api/tester/intake', intakeFrom(s, library)).catch(() => {});
       app.track('first_run_done', s.linked || 'none');
       app.reenter();
       if (app.setTab) app.setTab('control');
+      // the camera comes round to the machine while the sheet lifts (setup.js flourish)
+      if (app.scene && app.scene.applyPose) { app.scene.applyPose('front', true); setTimeout(() => app.scene.applyPose('iso'), 120); }
     },
   };
   return flow;

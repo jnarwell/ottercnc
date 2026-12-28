@@ -70,23 +70,14 @@ export const lenStep = (unit, mmStep) => (unit === 'in' ? (mmStep >= 1 ? 0.1 : m
 
 // ---- jog chips (Control): round values in the person's units, mm to the server (settings.md 5)
 const STEP_CHIPS = [0.01, 0.1, 1, 10];
-const HOLD_FEEDS = [100, 300, 1000, 2500];
-const STEP_FEEDS = [300, 1000, 2500, 5000, 10000];
 // in inch units the chips are round inch values (the server still gets mm): settings.md 5
 export const STEP_CHIPS_IN = [0.001, 0.01, 0.1, 1].map(v => +(v * 25.4).toFixed(6));
-const HOLD_FEEDS_IN = [4, 12, 40, 100].map(v => +(v * 25.4).toFixed(4));
-const STEP_FEEDS_IN = [12, 40, 100, 200, 400].map(v => +(v * 25.4).toFixed(4));
 /** a jog length or feed in the person's units: lenWord(25.4, 'in') = "1", feedWord(1016, 'in') = "40" */
 export const lenWord = (mm, u) => (u === 'in' ? String(+(mm / 25.4).toFixed(4)) : String(+(+mm).toFixed(3)));
 export const feedWord = (mm, u) => (u === 'in' ? String(+(mm / 25.4).toFixed(mm / 25.4 < 10 ? 1 : 0)) : String(Math.round(mm)));
 export const FEED_U = u => (u === 'in' ? 'in/min' : 'mm/min');
 /** the step chips for the unit, under the server's step cap */
 export function stepChips(u, capMm) { return (u === 'in' ? STEP_CHIPS_IN : STEP_CHIPS).filter(v => v <= capMm + 1e-9); }
-/** the feed chips for the unit and mode, under the cap, with the cap itself last */
-export function feedChips(u, cont, capMm) {
-  const base = u === 'in' ? (cont ? HOLD_FEEDS_IN : STEP_FEEDS_IN) : (cont ? HOLD_FEEDS : STEP_FEEDS);
-  return [...new Set([...base.filter(v => v < capMm), capMm])].filter(v => v > 0);
-}
 
 /** a machine value in the shop's units: [value, unit]. Lengths, speeds, accelerations and steps per
  *  length follow inches in an inch shop; µm (repeatability, lost motion), forces, stiffness and rpm stay as measured.

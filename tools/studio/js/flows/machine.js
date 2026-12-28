@@ -148,7 +148,7 @@ export function connectOptions(state, { caps = {}, desk = {}, preset = null, exi
     title: f ? 'No machine on USB yet' : 'Looking for machines on USB…', sub: f ? 'Plug the controller in and turn it on; it shows here.' : '' });
   const bridges = ((f && f.network && f.network.bridges) || []).map(b => ({ value: `lcnc:${b.host}:${b.port}`, title: `LinuxCNC: ${b.name || b.host}`, sub: `${b.host}:${b.port}`, icon: 'fl-globe' }));
   const haas = { value: 'haas', title: 'A Haas on the network', sub: 'By its IP address; OtterCNC only reads it', icon: 'fc-mill' };
-  const lcnc = { value: 'lcnc', title: 'A LinuxCNC machine on the network', sub: 'Through studio-bridge on its computer', icon: 'fl-globe' };
+  const lcnc = { value: 'lcnc', title: 'On the network, through LinuxCNC', sub: 'Through studio-bridge on its computer', icon: 'fl-globe' };
   const simOk = !!caps.sim || (!!desk.desktop && desk.machine !== 'simulator');
   // the simulator is built as the machine picked on the grid (a preset), else the Shapeoko 4 XL
   const simName = simulates(preset) ? (state && preset ? configuredShort(preset, state) : shortOf(preset)) : 'Shapeoko 4 XL';
@@ -163,7 +163,11 @@ export function connectOptions(state, { caps = {}, desk = {}, preset = null, exi
     const fitted = [...usb.filter(o => !o.note), ...bridges];
     return [...(fitted.length ? fitted : [{ note: true, value: 'no-link', title: 'No connection to this controller yet', sub: 'If you fitted a USB controller instead, plug it in; it shows here.', icon: 'fl-plug-connected' }]), ...sim, ...later];
   }
-  const net = [...bridges, lcnc, haas];
+  // only the ways this machine has (Jamie, build 38): a Grbl-family controller is on USB; one whose
+  // controller is not known may also be LinuxCNC. A Haas has its own tile, so it is never a second
+  // network choice here. A bridge the scan found is always offered: something fitted there answers.
+  const known = /grbl|fluidnc|carbide|openbuilds|smoothie/i.test(String((existing || preset || {}).controller || ''));
+  const net = [...bridges, ...(first === 'usb' && known ? [] : [lcnc])];
   const body = first === 'usb' ? [...usb, ...net] : [...net, ...usb];
   return [...body, ...sim, ...later];
 }

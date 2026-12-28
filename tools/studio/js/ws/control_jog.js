@@ -9,10 +9,11 @@
 // homing and the session speed limit), so nothing here offers a value the server would clamp or
 // refuse. Room to the limits (homed box, keep-out zones, excursion cap) is shown under the pad.
 //   Go to      = a server plan (/api/move/plan), previewed, then run by id.
+import { padDir } from './jog_dir.js';
 import { h, icon, fmt } from '../core/dom.js';
 import { segmented, chips, stepper, button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
-import { stepChips, feedChips, lenWord, feedWord, FEED_U } from './units.js';
+import { stepChips, lenWord, feedWord, FEED_U } from './units.js';
 import { profileOnly } from './dro.js';
 
 const BEAT_MS = 100;
@@ -45,6 +46,7 @@ export function createJog(app, { onGoto }) {
     if (!t.connected) return 'not connected: press Connect first';
     const st = s.settings || {}, act = (st.machines || []).find(m => m.id === st.active_machine);
     if (act && act.connection && act.connection.kind === 'profile-only') return `${act.name} is not connected yet: press Connect`;
+    if (mode() !== 'goto' && feedOf() == null) return 'type a jog speed first';
     if (t.tripped) return `stopped (${t.tripped}): Re-arm first`;
     if (t.state === 'Alarm') return 'alarm: Home, or Unlock to jog near here';
     if ((s.jobStatus || {}).running || (t.motion && t.motion.kind !== 'jog')) return 'a job or move is running';
@@ -89,7 +91,7 @@ export function createJog(app, { onGoto }) {
     const dist = Math.min(step, cap);
     const f = Math.min(feedS, stepFeedCap(a));
     const room = roomFor(dir);
-    if (room != null && room < STEP_EPS) { refuse(`step ${dir}`, `${dir} is at its limit (${limitName(a)})`); return; }
+    if (room != null && room < STEP_EPS) { refuse(`step ${dir}`, `${dir} is ${endWord()}`); return; }
     flash(dir);
     await app.act('/api/jog', { axis: a, dist: signOf(dir) * dist, feed: f }, { what: `step ${dir}` });
   }
@@ -99,7 +101,8 @@ export function createJog(app, { onGoto }) {
     const v = r && r[axisOf(dir).toLowerCase()];
     return v ? v[signOf(dir) < 0 ? 0 : 1] : null;
   }
-  const limitName = a => ((app.getState().twin || {}).homed ? 'homed box / keep-out zones' : (app.units() === 'in' ? 'about 6 in from where you connected' : '150 mm from where you connected'));
+  /** why it goes no further: the travel once homed; before that, how far the server lets it go */
+  const endWord = () => ((app.getState().twin || {}).homed ? 'at the end of its travel' : 'as far as it goes before homing');
   function press(token, dir) { if (mode() === 'step') doStep(dir); else startHold(token, dir); }
 
   function mark() { for (const b of padButtons) b.classList.toggle('held', !!held && b.dataset.jog === held.dir); }
@@ -137,18 +140,22 @@ export function createJog(app, { onGoto }) {
     const xyCap = cont ? l.jog_feed_xy : Math.min(stepFeedCap('X'), stepFeedCap('Y'));
     const zCap = cont ? l.jog_feed_z : stepFeedCap('Z');
     const u = app.units();
-    const list = feedChips(u, cont, xyCap);
-    // a feed or step kept from the other unit snaps to this unit's nearest chip, so one is always lit
-    if (list.length && !list.includes(cont ? feedC : feedS)) { const v = nearest(list, cont ? feedC : feedS); if (cont) feedC = v; else feedS = v; }
-    const cur = cont ? feedC : feedS;
-    const fChips = chips(list.map(v => ({ value: v, label: feedWord(v, u), tip: `${feedWord(v, u)} ${FEED_U(u)}${v === xyCap ? ' (the fastest allowed now)' : ''}; Z at most ${feedWord(zCap, u)}` })), list.includes(cur) ? cur : null,
-      v => { if (cont) { feedC = v; localStorage.setItem('studio.jog.feedC', String(v)); } else { feedS = v; localStorage.setItem('studio.jog.feedS', String(v)); } }, { label: 'Jog feed' });
+    // typed, not picked: anything from 1 to the fastest the machine allows now; empty shows that range
+    const cur = cont ? feedC : feedS, scale = app.unitScale();
+    const feedBox = stepper({ value: cur == null ? null : Math.min(cur, xyCap), min: scale, max: xyCap, step: u === 'in' ? 5 * scale : 100, unit: FEED_U(u), unitScale: scale, digits: 1, allowEmpty: true, width: '100%',
+      label: 'Jog speed', placeholder: `${feedWord(scale, u)} to ${feedWord(xyCap, u)}`, onChange: v => {
+        if (cont) feedC = v; else feedS = v;
+        if (v != null) localStorage.setItem(cont ? 'studio.jog.feedC' : 'studio.jog.feedS', String(v));
+        app.workspace('control').refresh();
+      } });
+    feedBox.dataset.tip = `Up to ${feedWord(xyCap, u)} ${FEED_U(u)} in X and Y, ${feedWord(zCap, u)} in Z`;
     const steps = stepChips(u, Math.max(l.step_cap_mm.X, l.step_cap_mm.Y));
     if (steps.length && !steps.includes(step)) step = nearest(steps, step);
     const sChips = chips(steps.map((v, i) => ({ value: v, label: lenWord(v, u), tip: `${lenWord(v, u)} ${u} (Alt+${i + 1})${v > l.step_cap_mm.Z ? `; Z steps at most ${lenWord(l.step_cap_mm.Z, u)} ${u}` : ''}` })), step,
       v => { step = v; localStorage.setItem('studio.jog.step', String(v)); }, { label: 'Step distance' });
+    const bed = app.scene ? app.scene.movingTable : null;
     const pad = h('div', { class: 'jogpad', role: 'group', 'aria-label': 'Jog XY' },
-      padButton('Y+', 'goto', -90, 2, 1, '↑'), padButton('X−', 'goto', 180, 1, 2, '←'), padButton('X+', 'goto', 0, 3, 2, '→'), padButton('Y−', 'goto', 90, 2, 3, '↓'),
+      padButton(padDir('Y+', bed), 'goto', -90, 2, 1, '↑'), padButton('X−', 'goto', 180, 1, 2, '←'), padButton('X+', 'goto', 0, 3, 2, '→'), padButton(padDir('Y−', bed), 'goto', 90, 2, 3, '↓'),
       h('button', { class: 'jogb centre', type: 'button', style: { gridColumn: 2, gridRow: 2 }, 'aria-label': 'Go to work XY 0', 'data-tip': 'Go to work X0 Y0 at the current Z (preview first)', onclick: () => gotoWorkXY0() }, icon('zero', 16)));
     const zcol = h('div', { class: 'jogz', role: 'group', 'aria-label': 'Jog Z' },
       padButton('Z+', 'goto', -90, 1, 1, 'Shift+↑ / PgUp'), padButton('Z−', 'goto', 90, 1, 3, 'Shift+↓ / PgDn'),
@@ -162,7 +169,7 @@ export function createJog(app, { onGoto }) {
     const el = h('div', { class: 'jog' }, sw,
       h('div', { class: 'pg jogpg' },
         mode() === 'step' ? h('div', { class: 'l' }, `Step (${u})`) : null, mode() === 'step' ? h('div', { class: 'v' }, sChips) : null,
-        h('div', { class: 'l' }, `Feed (${FEED_U(u)})`), h('div', { class: 'v' }, fChips)),
+        h('div', { class: 'l' }, 'Speed'), h('div', { class: 'v' }, feedBox)),
       h('div', { class: 'padrow', 'data-tip': mode() === 'step' ? `One step per press: at most ${lenWord(l.step_cap_mm.X, u)} ${u} XY, ${lenWord(l.step_cap_mm.Z, u)} ${u} Z` : `Hold to move, release to stop: up to ${feedWord(xyCap, u)} ${FEED_U(u)} XY, ${feedWord(zCap, u)} Z` }, pad, zcol),
       roomRefs.line, roomRefs.held,
       );
@@ -183,14 +190,14 @@ export function createJog(app, { onGoto }) {
     const near = AX.flatMap(a => { const [m, p] = r[a.toLowerCase()]; return [[`${a}−`, m], [`${a}+`, p]]; }).filter(([, v]) => v < NEAR_MM);
     const u = app.units();
     roomRefs.line.title = AX.map(a => { const [m, p] = r[a.toLowerCase()]; return `${a} −${fmtRoom(m)} / +${fmtRoom(p)} ${u}`; }).join(' · ');
-    roomRefs.line.replaceChildren(...(near.length ? [h('span', { class: 'near' }, t.homed ? 'At limit: ' : 'At edge: '), near.map(([d]) => d).join(' ')] : []));
+    roomRefs.line.replaceChildren(...(near.length && !hj ? [h('span', { class: 'near' }, `${t.homed ? 'Close to the end of travel' : 'Home first to go further'}: ${near.map(([d]) => d).join(', ')}`)] : []));
     roomRefs.line.dataset.tip = near.map(([d, v]) => `${d} ${fmtRoom(v)} ${u} left`).join(', ');
     if (hj) {
       const dir = `${hj.axis}${hj.dir > 0 ? '+' : '−'}`;
       const left = roomFor(dir);
       roomRefs.held.className = `note ${hj.at_limit ? 'warn' : left != null && left < zone ? 'warn' : ''}`;
-      roomRefs.held.textContent = hj.at_limit ? `${dir}: at the limit (${limitName(hj.axis)}). Release, or jog the other way.`
-        : `${dir} at ${feedWord(hj.feed_now || hj.feed, u)} ${FEED_U(u)} · ${left == null ? '?' : fmtRoom(left)} ${u} to the limit${left != null && left < zone + 0.01 ? ' · slowing' : ` · slows in the last ${fmtRoom(zone)} ${u}`}`;
+      roomRefs.held.textContent = hj.at_limit ? `${dir} is ${endWord()}`
+        : left == null ? '' : `${dir}: ${fmtRoom(left)} ${u} left${left < zone + 0.01 ? ', slowing down' : ''}`;
     } else roomRefs.held.textContent = '';
   }
   const fmtRoom = v => (v > 999 ? '∞' : app.units() === 'in' ? (v / 25.4).toFixed(v >= 100 ? 1 : 2) : v >= 100 ? v.toFixed(0) : v.toFixed(1));
@@ -245,7 +252,7 @@ export function createJog(app, { onGoto }) {
   function key(e) {
     if (e.altKey && /^Digit[1-4]$/.test(e.code)) { const sc = stepChips(app.units(), Infinity); step = sc[+e.code.slice(5) - 1]; localStorage.setItem('studio.jog.step', String(step)); app.workspace('control').refresh(); return true; }
     if (!(e.key in KEY_DIR) || e.metaKey || e.ctrlKey || e.altKey || !canKeyJog(e)) return false;
-    const dir = e.shiftKey && e.key === 'ArrowUp' ? 'Z+' : e.shiftKey && e.key === 'ArrowDown' ? 'Z−' : KEY_DIR[e.key];
+    const dir = e.shiftKey && e.key === 'ArrowUp' ? 'Z+' : e.shiftKey && e.key === 'ArrowDown' ? 'Z−' : padDir(KEY_DIR[e.key], app.scene ? app.scene.movingTable : null);
     if (!e.repeat) press(e.key, dir);
     return true;
   }
@@ -258,6 +265,6 @@ export function createJog(app, { onGoto }) {
   window.addEventListener('blur', () => stopHold('blur'));
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopHold('hidden'); });
 
-  return { render, key, patch, held: () => !!held, stop: () => stopHold('mode'), uiSig: () => [step, feedC, feedS, goto, jogWhy()],
+  return { render, key, patch, held: () => !!held, stop: () => stopHold('mode'), uiSig: () => [step, feedC, feedS, goto, jogWhy(), app.scene ? app.scene.movingTable : null],
     step: dir => doStep(dir), stepSize: a => Math.min(step, lim().step_cap_mm[a]), why: () => jogWhy() };
 }

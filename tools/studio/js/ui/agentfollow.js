@@ -96,7 +96,7 @@ export function installAgentFollow(app) {
       else if (ws !== 'control') app.setTab('control');
     }
     // the person's Claude Code stays in view and keeps the cursor
-    if (termWasShown && app.workspace(app.getState().ws).dockTabs) app.layout.showTab('terminal');
+    if (termWasShown && !app.terminal.shown()) app.side.show({ focus: false });
     if (termFocused) requestAnimationFrame(() => app.terminal.focus());
     else if (ae && ae !== document.body && ae.isConnected && document.activeElement !== ae) ae.focus();
   }

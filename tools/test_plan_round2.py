@@ -258,7 +258,7 @@ def test_the_nc_header_time_is_the_plans(tmp_path):
     plan = S.solve(s, P.load("shapeoko-4xl"))
     emit.emit(plan, tmp_path)
     head = (tmp_path / plan.jobs[0].name / "job.nc").read_text()
-    want = plan.features["P1"]["chosen"]["time_s"] / 60
+    want = plan.features["P1"]["chosen"]["path_s"] / 60   # the plan's stated time is the path's own
     assert f"est. {want:.1f} min by the plan" in head
 
 
@@ -271,3 +271,63 @@ def test_tools_refused_for_one_reason_are_named_together():
         "T102 (3.17 mm), T201 (6.35 mm) and T251 (6.35 mm) are too wide to cut a 2 mm hole"
     assert _joined({"102": "T102 (3.17 mm) is too wide to cut a 2 mm hole", "201": "T201 reaches 10.7 mm, and this is 12 mm deep"}) == \
         "T102 (3.17 mm) is too wide to cut a 2 mm hole; T201 reaches 10.7 mm, and this is 12 mm deep"
+
+
+def test_fastest_never_picks_a_step_down_that_cannot_ramp_in_between_the_tabs(tmp_path):
+    """Jamie, build 38 (8.1): Fastest failed on "tabs" while Balanced and Safest planned the same part."""
+    from cam import ops
+    from cam.tools import TOOLS
+    from shapely.geometry import box
+    mid = _preset(tmp_path, "x-carve-pro-4x4")
+    tool = TOOLS["112"]
+    limit = ops.tab_step_max(box(5, 5, 65, 45), tool, 4, 6)
+    from dataclasses import replace
+    ops.profile("p", box(5, 5, 65, 45), replace(tool, doc=limit - 0.01), 6, tabs=4, tab_w=6, tab_h=1.5)
+    with pytest.raises(ValueError, match="too small for 4 tabs"):   # the sweep's limit is the toolpath's own
+        ops.profile("p", box(5, 5, 65, 45), replace(tool, doc=limit + 0.01), 6, tabs=4, tab_w=6, tab_h=1.5)
+    f = {"id": "Outline", "kind": "profile", "depth": 6.0, "geometry": {"rect": [5, 5, 45, 35]},
+         "options": {"side": "outside", "tabs": {"count": 4, "width": 6, "height": 1.5}}}
+    d = api.solve(_plate(mid, "mdf", 6, [f], pri="time", tools=["112"]), tmp_path)
+    assert d["ok"], d["errors"]
+    c = d["choices"]["Outline"]
+    assert c["ap_mm"] <= ops.tab_step_max(box(5, 5, 45, 35), tool, 4, 6) + 1e-9
+    tight = {**f, "options": {"side": "outside", "tabs": {"count": 16, "width": 6, "height": 1.5}}}
+    d = api.solve(_plate(mid, "mdf", 6, [tight], pri="time", tools=["112"]), tmp_path)
+    assert not d["ok"] and "use fewer or narrower tabs" in d["no_plan"][0]["plain"]
+
+
+def test_text_is_cut_in_the_font_the_person_picked():
+    from cam import geom
+    from studioapi import features as FE
+    wide = {}
+    for k in geom.FONTS:
+        x0, y0, x1, y1 = geom.text("Hare", 10, k).bounds
+        wide[k] = round(x1 - x0, 2)
+        assert 9.0 < geom.text("H", 10, k).bounds[3] < 11.5, k   # capitals are the height asked for
+    assert len(set(wide.values())) == len(geom.FONTS) and geom.text("Hare", 10).equals(geom.text("Hare", 10, "sans"))
+    with pytest.raises(FE.DraftError, match="font"):
+        FE._font("comic")
+
+
+def test_the_plan_states_the_time_its_own_path_takes():
+    """The sweep's formula lifts and returns on every pass; the path links them at depth. A V-carved name
+    was announced at 27 min and played in 12."""
+    from intent import pathtime
+    from motion import grbl_planner
+    TL.sync(TL.seed())
+    s = SP.from_dict({"name": "s", "stock": {"x": 90, "y": 60, "z": 6, "material": "6061"}, "tools": ["102", "302"],
+                      "features": [{"id": "P1", "kind": "pocket", "depth": 2, "geometry": {"rect": [10, 10, 40, 30]},
+                                    "intent": {"tolerance_mm": 0.2}},
+                                   {"id": "T", "kind": "vcarve", "depth": 1, "intent": {"tolerance_mm": 0.2},
+                                    "geometry": {"text": "Jamie", "x": 45, "y": 45, "cap_height": 12, "anchor": "center"}}]})
+    prof = P.load("shapeoko-4xl")
+    plan = S.solve(s, prof)
+    c = {f: plan.features[f]["chosen"] for f in ("P1", "T")}
+    assert plan.report["predicted_time_s"] == pytest.approx(sum(x["path_s"] for x in c.values()), abs=0.2)
+    lim, total = pathtime.limits(prof), 0.0
+    for tj in plan.jobs:   # the twin: the program's own lines through the same planner model
+        mv = tj.moves()
+        lines = [f"G1 X{m[0]:.4f} Y{m[1]:.4f} Z{m[2]:.4f} F{m[3]:.1f}" for m in mv[1:]]
+        total += grbl_planner.predict(lines, tuple(mv[0][:3]), lim)["motion_s"]
+    assert plan.report["predicted_time_s"] == pytest.approx(total, rel=0.02)
+    assert c["T"]["path_s"] < 0.7 * c["T"]["time_s"], "the formula's hops are not in the path"

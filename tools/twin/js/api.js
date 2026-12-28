@@ -124,6 +124,8 @@ export function normTwin(s) {
     state: s.state ?? null,
     connected: !!connected,
     mpos,
+    // the simulator's real carriage position, for drawing only (twin.py _sim_physical); null on a real machine
+    sim_physical: xyz(s.sim_physical),
     wpos,
     work_zero,
     homed: !!s.homed,

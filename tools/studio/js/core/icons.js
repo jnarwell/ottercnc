@@ -186,6 +186,13 @@ const FC = {
   'fc-calipers': 'M2.5 5h19v3h-19zM5 8v11l2.5-3.5V8M14 8v11l-2.5-3.5V8M17 5v3M19 5v3',
   'fc-pin': 'M10 3h4v18h-4zM10 6h4',
   'fc-force': 'M7 2.5h10V15H7zM9.5 5h5v3.5h-5zM12 15v2.5M12 17.5a2 2 0 1 1-2 2',
+  'fc-pins': 'M5 4h2.5v16H5zM10.75 4h2.5v16h-2.5zM16.5 4H19v16h-2.5z',
+  'fc-block': 'M3.5 8.5 12 4.5l8.5 4v7L12 19.5l-8.5-4zM3.5 8.5l8.5 4 8.5-4M12 12.5v7',
+  'fc-shim': 'M4 17.5 18 5.5l1.5 1.8L5.5 19.3zM5 20h14M7 16h.01',
+  'fc-rule': 'M2.5 8h19v8h-19zM6 8v3.5M9.5 8v2.5M13 8v3.5M16.5 8v2.5',
+  'fc-scope': 'M9 3h6v9H9zM10 12l1 4h2l1-4M12 16v2M6 21h12M9 6h6',
+  'fc-arm': 'M12 3v6M4 9h16M4 9v5M20 9v2M17 14a3 3 0 1 0 6 0 3 3 0 0 0-6 0zM20 17v3',
+  'fc-face': 'M10 2.5h4v9h-4zM4.5 11.5h15v5h-15zM4.5 16.5l2 3 2-3M15.5 16.5l2 3 2-3',
   'fc-plate': 'M3 15h11v4H3zM14 17h3a3 3 0 0 0 3-3V5.5M18 3.5h4M20 3.5v2',
 };
 // fills for a few icons (read as solid shapes)

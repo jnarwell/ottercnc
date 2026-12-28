@@ -60,7 +60,7 @@ def _lib_row(e: dict) -> dict:
     return {**row, "kind": e["kind"], "name": e["name"], "in_library": True,
             **{k: e[k] for k in ("stickout_mm", "coating", "tool_material", "count", "materials", "notes",
                                  "source", "measured", "holder", "helix_deg", "learn")},
-            "nominal_dia_mm": e["dia_mm"]}
+            "machines": e.get("machines"), "nominal_dia_mm": e["dia_mm"]}
 
 
 def attach_from_learn(path, session: dict) -> list[str]:
@@ -90,9 +90,14 @@ def _haas(app, machine: str | None) -> bool:
 
 
 def library_for(app, machine: str | None = None) -> list[dict]:
-    """The tools plans for this machine choose from: a Haas's control table, else the shop's shelf."""
+    """The tools plans for this machine choose from: a Haas's control table, else the shop's tools
+    less those kept for another machine."""
     from intent import toollib as TL
-    return TL.load_machine(app, machine) if _haas(app, machine) else TL.load(TL.path_for(app))
+    if _haas(app, machine):
+        return TL.load_machine(app, machine)
+    from studioapi import settings as S
+    known = {m["id"] for m in S.load(app)["machines"]}
+    return TL.for_machine(TL.load(TL.path_for(app)), machine, known)
 
 
 def listing(app, machine: str | None = None) -> dict:
@@ -107,7 +112,8 @@ def listing(app, machine: str | None = None) -> dict:
                 "source": TL.CONTROL_SRC}
     lib = TL.load(TL.path_for(app))
     keys = {e["key"] for e in lib}
-    rows = [_lib_row(e) for e in lib]
+    usable = {e["key"] for e in library_for(app, machine)}   # for_this: a plan for ?machine= may use it
+    rows = [{**_lib_row(e), "for_this": e["key"] in usable} for e in lib]
     rows += [{**describe(t), "in_library": False} for k, t in TL.CATALOG.items() if k not in keys]
     return {"tools": rows, "library": [e["key"] for e in lib], "kinds": list(TL.KINDS),
             "coatings": list(TL.COATINGS), "tool_materials": list(TL.TOOL_MATERIALS), "holders": list(TL.HOLDERS),

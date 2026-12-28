@@ -418,6 +418,9 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
       applyPose(st.pose === 'follow' ? 'follow' : 'iso', true);
     },
     get kind() { return dims.kind; },
+    /** the axis whose jog moves the table, not the tool ('Y' on a 3018 or Nomad 3), else null: the jog
+     *  pad can draw that arrow the way the table goes (G-code signs never change) */
+    get movingTable() { return dims.movingTable || null; },
     get machine() { return machine; },
     setGhost(p) {
       st.ghost = p ? p.slice() : null;
@@ -441,6 +444,8 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
       st.dirty = true;
     },
     get layers() { return st.layers; },
+    /** where the drawn machine's tool tip stands, machine mm (null before the first reading) */
+    get live() { return st.live; },
     setFixtures(fx) {
       st.fixtures = fx;
       clampsModel.set(fx && fx.clamps, fx && fx.plateZ, fx && fx.warned);

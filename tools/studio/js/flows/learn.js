@@ -172,9 +172,12 @@ export function learnPages(t, env) {
       return pages;
     }
   }
+  // on the simulator: said before anything runs, not only at the end
+  if (env.hint && !env.resume) pages.push({ id: 'practice', title: 'This is a practice run', line: 'It runs on the simulator, so nothing it reads is saved.',
+    when: s => !s.skipped && !s.lacks, visual: { icon: 'fl-info' }, next: 'Start practice' });
   if (env.other) page({ id: 'other', title: 'Another test is still open', line: `${env.other} is not finished; starting this one ends it, and nothing from it is saved.`, visual: { icon: 'fl-info' }, action: { kind: 'confirm', ok: 'End it' } });
 
-  // 1. equipment: only what the shop does not have yet (Equipment on hand is the one list)
+  // 1. equipment: only what the shop does not have yet (Tools and gauges is the one list)
   const missing = (t.equipment || []).filter(e => !ALWAYS_THERE.has(e.id) && !env.owned.has(e.id));
   if (missing.length && env.resume !== 'readings') {
     pages.push({ id: 'need', title: missing.length === 1 ? `Do you have ${article(missing[0].label)}?` : 'Do you have these?',
@@ -417,7 +420,12 @@ function readingsPages(t, env, page, A, skip) {
 }
 
 const SAVE_IS_THE_PERSONS = 'saving a test result to the machine profile (or not) is the person\'s call: they press it in OtterCNC';
-function resultPages(t) {
+function resultPages(t, env) {
+  // the simulator's numbers are its own settings read back: shown, never kept as this machine's
+  if (env && env.hint) return [{ id: 'result', title: 'Practice run finished', line: 'These numbers come from the simulator, not your machine, so nothing is saved.', when: s => !s.skipped && !s.lacks && !!s.rows && s.rows.length > 0,
+    visual: { icon: 'fl-checkmark-circle-filled' }, next: 'Done', noBack: true, human: SAVE_IS_THE_PERSONS, body: { type: 'review', rows: s => s.rows || [] }, onNext: s => { s.reject = true; } },
+  { id: 'same', title: 'Practice run finished', line: 'This ran on the simulator, so nothing is saved.', when: s => !s.skipped && !s.lacks && !!s.rows && s.rows.length === 0,
+    visual: { icon: 'fl-checkmark-circle-filled' }, next: 'Done', noBack: true, human: SAVE_IS_THE_PERSONS, onNext: s => { s.reject = true; } }];
   return [{ id: 'result', title: 'Here is what OtterCNC measured', line: 'Save it to the machine\'s profile; plans use it from now on.', when: s => !s.skipped && !s.lacks && !!s.rows && s.rows.length > 0,
     visual: { icon: 'fl-checkmark-circle-filled' }, next: 'Save', noBack: true, human: SAVE_IS_THE_PERSONS, body: { type: 'review', rows: s => s.rows || [] }, later: { label: 'Don\'t Save', set: { reject: true } } },
   { id: 'same', title: 'Nothing changed', line: 'The machine matches its profile. The test is marked done.', when: s => !s.skipped && !s.lacks && !!s.rows && s.rows.length === 0,

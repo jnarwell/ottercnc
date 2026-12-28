@@ -725,7 +725,10 @@ def make_handler(app: App):
             if path.startswith("/studio/"):  # Studio (tools/studio/): static files only, same rules as /twin/
                 from urllib.parse import unquote
                 try:
-                    body, ctype = static_file(STUDIO_DIR, unquote(path[len("/studio/"):]))
+                    rel = unquote(path[len("/studio/"):])
+                    # the fonts the letters are cut from (cam/fonts), so the part view draws the same letters
+                    body, ctype = (static_file(HERE / "cam" / "fonts", rel[len("fonts/"):]) if rel.startswith("fonts/")
+                                   else static_file(STUDIO_DIR, rel))
                     self._page(body) if ctype.startswith("text/html") else self._send(200, body, ctype)
                 except (FileNotFoundError, OSError):
                     self._json(404, {"error": "not found"})

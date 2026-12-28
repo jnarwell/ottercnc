@@ -126,9 +126,17 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
     style = b.get("style", "engrave")
     if style not in ("engrave", "vcarve"):
         raise DraftError("text.style: engrave or vcarve")
-    g = {"text": s, "cap_height": hh, "x": x, "y": y, **({"angle": 90} if style == "vcarve" else {})}
+    g = {"text": s, "cap_height": hh, "x": x, "y": y, "font": _font(b.get("font", "sans")),
+         **({"angle": 90} if style == "vcarve" else {})}
     dep = _depth(doc, b.get("depth", 0.3 if style == "engrave" else 2.0))
     return feature(style, name or f"Text {s[:20]}", g, dep, "cosmetic", by)
+
+
+def _font(v) -> str:
+    from cam.geom import FONTS
+    if v not in FONTS:
+        raise DraftError(f"text.font: one of {', '.join(FONTS)}")
+    return v
 
 
 def _updated(doc: dict, f: dict, b: dict) -> dict:
@@ -161,6 +169,8 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
             g["text"] = b["text"]
         if "height" in b:
             g["cap_height"] = _num(b["height"], "text height", 0.5, 500, True)
+        if "font" in b:
+            g["font"] = _font(b["font"])
     if "rect" in b:
         if "rect" not in g and "polygon" not in g:
             raise DraftError(f"{f['name']} has no rectangle to resize")

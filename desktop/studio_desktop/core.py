@@ -305,7 +305,7 @@ class Controller:
             return found, {"result": "offer", "version": self.updater.label() or found.version}
         if err is not None:
             return None, {"result": "error", "title": "Couldn't check for updates",
-                          "text": f"ottercnc.org did not answer ({err}). Try again when online."}
+                          "text": "ottercnc.org could not be reached. Check your internet connection, then try again."}
         if not update._VERSION.match(str(cur.get("version"))):
             return None, {"result": "source", "title": "Run from source",
                           "text": "This copy of OtterCNC runs from source: update it with git."}
@@ -466,8 +466,9 @@ class Controller:
             term = self.smoke_terminal()
             picked = self.smoke_picked_sim()
             stays = self.smoke_awake()
+            solver = self.smoke_solver()
             self.smoke_result(True, f"health ok, page ready in {t_page:.1f} s, ws {state.get('ws')}, "
-                                    f"terminal {term}, {picked}, {stays}")
+                                    f"terminal {term}, {picked}, {stays}, {solver}")
         except Exception as exc:
             self.smoke_result(False, repr(exc))
         self.shell.on_ui(self.shell.request_quit)
@@ -482,6 +483,20 @@ class Controller:
         a.off()
         assert held or sys.platform not in ("darwin", "win32"), "could not keep the computer awake"
         return "stays awake for a job" if held else "no way to stay awake here"
+
+    def smoke_solver(self) -> str:
+        """A plan solved in its own process by this executable (tools/intent/worker.py). The app falls back
+        to the server's process without a word on screen, only slower, so nobody would report it."""
+        from intent import api, worker
+        spec, prof = api._load({
+            "name": "smoke", "stock": {"x": 60, "y": 40, "z": 6, "material": "6061"}, "tools": ["201"],
+            "machine": "shapeoko-4xl", "features": [
+                {"id": "a", "kind": "pocket", "geometry": {"rect": [15, 10, 45, 30]}, "depth": 2,
+                 "intent": {"tolerance_mm": 0.11}}]}, None)
+        t0 = time.time()
+        plan, _ = worker.solve(spec, prof)   # WorkerFailed here fails the smoke test
+        assert plan.jobs, "the solver's process returned a plan with no jobs"
+        return f"planned in its own process in {time.time() - t0:.1f} s"
 
     def smoke_picked_sim(self) -> str:
         """The setup picker's path in the packaged app: the simulator built as the X-Carve Pro 4x4,

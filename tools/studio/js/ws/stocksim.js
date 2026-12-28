@@ -14,7 +14,8 @@ export function createHeightmap(sx, sy, depth, cellHint = 0.5) {
 }
 export function resetHeightmap(hm) { hm.h.fill(0); hm.upTo = 0; hm.version++; }
 
-function stamp(hm, x, y, z, r) {
+function stamp(hm, x, y, z, r, vee) {
+  if (vee > 0) r = Math.min(r, -z * vee);   // a V-bit cuts only as wide as it is deep
   const { cell, nx, ny, h } = hm;
   const i0 = Math.max(0, Math.floor((x - r) / cell)), i1 = Math.min(nx - 1, Math.ceil((x + r) / cell));
   const j0 = Math.max(0, Math.floor((y - r) / cell)), j1 = Math.min(ny - 1, Math.ceil((y + r) / cell));
@@ -26,14 +27,16 @@ function stamp(hm, x, y, z, r) {
       const dx = i * cell - x;
       if (dx * dx + dy * dy > r2) continue;
       const k = j * nx + i;
-      if (z < h[k]) { h[k] = z; hit = true; }
+      const c = vee > 0 ? z + Math.sqrt(dx * dx + dy * dy) / vee : z;
+      if (c < h[k]) { h[k] = c; hit = true; }
     }
   }
   return hit;
 }
 
-/** carve the moves from point index hm.upTo to `to` (exclusive end point index) with a flat tool */
-export function carveTo(hm, pts, to, r) {
+/** carve the moves from point index hm.upTo to `to` (exclusive end point index) with a flat tool,
+ *  or a V-bit when vee (half-width per mm of depth) is given */
+export function carveTo(hm, pts, to, r, vee = 0) {
   let changed = false;
   for (let i = Math.max(1, hm.upTo); i <= Math.min(to, pts.length - 1); i++) {
     const a = pts[i - 1], b = pts[i];
@@ -44,7 +47,7 @@ export function carveTo(hm, pts, to, r) {
       const t = k / n;
       const z = a[2] + (b[2] - a[2]) * t;
       if (z >= 0) continue;
-      if (stamp(hm, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.max(z, -hm.depth), r)) changed = true;
+      if (stamp(hm, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.max(z, -hm.depth), r, vee)) changed = true;
     }
   }
   hm.upTo = Math.max(hm.upTo, Math.min(to, pts.length - 1) + 1);

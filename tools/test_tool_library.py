@@ -118,3 +118,18 @@ def test_http_library_and_the_solve_flag(tmp_path):
 def _catalog_back():
     yield
     TL.sync([])  # library tools and measured diameters out of the shared catalog
+
+
+def test_a_tool_kept_for_one_machine(tmp_path):
+    """General or per machine is a mark on the one list: a tool kept for a router is not offered to
+    another, and is the shop's again when that machine is gone."""
+    p = tmp_path / "t.json"
+    TL.update(p, "102", {"machines": ["shapeoko"]})
+    lib = TL.load(p)
+    keys = lambda m, known: {t["key"] for t in TL.for_machine(lib, m, known)}  # noqa: E731
+    assert "102" in keys("shapeoko", {"shapeoko", "nomad"})
+    assert "102" not in keys("nomad", {"shapeoko", "nomad"})
+    assert "102" in keys("nomad", {"nomad"})
+    assert "102" in {t["key"] for t in TL.for_machine(lib, None)}
+    with pytest.raises(TL.ToolLibError):
+        TL.update(p, "102", {"machines": "shapeoko"})

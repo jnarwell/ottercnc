@@ -244,3 +244,19 @@ def test_clear_downloads(tmp_path):
     (tmp_path / "jobs").mkdir()
     update.clear_downloads(tmp_path)
     assert not (tmp_path / "updates").exists() and (tmp_path / "jobs").exists()
+
+
+def test_one_dropped_connection_is_tried_again(feed, monkeypatch):
+    """Jamie, build 38: a check failed once with a garbled TLS answer and the next one worked."""
+    import ssl
+    feed.serve({"version": "9.0"})
+    real, calls = update._get, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")
+        return real(*a, **k)
+    monkeypatch.setattr(update, "_get", flaky)
+    monkeypatch.setattr(update, "RETRY_S", 0)
+    assert update.check(CURRENT, feed.url).version == "9.0" and len(calls) == 2

@@ -193,3 +193,37 @@ def test_api_lists_and_errors(router):
         api.get_profile("nope", router)
     st = api.programme_state("r1", router)
     assert st["next"]["id"] == "controller-settings"
+
+
+def _reviewing(root):
+    _done(root, "r1", "controller-settings")
+    _to_setup_done(root, "r1", "lost-motion-y")
+    PG.step("r1", root=root)
+    PG.approve("r1", "Jamie", True, root)
+    PG.submit("r1", {"summaries": REV}, root)
+
+
+def _http_reject(root, *, simulated, own_copy=True):
+    from types import SimpleNamespace
+    bench = SimpleNamespace(hint=lambda: {"note": "simulated"}) if simulated else None
+    app = SimpleNamespace(machines_root=root if own_copy else None, sim_bench=bench)
+    code, out = api.handle(app, "POST", "/api/learn/r1/reject", {}, {"by": "Jamie"}, None)
+    assert code == 200, out
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+def test_a_practice_run_unlocks_what_waits_for_it_and_keeps_nothing(router, simulated):
+    """On the simulator nothing is saved, so without this no test after the first could ever be practised.
+    Turning a result down on a real machine still leaves the next test waiting."""
+    from learn import calibrated
+    _reviewing(router)
+    st = PG.load_state("r1", router)
+    before, n = P.load_profile("r1", router), len(P.read_history("r1", router))
+    waits = next(t for t in catalog.for_kind("router", "Grbl 1.1f") if "lost-motion-y" in t.prereqs)
+    assert "lost-motion-y" in PG._prereq_ok(st, waits, None)
+    _http_reject(router, simulated=simulated)
+    st = PG.load_state("r1", router)
+    assert PG.test_status(st, catalog.get("lost-motion-y")) == ("practised" if simulated else "never")
+    assert ("lost-motion-y" in PG._prereq_ok(st, waits, None)) is (not simulated)
+    assert P.load_profile("r1", router) == before and len(P.read_history("r1", router)) == n
+    assert calibrated.router_why("r1", router)   # practice is never a calibration

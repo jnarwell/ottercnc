@@ -17,7 +17,6 @@ import { haasCard } from './machine_haas.js';
 import { keyWords, plainNote, fmtVal } from '../core/humane.js';
 import { planView, planList, historyRows, shownParam as shownParamOf } from './machines_plan.js';
 import { openLearnTest, prettyKey as learnKey } from '../flows/learn.js';
-import { SHOP, shopFrom } from '../flows/firstrun.js';
 
 const GROUPS = [
   ['Motion', /^(lost_motion|steps_per_mm|backlash|repeat|max_rate|accel|runner|travel)/], ['Stiffness', /^(stiffness|deflection)/],
@@ -40,7 +39,7 @@ export function machinesView(app) {
   const avail = () => app.available('learn');
   const notHere = () => (avail() === false ? app.NOT_HERE('learn') : '');
   const mid = () => st.machine;
-  const tools = toolLibrary(app, { paint: () => paint(), onBack: () => { st.view = 'programme'; paint(); } });
+  const tools = toolLibrary(app, { machine: () => st.machine, paint: () => paint(), onBack: () => { st.view = 'programme'; paint(); } });
   const haasInfo = {};
 
   // ---------------------------------------------------------------- data
@@ -89,7 +88,7 @@ export function machinesView(app) {
     { id: 'studio.machines.import', ws: W, label: 'Import a machine profile file…', short: 'Import', icon: 'import', run: () => importFile() },
     { id: 'studio.machines.export', ws: W, label: 'Export this machine\'s profile file', short: 'Export', icon: 'export', enabled: () => (st.machine ? '' : 'Select a machine'), run: () => exportFile() },
     { id: 'studio.machines.library', ws: W, label: 'Machine presets', short: 'Presets', icon: 'template', run: () => { st.view = 'library'; loadLibrary(); paint(); } },
-    { id: 'studio.machines.tools', ws: W, label: 'Tool library', short: 'Tools', icon: 'tool', run: () => showTools() },
+    { id: 'studio.machines.tools', ws: W, label: 'Tools and gauges', short: 'Tools', icon: 'tool', run: () => showTools() },
     { id: 'studio.machines.importurl', ws: W, label: 'Import a machine profile from a URL…', short: 'From URL', icon: 'import', run: () => importFromUrl(app, added => { st.machine = added; st.view = 'programme'; load(); }) },
     { id: 'studio.machines.bundle', ws: W, label: 'Export every machine and the tool library (bundle)', short: 'Bundle', icon: 'export', enabled: () => ((app.settings().machines || []).length ? '' : 'Add a machine first'), run: () => exportBundle(app) },
   );
@@ -160,12 +159,14 @@ export function machinesView(app) {
         const r = h('button', { class: `mrow${m.id === st.machine ? ' on' : ''}`, type: 'button', 'data-machine': m.id },
           icon('machine', 16), h('span', { class: 'mt' }, h('b', {}, m.name), h('small', { class: 'muted' }, CONN[m.connection.kind] || m.connection.kind)),
           m.id === app.settings().active_machine ? h('span', { class: 'badge ok', 'data-tip': 'Control drives this machine' }, 'active') : null);
-        r.addEventListener('click', () => { st.machine = m.id; st.sel = null; st.view = 'programme'; load(); });
+        const open = () => { st.machine = m.id; st.sel = null; st.view = 'programme'; load(); };
+        r.addEventListener('click', open);
+        r.addEventListener('contextmenu', e => { e.preventDefault(); if (st.machine !== m.id) open(); paintList(); menu(machineMenu(m), null, { at: [e.clientX, e.clientY] }); });
         return r;
       }) : h('div', { class: 'empty' }, 'No machines yet.'),
       h('div', { class: 'mactions' },
         button('Add a machine', { icon: 'plus', kind: 'primary', onClick: () => app.openAddMachine() }),
-        button('Tool library', { icon: 'tool', kind: st.view === 'tools' ? 'primary' : '', onClick: () => C.run('studio.machines.tools') }),
+        button('Tools and gauges', { icon: 'tool', kind: st.view === 'tools' ? 'primary' : '', onClick: () => C.run('studio.machines.tools') }),
         mine.length ? button('Export bundle', { icon: 'export', onClick: () => C.run('studio.machines.bundle') }) : null)));
   }
 
@@ -174,7 +175,6 @@ export function machinesView(app) {
     if (app.getState().ws !== W) return;
     const host = $('inspector');
     const pr = st.profile;
-    if (st.view === 'tools') { host.replaceChildren(tools.inspector()); return; }
     if (!pr) { host.replaceChildren(h('div', { class: 'empty' }, notHere() || st.err || 'Loading the profile…')); return; }
     const k = st.sel;
     if (!k || !pr.params[k]) {
@@ -231,7 +231,7 @@ export function machinesView(app) {
     if (!st.programme) { c.replaceChildren(h('div', { class: 'center-pane' }, h('p', { class: 'lead' }, st.err || 'Loading…'))); return; }
     let body;
     try {
-      body = st.view === 'plan' && st.plan ? plan() : st.view === 'tests' ? library() : st.view === 'equipment' ? equipment() : programme();
+      body = st.view === 'plan' && st.plan ? plan() : st.view === 'tests' ? library() : programme();
     } catch (err) {
       // a screen that cannot be drawn never strands the session (hunt B4): say so, keep Abort working
       console.error('machines view', err);
@@ -251,7 +251,7 @@ export function machinesView(app) {
         t.cuts_metal ? h('span', { class: 'badge warn' }, 'cuts metal') : null,
         t.sim_ok ? h('span', { class: 'badge', 'data-tip': 'The simulator can run this test end to end' }, 'runs in the simulator')
           : t.moves || t.run === 'gauge' ? h('span', { class: 'badge warn', 'data-tip': 'The simulator only checks its plan: the run needs the real machine and instrument' }, `needs the real ${instrumentWord(t)}`) : null,
-        h('span', { class: `badge ${status === 'done' ? 'ok' : status === 'failed' ? 'bad' : ''}` }, status === 'never' ? 'not run' : status),
+        h('span', { class: `badge ${status === 'done' ? 'ok' : status === 'failed' ? 'bad' : ''}` }, status === 'never' ? 'not run' : status === 'practised' ? 'practice run done' : status),
         blocked.length ? h('span', { class: 'badge' }, `runs after ${blocked.map(blockWord).join(", ")}`) : null),
       rec ? h('div', { class: 'td' }, `Value ${fmt(rec.value, 2)} · cost ${fmt(rec.cost, 2)}`) : null);
     if (blocked.length) {   // a blocked test reads as waiting, and starts what it waits for (hunt2 learn minor 10)
@@ -286,14 +286,14 @@ export function machinesView(app) {
       : meas === ps.length ? 'Every value measured'
         : `Measured: ${groupsMeasured.join(', ').toLowerCase()}`;
     const conn = mine ? [CONN[mine.connection.kind] || '', mine.connection.port || '', mine.connection.host || ''].filter(Boolean).join(' ') : '';
-    const more = h('button', { class: 'ib', type: 'button', 'aria-label': 'More for this machine', 'data-tip': 'Export, remove', onclick: e => menu([{ label: 'Export profile', icon: 'export', run: exportFile }, { label: 'Remove this machine…', icon: 'close', run: removeMachine }], e.currentTarget, { align: 'right' }) }, icon('more', 16));
+    const more = h('button', { class: 'ib boxed', type: 'button', 'aria-label': 'More for this machine', 'data-tip': 'Rename, export, remove', onclick: e => menu(mine ? machineMenu(mine) : [{ label: 'Export profile', icon: 'export', run: exportFile }], e.currentTarget, { align: 'right' }) }, icon('more', 16));
     return h('div', { class: 'mpage' },
       h('div', { class: 'msum card' },
-        h('div', { class: 'row between' }, h('h2', {}, caps ? caps.name : st.machine),
-          h('div', { class: 'row' }, isActive ? null : button('Use in Control', { icon: 'control', onClick: async () => { await app.saveSettings({ active_machine: st.machine }); paintList(); paint(); } }),
+        h('div', { class: 'row between' }, h('h2', {}, mine ? mine.name : caps ? caps.name : st.machine),
+          h('div', { class: 'row' }, isActive ? null : button('Use in Control', { icon: 'control', onClick: () => useMachine(st.machine) }),
             mine && st.conf && (st.conf.configurable || []).length ? button('Change configuration', { icon: 'setup', kind: 'ghost', tip: 'Its size, spindle and add-ons: travel and spindle limits follow', onClick: () => changeConfiguration() }) : null,
             mine ? button('Get more from this machine', { icon: 'wizard', kind: 'ghost', tip: 'What this controller offers, what is turned off, and how to turn it on', onClick: () => app.openGetMore({ machine: st.machine }) }) : null, more)),
-        h('div', { class: 'note' }, [caps && caps.kind, caps && (caps.controller || 'controller not set'), conn].filter(Boolean).join(' · ')),
+        h('div', { class: 'note' }, [mine && caps && caps.name !== mine.name ? caps.name : null, caps && caps.kind, caps && (caps.controller || 'controller not set'), conn].filter(Boolean).join(' · ')),
         st.conf && (st.conf.summary || []).length ? h('div', { class: 'note', 'data-config': '' }, st.conf.summary.map(r => r.value).filter(v => v && v !== 'None').join(' · ')) : null,
         h('p', { class: 'cando' }, canDo),
         h('div', { class: 'covm', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(ps.length), 'aria-valuenow': String(meas), 'aria-label': 'Values measured' },
@@ -302,7 +302,7 @@ export function machinesView(app) {
       open() ? h('div', { class: 'card warn' }, h('div', { class: 'row between' }, h('span', {}, `Test in progress: ${(testOf(st.session.test_id) || {}).title || 'a test'}`),
         h('div', { class: 'row' }, button('Continue', { icon: 'wizard', kind: 'primary', onClick: () => startTest(st.session.test_id) }), button('Abort', { icon: 'close', kind: 'ghost', onClick: abortSession })))) : null,
       h('div', { class: 'row between subrow' }, h('h3', { class: 'subh' }, `Your plan${goals.length ? ` for ${goals.join(', ')}` : ''}`),
-        h('div', { class: 'row' }, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }), button('Equipment on hand', { icon: 'measure', kind: 'ghost', onClick: () => { st.view = 'equipment'; paint(); } }))),
+        h('div', { class: 'row' }, button('All tests', { icon: 'library', kind: 'ghost', onClick: () => { st.view = 'tests'; paint(); } }))),
       st.plan ? planList(st.plan, planActions()) : h('div', { class: 'empty' }, 'Nothing left to measure for this machine kind.'),
       capsSummary(ps) ? h('h3', { class: 'subh' }, 'What it can do now') : null,
       capsSummary(ps),
@@ -357,10 +357,32 @@ export function machinesView(app) {
   }
   function testTitle(id) { const t = testOf(id); return t ? t.title : keyWords(id); }
   function equipName(id) { const e = st.catalog && (st.catalog.equipment || []).find(x => x.id === id); return e ? e.label : keyWords(id).toLowerCase(); }
-  async function removeMachine() {
-    const m = (app.settings().machines || []).find(x => x.id === st.machine);
-    if (!(await modal({ title: `Remove ${m ? m.name : st.machine} from your machines?`, body: 'Its profile file stays on disk (Import brings it back). Control stops offering it.', ok: 'Remove', danger: true }))) return;
-    const r = await app.post(`/api/studio/machines/${st.machine}/remove`, {});
+  /** the same list from a right-click on the card and from the ... button */
+  function machineMenu(m) {
+    const active = app.settings().active_machine === m.id;
+    return [
+      { label: 'Use in Control', icon: 'control', disabled: active ? 'Control already uses it' : '', run: () => useMachine(m.id) },
+      { label: 'Rename…', icon: 'text', run: () => renameMachine(m) },
+      { label: 'Export profile', icon: 'export', run: exportFile },
+      { sep: true },
+      { label: 'Remove…', icon: 'close', run: () => removeMachine(m.id) },
+    ];
+  }
+  async function useMachine(id) { await app.saveSettings({ active_machine: id }); paintList(); paint(); }
+  async function renameMachine(m) {
+    const inp = h('input', { class: 'search', type: 'text', value: m.name, maxlength: '60', 'aria-label': 'Name', style: { width: '100%' } });
+    requestAnimationFrame(() => inp.select());
+    if (!(await modal({ title: `Rename ${m.name}`, body: inp, ok: 'Rename' }))) return;
+    const name = inp.value.trim();
+    if (!name || name === m.name) return;
+    if ((app.settings().machines || []).some(x => x.id !== m.id && x.name === name)) { toast(`${name} is already the name of another machine`, 'bad', { title: 'Rename' }); return; }
+    await app.saveSettings({ machines: (app.settings().machines || []).map(x => (x.id === m.id ? { ...x, name } : x)) });
+    paintList(); paint(); app.shell.paintMachines(app.getState());
+  }
+  async function removeMachine(id = st.machine) {
+    const m = (app.settings().machines || []).find(x => x.id === id);
+    if (!(await modal({ title: `Remove ${m ? m.name : id} from your machines?`, body: 'Its profile file stays on disk (Import brings it back). Control stops offering it.', ok: 'Remove', danger: true }))) return;
+    const r = await app.post(`/api/studio/machines/${id}/remove`, {});
     if (r.ok) { app.set({ settings: r.data }); st.machine = null; load(); paintList(); app.shell.paintMachines(app.getState()); }
   }
   function library() {
@@ -381,37 +403,6 @@ export function machinesView(app) {
       })),
       h('div', { class: 'row', style: { marginTop: '12px' } }, button('Import a profile file…', { icon: 'import', onClick: importFile }), button('Import from a URL…', { icon: 'import', onClick: () => C.run('studio.machines.importurl') })));
   }
-  /** the shop page of first run, again: the same tiles, the same two stores (equipment list and
-   *  tool shelf). One tap toggles one thing; a mill's cutters are the ones in its control. */
-  function equipment() {
-    const owned = new Set(app.settings().equipment || []);   // the one list (first run writes it, tests add to it)
-    const mill = ((st.page && st.page.capabilities) || {}).kind === 'mill';
-    const tiles = SHOP.filter(o => !(mill && o.cutter));
-    const on = new Set(shopFrom([...owned], st.shelf || []));
-    const toggle = async o => {
-      const now = !on.has(o.value);
-      if (o.eq) {
-        const next = now ? [...owned, o.eq] : [...owned].filter(x => x !== o.eq);
-        await app.saveSettings({ equipment: next });
-        load();
-      }
-      if (o.tool && !mill) {
-        const r = await app.post('/api/tools/shelf', now ? { add: [o.tool] } : { remove: [o.tool] });
-        if (!r.ok) { app.refuse('the tool shelf', r.error); return; }
-        st.shelf = r.data.library; paint();
-      }
-    };
-    if (st.shelf == null && !mill) app.get('/api/tools').then(r => { st.shelf = r.ok ? r.data.library : []; paint(); });
-    return h('div', {}, h('h2', {}, 'Equipment on hand'), h('p', { class: 'lead' }, 'The cutters and gauges you have; plans and tests use only these.'),
-      button('Back to the machine', { icon: 'machine', onClick: () => { st.view = 'programme'; paint(); } }),
-      h('div', { class: 'eqtiles' }, tiles.map(o => {
-        const t = h('button', { class: 'eqtile', type: 'button', 'aria-pressed': String(on.has(o.value)), 'data-value': o.value, disabled: st.busy || null },
-          icon(o.icon, 28), h('b', {}, o.title));
-        t.addEventListener('click', () => toggle(o));
-        return t;
-      })));
-  }
-
   function paint() {
     if (app.getState().ws !== W) return;
     for (const fn of [paintList, paintCentre, paintInspector]) {
@@ -429,7 +420,6 @@ export function machinesView(app) {
     startTest, state: st, showTools,
     select(id) { st.machine = id; st.view = 'programme'; planShown.delete(id); load(); },
     current: () => st.machine,
-    dockTabs: () => (app.terminal ? [app.terminal.tab()] : []),   // the person's Claude Code is here too
     paletteItems: () => (st.catalog ? st.catalog.tests.map(t => ({ label: `Learn: ${t.title}`, sub: `${t.minutes} min · ${t.measures.length} values`, icon: 'learn', run: () => startTest(t.id) })) : []),
   };
 }

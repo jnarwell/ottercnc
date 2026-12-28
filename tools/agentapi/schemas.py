@@ -58,6 +58,7 @@ class Geometry(_Strict):
     paths: list[list[XY]] | None = Field(None, description="open or closed polylines for engrave/chamfer")
     text: str | None = Field(None, min_length=1, max_length=200)
     cap_height: float | None = Field(None, ge=0.5, le=500)
+    font: Literal["sans", "serif", "typewriter", "condensed", "handwritten"] | None = None
     x: float | None = Field(None, description="text origin X")
     y: float | None = Field(None, description="text origin Y")
 

@@ -101,7 +101,7 @@ def test_every_configuration_resolves_to_a_valid_sourced_profile(f):
         for fct in r["facts"]:
             assert "https://" in fct["source"], (ch, fct)
         n += 1
-    assert n >= 2
+    assert n >= (1 if f.stem == "nomad-3" else 2)   # the Nomad 3 comes in one size: only its add-ons are asked
 
 
 @pytest.mark.parametrize("f", CONFIGURED, ids=lambda f: f.stem)
@@ -171,3 +171,14 @@ def test_the_library_lists_each_model_by_its_model_name():
     assert rows["shapeoko-4-xl"]["model"] == "Shapeoko 4"
     assert rows["haas-vf-2"]["configure"]["axes"][0]["options"][0]["value"] == "vf-1"
     assert all("params" not in o for a in rows["shapeoko-4-xl"]["configure"]["axes"] for o in a["options"])
+
+
+def test_a_one_size_machine_asks_only_about_its_add_ons():
+    """The Nomad 3 has one size and a built-in spindle: setup skips those pages (one option each) and
+    offers the BitSetter and BitZero V2 it ships with, both already ticked."""
+    d = json.loads((PR.LIBRARY / "nomad-3.json").read_text())
+    axes = {a["key"]: a for a in CF.axes_of(d)}
+    assert len(axes["size"]["options"]) == 1 and "spindle" not in axes
+    assert axes["addons"]["default"] == ["bitsetter", "bitzero"]
+    probes = {o["value"]: o.get("probe") for o in axes["addons"]["options"]}
+    assert probes == {"bitsetter": "bitsetter", "bitzero": "touch-plate", "none": None}

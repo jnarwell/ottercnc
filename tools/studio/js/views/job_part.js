@@ -7,7 +7,7 @@ import { button, field } from '../ui/components.js';
 import { toast, menu, modal } from '../ui/overlay.js';
 import { MATTERS, jobNameFrom } from './part_import.js';
 import { draftFromDrawing, draftFromSTL, looksInches, meshSize } from './file_draft.js';
-import { MATERIALS, outline } from '../ws/doc.js';
+import { MATERIALS, outline, fontOf } from '../ws/doc.js';
 import { addMenu, featureInspector, lenStepper } from './part_edit.js';
 import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
 
@@ -81,9 +81,25 @@ export function partStep(app, job) {
   }
   // the material the person picked, or none: a part never gets a material nobody chose
   const matSpec = () => { const m = job.doc().job.material; return MATERIALS.some(x => x.value === m) ? { material: m } : {}; };
+  /** one job per file: the first goes into this job while it is empty, each other opens its own.
+   *  A file dropped on a job that already has a part never replaces it (Jamie, build 38). */
+  async function importFiles(files) {
+    const parts = files.filter(f => /\.(step|stp|dxf|svg|stl)$/i.test(f.name));
+    if (!parts.length) { toast(`${files[0].name}: OtterCNC reads STEP, DXF, SVG and STL`, 'bad', { title: 'Import' }); return; }
+    const empty = () => { const d = job.doc(); return !!d && !d.setups.some(s => (s.features || []).length); };
+    for (const f of parts) {
+      if (!app.getState().ws.startsWith('job:') || !empty()) {
+        const was = app.getState().ws;
+        await app.newJob();
+        for (let i = 0; i < 60 && !(app.getState().ws !== was && empty()); i++) await new Promise(r => setTimeout(r, 50));
+        if (app.getState().ws === was || !empty()) return;   // no more tabs: app.newJob said so
+      }
+      await importFile(f);
+    }
+  }
   function pick() {
-    const inp = h('input', { type: 'file', accept: '.step,.stp,.dxf,.svg,.stl', style: { display: 'none' } });
-    inp.addEventListener('change', () => { if (inp.files[0]) importFile(inp.files[0]); inp.remove(); });
+    const inp = h('input', { type: 'file', multiple: true, accept: '.step,.stp,.dxf,.svg,.stl', style: { display: 'none' } });
+    inp.addEventListener('change', () => { if (inp.files.length) importFiles([...inp.files]); inp.remove(); });
     document.body.append(inp); inp.click();
   }
 
@@ -94,15 +110,17 @@ export function partStep(app, job) {
       step ? null : h('small', { class: 'muted' }, stepWhy(app)));
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+    drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); if (e.dataTransfer.files.length) importFiles([...e.dataTransfer.files]); });
     const fm = form();
-    const plate = h('div', { class: 'card simplepart' }, h('b', {}, 'Or start from a plate'),
-      h('div', { class: 'row wrap' },
-        field('Width', lenStepper(app, { value: fm.w, step: 1, min: 1, max: 2000, digits: 1, label: 'Width', onChange: v => { fm.w = v; fm.touched = true; } })),
-        field('Depth', lenStepper(app, { value: fm.hgt, step: 1, min: 1, max: 2000, digits: 1, label: 'Depth', onChange: v => { fm.hgt = v; fm.touched = true; } })),
-        field('Thickness', lenStepper(app, { value: fm.thickness, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { fm.thickness = v; fm.touched = true; } })),
-        button('Make the plate', { icon: 'rect', onClick: async () => { const { thickness, w, hgt } = fm; if (await job.draft({ thickness, ...matSpec(), outline: { rect: [w, hgt] } }, `plate ${sizeText([w, hgt, thickness], app.units(), 1)}`)) job.paint(); } })),
-      h('small', { class: 'muted' }, 'Then add holes, pockets, slots, profiles and text to it, and set each one\'s size and depth.'));
+    // the plate drawn to its own proportions, so the three numbers are seen as they are typed
+    const pic = h('div', { class: 'platepic', 'aria-hidden': 'true' });
+    const draw = () => pic.replaceChildren(platePicture(fm.w, fm.hgt, fm.thickness));
+    const size = (label, key, o) => field(label, lenStepper(app, { value: fm[key], width: '100%', label, max: 2000, ...o, onChange: v => { fm[key] = v; fm.touched = true; draw(); } }));
+    draw();
+    const plate = h('div', { class: 'card simplepart' }, h('b', {}, 'Start from a plate'), pic,
+      h('div', { class: 'platesizes' }, size('Width', 'w', { step: 1, min: 1, digits: 1 }), size('Depth', 'hgt', { step: 1, min: 1, digits: 1 }),
+        size('Thickness', 'thickness', { step: 0.5, min: 0.5, max: 100, digits: 2 })),
+      button('Make the plate', { icon: 'rect', onClick: async () => { const { thickness, w, hgt } = fm; if (await job.draft({ thickness, ...matSpec(), outline: { rect: [w, hgt] } }, `plate ${sizeText([w, hgt, thickness], app.units(), 1)}`)) job.paint(); } }));
     const busy = busyBy.get(jobKey());
     return h('div', { class: 'partempty' }, busy ? h('div', { class: 'card' }, busy) : drop, plate);
   }
@@ -126,7 +144,7 @@ export function partStep(app, job) {
       else if (g.cx != null) el = svg('circle', { cx: tx(g.cx), cy: ty(g.cy), r: g.dia / 2 });
       else if (g.a && g.width > 0) el = svg('polygon', { points: outline(f)[0].map(p => `${tx(p[0])},${ty(p[1])}`).join(' ') }); // a slot of a drawn width
       else if (g.a) el = svg('line', { x1: tx(g.a[0]), y1: ty(g.a[1]), x2: tx(g.b[0]), y2: ty(g.b[1]) });
-      else if (g.text) { el = svg('text', { x: tx(g.x || 0), y: ty(g.y || 0), 'font-size': g.cap_height || 6 }); el.textContent = g.text; }
+      else if (g.text) { el = svg('text', { x: tx(g.x || 0), y: ty(g.y || 0), 'font-size': (g.cap_height || 6) / fontOf(g).cap, style: `font-family: "cut-${fontOf(g).value}"${fontOf(g).value === 'condensed' ? '; font-weight: 600' : ''}` }); el.textContent = g.text; }
       if (!el) continue;
       el.setAttribute('class', cls);
       el.dataset.feature = f.id;
@@ -160,6 +178,7 @@ export function partStep(app, job) {
 
   return {
     view: 'center',
+    importFiles,
     select,   // the assistant's feature, when the page follows it (ui/agentfollow.js)
     render() {
       const doc = job.doc();
@@ -216,4 +235,17 @@ async function toB64(f) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
+}
+
+/** a plate in three shaded faces (an isometric sketch), scaled to fit whatever its size */
+export function platePicture(w, d, t) {
+  const c = Math.cos(Math.PI / 6), s = 0.5;
+  const at = (x, y, z) => [(x + y) * c, (x - y) * s - z];
+  const pts = [[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0], [0, 0, t], [w, 0, t], [w, d, t], [0, d, t]].map(p => at(...p));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.max(...xs) - x0, H = Math.max(...ys) - y0;
+  const m = Math.max(W, H) * 0.02;
+  const face = (ids, cls) => svg('polygon', { points: ids.map(i => pts[i].map(v => v.toFixed(2)).join(',')).join(' '), class: cls });
+  const el = svg('svg', { viewBox: `${x0 - m} ${y0 - m} ${W + 2 * m} ${H + 2 * m}`, preserveAspectRatio: 'xMidYMid meet' });
+  el.append(face([4, 5, 6, 7], 'top'), face([0, 1, 5, 4], 'front'), face([1, 2, 6, 5], 'side'));
+  return el;
 }

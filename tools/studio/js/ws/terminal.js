@@ -1,8 +1,8 @@
-// The Terminal dock pane: a real shell on the server's PTY (studioapi/terminal.py), drawn by xterm.js
-// (vendored in studio/vendor). One terminal for the whole app: the same element moves between the
-// Control and job docks, so switching tabs (or following the assistant) never ends what runs in it.
-// Install Claude Code types Anthropic's installer, Run Claude Code types `cd <folder> && claude`;
-// signing in happens in Claude Code's own flow. OtterCNC never types anything else.
+// Claude, in the right column: a real shell on the server's PTY (studioapi/terminal.py), drawn by
+// xterm.js (vendored in studio/vendor). One for the whole app, so switching tabs (or following the
+// assistant) never ends what runs in it. Install Claude Code runs Anthropic's installer, Run Claude
+// Code runs `cd <folder> && claude`, each first thing in a new shell; signing in happens in Claude
+// Code's own flow. OtterCNC never types anything else.
 import { Terminal } from '../../vendor/xterm.mjs';
 import { FitAddon } from '../../vendor/addon-fit.mjs';
 import { h, icon } from '../core/dom.js';
@@ -83,6 +83,7 @@ export function createTerminal(app) {
       if (typeof ev.data === 'string') {
         let m = null;
         try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.t === 'new') { term.reset(); lastSize = ''; sendSize(term.cols, term.rows); state = 'open'; paintBar(); }   // a button or Restart began a new shell
         if (m.t === 'exit') { state = 'ended'; paintBar(); }
         if (m.t === 'error') { state = 'error'; info = { ...(info || {}), why: m.error }; paintBar(); }
         return;
@@ -102,7 +103,7 @@ export function createTerminal(app) {
     const r = await app.post(path, body);
     if (!r.ok) { toast(r.error, 'bad', { title: what }); return r; }
     info = r.data;
-    if (path.endsWith('restart')) reconnect();
+    if (!ws || ws.readyState > 1) connect();   // the last shell had ended; a live page follows to the new one by itself
     paintBar();
     term && term.focus();
     return r;
@@ -130,25 +131,23 @@ export function createTerminal(app) {
       iconButton({ icon: 'nc', label: 'Copy the selection', tip: isMac() ? 'Copy the selection (Cmd+C)' : 'Copy the selection (Ctrl+Shift+C)', onClick: copy, size: 'sm' })].filter(Boolean));
   }
 
-  /** the dock pane: the one terminal element, moved here */
-  function render(host) {
-    if (app.layout && app.layout.ensureDock) app.layout.ensureDock(220);   // room for a dozen lines
+  /** put the terminal in the right column (ui/side.js), once: hiding the column never moves it */
+  function mount(host) {
     host.append(el);
     wantOpen = true;
     paintBar();
     connect();
-    loadInfo();
     clearInterval(infoT);
-    infoT = setInterval(() => { if (el.isConnected) loadInfo(); else clearInterval(infoT); }, 3000);   // Install finishing turns into Run
+    infoT = setInterval(() => { if (visible()) loadInfo(); }, 3000);   // Install finishing turns into Run
     requestAnimationFrame(() => { refit(); });
-    host.leaveFn = () => clearInterval(infoT);
   }
+  const visible = () => el.isConnected && el.offsetParent !== null;
 
   return {
-    tab: () => ({ id: 'terminal', label: 'Terminal', icon: 'terminal', render }),
+    mount,
     focus: () => { if (term) term.focus(); },
     focused: () => !!(term && el.contains(document.activeElement)),
-    shown: () => el.isConnected,
+    shown: visible,
     info: () => info, state: () => state, loadInfo, install, run, restart, reconnect,
     onChange: f => { listeners.add(f); return () => listeners.delete(f); },
     get wanted() { return wantOpen; },

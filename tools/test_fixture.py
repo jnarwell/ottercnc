@@ -352,7 +352,7 @@ def test_the_locating_block_end_to_end(block, tmp_path, kind):
         # both aluminium plates plan their pockets and slots; their M6 and M5 tap drills (18.35 and 16.35 mm
         # deep) are longer than T102's 12.7 mm flute: the tool library's limit, said as such
         for n in fx_names:
-            assert all("tool library" in e for e in plans[n].errors), plans[n].errors
+            assert all("Tools and gauges" in e for e in plans[n].errors), plans[n].errors
         assert plans["Setup 3 (bottom face up)"].ok
 
 

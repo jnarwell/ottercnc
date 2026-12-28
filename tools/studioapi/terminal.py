@@ -3,8 +3,10 @@
 OtterCNC never handles Claude credentials. Anthropic's terms let an end user sign in to the
 unmodified Claude Code program with their own subscription, so OtterCNC hosts a terminal (a real
 PTY: the user's login shell) and the person installs, signs in to and talks to Claude Code there.
-OtterCNC types only what a button the person pressed says it types (the official installer, or
+OtterCNC runs only what a button the person pressed says it runs (the official installer, or
 `cd <folder> && claude`), never a prompt to Claude, and never reads what Claude Code stores.
+A button's command is given to a new shell as its first job, not typed into one: a shell still
+reading the person's profile lost or refused the typed line (Jamie, build 38, 2026-12-27).
 
 The working folder (<data root>/assistant) holds .mcp.json, which connects OtterCNC's MCP server
 with the pairing token (the same setup Settings > AI assistant hands other clients), and a CLAUDE.md
@@ -14,7 +16,7 @@ project's MCP server itself; nothing here answers those questions for them.
   GET  /api/terminal                       running, busy, Claude Code installed (and where), folder
   POST /api/terminal/start                 start the shell if none runs
   POST /api/terminal/restart               end the shell (and whatever runs in it), start a new one
-  POST /api/terminal/run {what}            "install" | "claude": type that command into an idle shell
+  POST /api/terminal/run {what}            "install" | "claude": a fresh shell that runs that command first
   GET  /api/terminal/ws                    WebSocket: binary frames = terminal bytes both ways,
                                            text frames = {"t": "resize", "cols", "rows"} in,
                                            {"t": "exit"} out. Replays the scrollback on connect.
@@ -41,6 +43,7 @@ from pathlib import Path
 
 WIN = sys.platform == "win32"
 SCROLLBACK = 512 * 1024          # bytes replayed to a page that (re)connects
+JOB_START_S = 3.0                # a second press this soon after a button's command is refused
 MAX_FRAME = 1 << 20              # largest frame accepted from the page
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"   # RFC 6455 section 1.3
 
@@ -128,6 +131,15 @@ def shell_argv() -> list[str]:
     return [sh, "-l"]   # a login shell reads the person's profile (their PATH, their prompt)
 
 
+def job_argv(line: str) -> list[str]:
+    """A login shell that runs `line` first, then stays as an ordinary shell. Interactive, so the
+    person's own profile (PATH) is read before the line runs, however long that takes."""
+    if WIN:
+        return [*shell_argv(), "-NoExit", "-Command", line]
+    sh = shell_argv()[0]
+    return [sh, "-l", "-i", "-c", f"{line}\nexec {shlex.quote(sh)} -l"]
+
+
 def shell_env() -> dict:
     """The person's environment, without what the frozen app adds for itself."""
     env = dict(os.environ)
@@ -195,7 +207,8 @@ class Session:
         self.cond = threading.Condition()
         self.exited = False
         self.started = time.time()
-        self.typed_claude = False     # Run typed `claude` here (Windows cannot see the foreground job)
+        self.typed_claude = False     # Run started `claude` here (Windows cannot see the foreground job)
+        self.job_until = 0.0          # a button's command is still starting: busy until it is in front
         self._wlock = threading.Lock()
         if WIN:
             try:
@@ -286,9 +299,12 @@ class Session:
         if WIN:
             return self.typed_claude
         try:
-            return os.tcgetpgrp(self.fd) != self.pid
+            front = os.tcgetpgrp(self.fd) != self.pid
         except OSError:
             return self.typed_claude
+        if front:
+            self.job_until = 0.0
+        return front or time.time() < self.job_until
 
     def write(self, data: bytes) -> None:
         if not self.alive():
@@ -340,8 +356,11 @@ class Terminals:
     def __init__(self, launch_fn=None) -> None:
         self.launch_fn = launch_fn     # -> mcp_launch dict for this server (studioapi.mcp_launch)
         self.session: Session | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()   # held while one shell is ended and the next begins
         self.size = (100, 30)
+
+    def switching(self) -> bool:
+        return self._lock.locked()
 
     def available(self) -> tuple[bool, str | None]:
         if WIN:
@@ -351,7 +370,7 @@ class Terminals:
                 return False, "this copy of OtterCNC has no terminal support (pywinpty)"
         return True, None
 
-    def start(self, restart: bool = False) -> Session:
+    def start(self, restart: bool = False, argv: list[str] | None = None) -> Session:
         with self._lock:
             s = self.session
             if s is not None and s.alive() and not restart:
@@ -362,7 +381,7 @@ class Terminals:
             if not ok:
                 raise TerminalError(why)
             home = str(Path.home())
-            self.session = Session(shell_argv(), home, shell_env(), *self.size)
+            self.session = Session(argv or shell_argv(), home, shell_env(), *self.size)
             return self.session
 
     def status(self) -> dict:
@@ -378,8 +397,8 @@ class Terminals:
     def run(self, what: str) -> dict:
         if what not in ("install", "claude"):
             raise ValueError("what: 'install' or 'claude'")
-        s = self.start()
-        if s.busy():
+        s = self.session
+        if s is not None and s.busy():
             raise TerminalError("something is still running in the terminal (Claude Code?): quit it first "
                                 "(type /exit, or press Ctrl+C), or Restart the terminal")
         if what == "claude":
@@ -391,10 +410,9 @@ class Terminals:
         else:
             folder = workdir()
         line = run_line(what, folder)
-        # Ctrl+U clears a half-typed line first (POSIX shells); the line itself is visible in the terminal
-        s.write(((b"" if WIN else b"\x15") + line.encode()) + (b"\r"))
-        if what == "claude":
-            s.typed_claude = True
+        s = self.start(restart=True, argv=job_argv(line))
+        s.job_until = time.time() + JOB_START_S
+        s.typed_claude = what == "claude"
         return {**self.status(), "typed": line}
 
     def close(self) -> None:
@@ -490,23 +508,32 @@ def serve_ws(h, terms: Terminals) -> None:
     done = threading.Event()
 
     def pump() -> None:   # terminal -> page
-        pos = 0
+        cur, pos = s, 0
         try:
             while not done.is_set():
-                data, pos = s.since(pos)
+                new = terms.session
+                if new is not None and new is not cur:   # Restart, or a button's command: follow to the new shell
+                    cur, pos = new, 0
+                    ws_send(h.wfile, lock, 0x1, b'{"t": "new"}')
+                data, pos = cur.since(pos)
                 if data:
                     ws_send(h.wfile, lock, 0x2, data)
-                elif not s.alive():
+                elif not cur.alive():
+                    if terms.switching():   # the old shell was ended to start the next one
+                        time.sleep(0.05)
+                        continue
                     ws_send(h.wfile, lock, 0x1, b'{"t": "exit"}')
                     break
                 else:
-                    s.wait(pos, 15.0)
-                    if s.end <= pos and s.alive() and not done.is_set():
+                    cur.wait(pos, 15.0)
+                    if cur.end <= pos and cur.alive() and not done.is_set():
                         ws_send(h.wfile, lock, 0x9, b"")   # ping: a dead page is noticed
         except (OSError, ValueError):
             pass
         finally:
             done.set()
+    def live() -> Session:
+        return terms.session or s
     threading.Thread(target=pump, name="terminal-pump", daemon=True).start()
     try:
         h.connection.settimeout(None)
@@ -521,7 +548,7 @@ def serve_ws(h, terms: Terminals) -> None:
             if op == 0x9:
                 ws_send(h.wfile, lock, 0xA, data)
             elif op == 0x2:
-                s.write(data)
+                live().write(data)
             elif op == 0x1:
                 try:
                     msg = json.loads(data)
@@ -531,11 +558,11 @@ def serve_ws(h, terms: Terminals) -> None:
                     try:
                         cols, rows = int(msg["cols"]), int(msg["rows"])
                         terms.size = (cols, rows)
-                        s.resize(cols, rows)
+                        live().resize(cols, rows)
                     except (KeyError, TypeError, ValueError, OSError):
                         pass
                 elif isinstance(msg, dict) and msg.get("t") == "in" and isinstance(msg.get("d"), str):
-                    s.write(msg["d"].encode())
+                    live().write(msg["d"].encode())
     except (EOFError, OSError, socket.timeout, TerminalError):
         pass
     finally:

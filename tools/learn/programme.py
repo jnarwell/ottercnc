@@ -91,7 +91,7 @@ def set_equipment_owned(mid: str, items: list[str], root: Path | None = None) ->
 def test_status(state: dict, test: catalog.LearnTest, today: dt.date | None = None) -> str:
     rec = state["tests"].get(test.id)
     if not rec:
-        return "never"
+        return "practised" if test.id in (state.get("practised") or {}) else "never"
     if rec.get("status") == "failed":
         return "failed"
     day = dt.date.fromisoformat(rec["date"])
@@ -121,7 +121,7 @@ EQUIVALENT = {"controller-settings": ("linuxcnc-config",), "travel-check": ("lin
 
 def _prereq_ok(state: dict, t: catalog.LearnTest, today: dt.date | None) -> list[str]:
     def ok(pid: str) -> bool:
-        return any(test_status(state, catalog.get(x), today) in ("done", "stale")
+        return any(test_status(state, catalog.get(x), today) in ("done", "stale", "practised")
                    for x in (pid, *EQUIVALENT.get(pid, ())))
     out = [p for p in t.prereqs if not ok(p)]
     if any(s.check is not None and s.check.id == "probe_configured" for s in t.setup):
@@ -424,12 +424,16 @@ def accept(mid: str, keys: list[str] | None = None, by: str = "user", root: Path
     return _finish(st, s, "done", root)["session"]
 
 
-def reject(mid: str, by: str = "user", reason: str = "", root: Path | None = None) -> dict:
+def reject(mid: str, by: str = "user", reason: str = "", root: Path | None = None, practice: bool = False) -> dict:
+    """practice: the end of a run on the simulator. No value is kept, but the tests that wait for this
+    one can be practised next. Only a simulator's own copy of machines/ is ever passed as root here."""
     state = load_state(mid, root)
     s = copy.deepcopy(_session(state))
     if s["phase"] != "review":
         raise LearnError(f"nothing to reject in phase {s['phase']}")
     s["decision"] = {"accepted": [], "rejected_by": by, "reason": reason, "at": _now()}
+    if practice:
+        state = {**state, "practised": {**(state.get("practised") or {}), s["test_id"]: _now()}}
     return _finish(state, s, "done", root)["session"]
 
 

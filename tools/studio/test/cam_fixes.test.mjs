@@ -67,10 +67,10 @@ test('the outline is the shape that holds the others, shapes outside it are left
 test('a drawing with thousands of holes nests quickly', () => {
   const ents = [lw([[0, 0], [500, 0], [500, 500], [0, 500]], true)];
   for (let i = 0; i < 4900; i++) ents.push(circle(5 + (i % 70) * 7, 5 + Math.floor(i / 70) * 7, 1.5));
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();   // CPU time: a busy computer is not a slow algorithm
   const { draft } = draftFromPolys(parseDXF(dxf(ents)), 6);
   assert.equal(draft.holes.length, 4900);
-  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  assert.ok(process.cpuUsage(t0).user / 1000 < 5000, `took ${process.cpuUsage(t0).user / 1000} ms of CPU`);
 });
 
 test('dropped entities are named in the notes', () => {

@@ -382,7 +382,8 @@ def build(client: Client) -> MCPServer:
         """Use it to change one feature as the person does in the Part step (mm, front-left corner 0,0, Z down from
         the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1] or
         polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
-        {text, x, y, height, depth, style engrave|vcarve}. op=update {id,
+        {text, x, y, height, depth, style engrave|vcarve,
+        font sans|serif|typewriter|condensed|handwritten}. op=update {id,
         depth|name|x|y|dia|rect|polygon|a|b|text|height|side}. op=mark {id, matters
         fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?, ra_um?}. op=remove {id}. op=job
         {quantity?, deadline YYYY-MM-DD?, priority?}. op=outline {hold softjaws|vise|mine|blank} answers how
@@ -400,11 +401,12 @@ def build(client: Client) -> MCPServer:
                             machine_id: Annotated[str | None, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")] = None) -> dict:
         """Use it to read or change the shop's tool library (what is on the shelf; plans choose only from it).
         list; add {name, kind flat|ball|vee|chamfer|drill, dia_mm, flutes, stickout_mm, flute_len_mm,
-        angle_deg (vee/chamfer), coating, tool_material, count, materials}; edit key {fields}; measure
+        angle_deg (vee/chamfer), coating, tool_material, count, materials,
+        machines [ids] (kept for those machines; null: every machine)}; edit key {fields}; measure
         key {dia_mm?, stickout_mm?, runout_um?, by}; remove key; check {tools: [keys], material?};
         shelf {add?: [catalog keys], remove?: [keys]} puts a known cutter on the shelf or takes it off
-        (Equipment on hand). machine_id of a Haas: its own tools, the ones its control's tool table reports (edit
-        kind, point angle, tool material, stick-out, flute length, as Machines > Tool library does; adding and
+        (Tools and gauges). machine_id of a Haas: its own tools, the ones its control's tool table reports (edit
+        kind, point angle, tool material, stick-out, flute length, as Machines > Tools and gauges does; adding and
         removing happen at the control). No motion, but a wrong diameter or stick-out makes every plan with that
         cutter cut oversize, undersize or too deep: record only what the person measured."""
         b = params or {}

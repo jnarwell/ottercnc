@@ -41,6 +41,7 @@ export function stockModel() {
   const group = new THREE.Group();
   group.name = 'stock';
   const alu = mat(0xc8ced7, 0.55, 0.38);
+  const steel = mat(0x7d8795, 0.7, 0.35), dark = mat(0x2f3641, 0.5, 0.45);
   const edge = new THREE.LineBasicMaterial({ color: 0x6347db, transparent: true, opacity: 0.55 });
   let mesh = null, lines = null;
   function set(stock, zero) {
@@ -50,7 +51,7 @@ export function stockModel() {
     if (!group.visible) return;
     const [sx, sy, sz] = [stock.x, stock.y, stock.z];
     const geo = new THREE.BoxGeometry(sx, sy, sz);
-    mesh = addMesh(group, geo, alu, zero[0] + sx / 2, zero[1] + sy / 2, zero[2] - sz / 2);
+    mesh = addMesh(group, geo, stock.color ? mat(stock.color, 0.05, 0.72) : alu, zero[0] + sx / 2, zero[1] + sy / 2, zero[2] - sz / 2);
     lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge);
     lines.position.copy(mesh.position);
     group.add(lines);
@@ -58,6 +59,7 @@ export function stockModel() {
     for (const b of stock.layers || []) {
       const [w, d, t] = [b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0];
       if (!(w > 0 && d > 0 && t > 0)) continue;
+      if (b.name === 'clamp' || b.name === 'screw') { holdDown(b, stock, zero); continue; }
       const g = new THREE.BoxGeometry(w, d, t);
       const m = addMesh(group, g, mat(new THREE.Color(b.color).getHex(), 0.1, 0.7), zero[0] + b.x0 + w / 2, zero[1] + b.y0 + d / 2, zero[2] + b.z0 + t / 2);
       m.name = b.name;
@@ -65,6 +67,31 @@ export function stockModel() {
       e.position.copy(m.position);
       group.add(e);
     }
+  }
+  /** An edge clamp or a screw, inside the box the plan keeps clear of (b, stock mm from its top front-left).
+   *  A clamp pushes on the stock's side: nothing is drawn over the stock, because the plan only
+   *  avoids the box beside it. */
+  function holdDown(b, stock, zero) {
+    const g = new THREE.Group();
+    g.name = b.name;
+    g.position.set(zero[0], zero[1], zero[2]);
+    group.add(g);
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, d = b.y1 - b.y0, bed = -stock.z;
+    const disc = (r, len, m, z, sides = 32) => { const c = addMesh(g, new THREE.CylinderGeometry(r, r, len, sides), m, cx, cy, z); c.rotation.x = Math.PI / 2; return c; };
+    if (b.name === 'screw') {
+      const r = Math.min(w, d) / 2;
+      disc(r * 0.45, stock.z + 6, steel, bed / 2 - 3);
+      disc(r * 1.5, 1.2, steel, bed + 0.6);
+      disc(r, 2.4, dark, bed + 2.4);
+      return;
+    }
+    const alongX = w >= d, side = alongX ? (cx < stock.x / 2 ? 1 : -1) : (cy < stock.y / 2 ? 1 : -1);   // toward the stock
+    const tall = Math.max(6, Math.min(stock.z * 0.8, 18)), L = Math.max(w, d), W = Math.min(w, d);
+    const put = (len, wide, high, along, z, m) => addMesh(g, new THREE.BoxGeometry(alongX ? len : wide, alongX ? wide : len, high), m, cx + (alongX ? side * along : 0), cy + (alongX ? 0 : side * along), z);
+    put(L * 0.74, W, tall, -L * 0.13, bed + tall / 2, steel);            // the body, on the bed
+    put(L * 0.3, W * 0.96, tall * 0.62, L * 0.38 + 1, bed + tall * 0.44, dark);   // the jaw, against the stock's side
+    disc(W * 0.42, 1.6, steel, bed + tall + 0.8);                        // washer
+    disc(W * 0.3, 5, dark, bed + tall + 4, 6);                           // bolt head
   }
   return { group, set };
 }

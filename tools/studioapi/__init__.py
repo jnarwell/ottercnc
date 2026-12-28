@@ -822,15 +822,25 @@ class Router:
         """Which 3D model the viewport draws for a machine (twin/js/machines3d.js loadModel): the
         simulator's own machine for the this-server entry on a simulator; else the machine the
         profile was made from (its configuration's library key and size, else its id, without the
-        simulator's "sim-" prefix). {} when none is known: the viewport draws its generic model."""
+        simulator's "sim-" prefix), with that machine's travel, so each machine is drawn at its own
+        size (the page's travel is read once at start, from whichever simulator ran then). {} when
+        none is known: the viewport draws its generic model."""
         from simmachine import api as simapi, spec as SS
         from . import configure as CF
         st = S.load(self.app)
         m = next((x for x in st["machines"] if x["id"] == mid), None)
         if m is not None and (m.get("connection") or {}).get("kind") == "this-server" and self.sim:
             own = self._own_machine()
-            if own.get("model3d"):
-                return {k: own.get(k) for k in ("model3d", "preset", "tool_changer", "rotary")} | {"from": "simulator"}
+            sim_of = (m.get("connection") or {}).get("sim")
+            # an entry made for another simulated machine is drawn as that machine (by its id below),
+            # not as whichever simulator is running now
+            if own.get("model3d") and (not sim_of or sim_of == own["id"]):
+                out = {k: own.get(k) for k in ("model3d", "preset", "tool_changer", "rotary")} | {"from": "simulator"}
+                try:
+                    out["travel"] = SS.spec_for(own["preset"]).travel
+                except Exception:  # noqa: BLE001 - the simulator's own machine always has a spec; kept safe
+                    pass
+                return out
         ids = []
         try:
             key, choice = CF.model_of(mid, self.mroot)
@@ -847,7 +857,7 @@ class Router:
             except Exception:  # noqa: BLE001 - not a machine the library knows
                 continue
             return {"model3d": sp.model3d, "preset": i, "tool_changer": sp.tool_changer, "rotary": sp.rotary,
-                    "from": "profile"}
+                    "travel": sp.travel, "from": "profile"}
         return {}
 
     def _add_bundle(self, data: dict, st: dict) -> dict:
@@ -1010,7 +1020,7 @@ class Router:
         lib = TA.library_for(self.app, setup.get("machine"))  # a Haas: its control's tools (the page asks /api/tools?machine=)
         tools = TL.for_material(lib, material)
         if not tools:
-            return 409, {"error": f"nothing in the tool library can cut {material}: add a cutter (studio_tool_library)"}
+            return 409, {"error": f"nothing in Tools and gauges can cut {material}: add a cutter (studio_tool_library)"}
         alt = str(q.get("priority") or (doc.get("job") or {}).get("priority") or "balanced")
         api = {"fastest": "time", "balanced": "balanced", "accurate": "accuracy"}.get(alt)
         if api is None:

@@ -92,6 +92,9 @@
 .sa-tiles.n5 .sa-tile { min-height: 96px; padding: 10px; gap: 6px; }
 .sa-tiles.n5 .sa-tile svg.ic { width: 28px; height: 28px; }
 .sa-tiles.n5 .sa-tile b { font-size: var(--fs-label); }   /* five across: one line per label */
+/* many plain names (materials): short tiles, so a long family fits the page without scrolling */
+.sa-tiles.compact { margin-top: 28px; gap: 10px; }
+.sa-tiles.compact .sa-tile { min-height: 64px; padding: 8px 10px; gap: 2px; }
 /* a single choice drawn as tiles: the chosen one carries the ring, no corner badge */
 .sa-grid .sa-tile[aria-checked="true"] { background: var(--sa-sel); box-shadow: inset 0 0 0 2px var(--sa-navy); }
 [data-theme="dark"] .sa-grid .sa-tile[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--sa-cream); }
@@ -188,3 +191,21 @@
 /* STOP on a setup sheet that moves the machine: top-left of the card, the title bar's STOP is covered */
 .sa-stop { position: absolute; top: 14px; left: 14px; z-index: 2; }
 .sa-list:focus, .sa-tiles:focus { outline: none; }
+/* first-time setup ends: the card settles back and the navy ground opens on the machine */
+.sa.sa-leave { pointer-events: none; animation: sa-open .9s .1s cubic-bezier(.4, 0, .2, 1) forwards; }
+.sa.sa-leave .sa-card { animation: sa-lift .45s cubic-bezier(.4, 0, 1, 1) forwards; }
+@keyframes sa-lift { to { opacity: 0; transform: translateY(-28px) scale(.97); } }
+@keyframes sa-open { to { opacity: 0; } }
+/* a tile with a drawing (a cutter): the picture is most of the tile */
+.sa-art { display: grid; place-items: center; }
+.sa-tile:has(.sa-art) { min-height: 136px; }
+.sa-tiles.n5 .sa-tile:has(.sa-art) { min-height: 116px; }
+.sa-v-view:has(.cutart) { display: grid; place-items: center; height: auto; }
+.sa-v-view:has(.sa-numlabel) { padding-bottom: 12px; }
+.cutdim { stroke-width: 1.2; opacity: .7; }
+.cutdimt { font: 600 13px var(--font, sans-serif); fill: currentColor; }
+.sa-tiles.pics { grid-template-columns: repeat(3, 190px); gap: 12px; margin-top: 24px; }
+.sa-tiles.pics.n2 { grid-template-columns: repeat(2, 190px); }
+.sa-tiles.pics .sa-tile { min-height: 156px; justify-content: flex-start; padding: 12px; gap: 4px; }
+.sa-tiles.pics .sa-tile small { line-height: 1.3; text-wrap: balance; }
+.sa-v-view:has(.holdart) { height: auto; display: grid; place-items: center; }

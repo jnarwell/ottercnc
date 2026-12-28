@@ -32,6 +32,7 @@ import { openGetMore } from './views/getmore.js';
 import { openAssistant } from './views/assistant.js';
 import { openSettings } from './views/settings.js';
 import { createTerminal } from './ws/terminal.js';
+import { createSide } from './ui/side.js';
 import { installAgentFollow } from './ui/agentfollow.js';
 import { installSetup } from './ui/setup.js';
 import { installPageWork } from './ui/page_work.js';
@@ -129,13 +130,15 @@ export async function start({ mock }) {
     track(name, detail) { if (!mock) post('/api/tester/event', detail ? { name, detail } : { name }).catch(() => {}); },
     tabAt: i => { const t = getState().tabs.tabs[i]; if (t) setTab(t.id); },
   };
-  app.terminal = createTerminal(app);   // one terminal for the app, in the Control and job docks
-  /** show the Terminal pane (in this tab's dock) and put the cursor in it */
-  app.openTerminal = () => { if (!app.workspace(getState().ws).dockTabs) setTab('control'); app.layout.showTab('terminal'); requestAnimationFrame(() => app.terminal.focus()); };
+  app.terminal = createTerminal(app);   // one terminal for the app: Claude, in the right column (ui/side.js)
+  /** show Claude in the right column and put the cursor in it */
+  app.openTerminal = () => { if (kindOf(getState().ws) === 'locked') setTab('machines'); app.side.show(); };
   app.undo = createUndo({ get: () => getState().doc, put: d => set({ doc: d }) });
   app.editDoc = (label, fn, opt) => app.undo.apply(label, fn, opt);
   app.dirty = () => views.job.dirty();
-  app.layout = createLayout({ getWs: () => kindOf(getState().ws), defaults: { control: { dock: false }, machines: { dock: false, inspector: true }, job: { browser: false }, locked: { browser: false, inspector: false, dock: false } }, sizeDefaults: { job: { dock: 118 }, control: { inspector: 340 } }, forced: { control: { browser: false } } });  // Control is one surface: the twin and one panel
+  app.layout = createLayout({ getWs: () => kindOf(getState().ws), defaults: { control: { dock: false }, machines: { dock: false, inspector: true }, job: { browser: false }, locked: { browser: false, inspector: false, dock: false } }, sizeDefaults: { job: { dock: 118 }, control: { inspector: 340 } }, forced: { control: { browser: false } },
+    floatDock: () => kindOf(getState().ws) === 'control', onApply: () => { if (app.side) app.side.apply(); } });  // Control is one surface: the twin and one panel
+  app.side = createSide(app, { getKind: () => kindOf(getState().ws) });
   app.toolbar = createToolbar();
   app.shell = createShell(app);
 
@@ -238,6 +241,15 @@ export async function start({ mock }) {
   }
   app.newJob = newJob;
   app.openJob = openJob;
+  // a file dropped anywhere on the window is an import: into the open job while it is empty, else its own job
+  const files = e => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
+  window.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = app.setup && app.setup.current() ? 'none' : 'copy'; } });
+  window.addEventListener('drop', e => {
+    if (!files(e)) return;
+    e.preventDefault();
+    if (app.setup && app.setup.current()) return;   // a setup sheet is open
+    if (e.dataTransfer.files.length) views.job.importFiles([...e.dataTransfer.files]);
+  });
   app.closeTab = closeTab;
   app.moveTab = (id, to) => { set({ tabs: T.moveTab(getState().tabs, id, to) }); app.shell.paintTabs(getState()); persistTabs(); };
   app.markDirty = (name, dirty) => {
@@ -270,7 +282,7 @@ export async function start({ mock }) {
     { id: 'studio.machine.stop', label: 'STOP (feed hold + reset)', icon: 'stop', key: 'Esc', tip: 'Esc is STOP while anything can move or a run is active', run: () => stop('Studio command') },
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
     { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', key: 'Ctrl+,', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
-    { id: 'studio.view.terminal', label: 'Terminal', icon: 'terminal', key: 'Ctrl+`', tip: 'The terminal for your own Claude Code', run: () => app.openTerminal() },
+    { id: 'studio.view.terminal', label: 'Claude', icon: 'agent', key: 'Ctrl+`', tip: 'Your own Claude Code, connected to OtterCNC', run: () => app.openTerminal() },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -322,9 +334,10 @@ export async function start({ mock }) {
   scene.setDrawing(() => { const w = app.workspace(getState().ws); return w.drawing ? w.drawing() : {}; });
   scene.onFrame((now, dt) => {
     player.frame(dt);
-    const p = sampleAt(now);
-    if (p) scene.setLive(p);
     const w = app.workspace(getState().ws);
+    // a page playing a path moves the drawn machine (Plan's Watch); otherwise it stands where it really is
+    const p = (w.pose && w.pose()) || sampleAt(now);
+    if (p) scene.setLive(p);
     if (w.frame) w.frame(now, dt);
     if (player.track) scene.invalidate();
   });
@@ -348,7 +361,9 @@ export async function start({ mock }) {
             if (ds > 0.02) app.speed = (app.speed == null ? 0 : app.speed * 0.5) + ((d / ds) * 60) * 0.5;
           }
           prevLive = { p: tw.mpos, t };
-          pushSample(tw.mpos);
+          // drawn where the simulated carriage really is (it stops at the frame when MPos runs past
+          // it); a real machine sends no sim_physical and is drawn at MPos. Only the drawing uses it.
+          pushSample(tw.sim_physical || tw.mpos);
         }
         set({ twin: tw, link: 'ok' });
       } else set({ link: r.status === 0 ? 'down' : getState().link });
@@ -381,16 +396,20 @@ export async function start({ mock }) {
     }
   }
   // the 3D machine is the active machine's kind: router -> gantry, mill -> VMC (lathe: none yet)
-  let modelFor = null;
+  let modelFor = null, modelAsk = 0;
   async function syncMachineModel() {
     const s = getState().settings || {};
     const m = (s.machines || []).find(x => x.id === s.active_machine);
-    const key = m ? `${m.id}:${m.connection && m.connection.kind}` : '';
+    const key = m ? `${m.id}:${m.connection && m.connection.kind}:${(m.connection && m.connection.sim) || ''}` : '';
     if (key === modelFor) return;
     modelFor = key;
+    const ask = ++modelAsk;
     clearSamples();
     // the machine's own 3D model when it has one (viewport/modelref.js), else the generic router / VMC
     const mm = await machineModel(m, get, { haasInfo: modelInfo });
+    // switched again while the server answered: the machine asked for last is drawn, not the slowest
+    // answer (build 38: the Nomad stayed on screen after switching back to the Shapeoko)
+    if (ask !== modelAsk) return;
     await scene.setMachine(mm.kind, mm.travel || travel, mm.info);
   }
   app.syncMachineModel = () => { modelFor = null; return syncMachineModel(); };

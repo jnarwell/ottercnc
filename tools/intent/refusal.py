@@ -48,7 +48,7 @@ def _words(why: str, tool, f, mat_label: str) -> str:
         if st and tool.flute_len >= deep - 1e-9:  # the flutes are long enough: it is set too short
             need = deep + COLLET_CLEAR_MM
             return (f"{t} is {_mm(st)} mm out of the collet, so it reaches {_mm(reach)} mm and this is "
-                    f"{_mm(deep)} mm deep: set it at least {_mm(need)} mm out (Machines > Tool library)")
+                    f"{_mm(deep)} mm deep: set it at least {_mm(need)} mm out (Machines > Tools and gauges)")
         return f"{t} reaches {_mm(reach)} mm, and this is {_mm(deep)} mm deep"
     if "narrower than the" in why:
         if "(text:" in why:
@@ -57,6 +57,8 @@ def _words(why: str, tool, f, mat_label: str) -> str:
     m = re.search(r"leaves (\d+)% of the pocket uncut", why)
     if m:
         return f"{t} ({d}) is too big for its corners: it would leave {m.group(1)} % uncut"
+    if why.startswith("tabs: the ramp"):
+        return "there is no room between its tabs for the tool to ramp in: use fewer or narrower tabs"
     if why.startswith("slot of zero length"):
         return "the slot's start and end are the same point: give it a length"
     if "would merge" in why:
@@ -98,17 +100,18 @@ def _need(f, raw: dict) -> str | None:
     if f.kind == "bore" and too_big:
         dmax = f.geometry["dia"] / HELIX_MIN
         eg = " (a 1/8 in end mill with 1/2 in flutes does)" if dmax >= 3.175 and depth <= 12.7 - 1e-9 else ""
-        return f"Add a flat end mill no wider than {_mm(dmax)} mm{flute} to the tool library{eg}."
+        return f"Add a flat end mill no wider than {_mm(dmax)} mm{flute} to Tools and gauges{eg}."
     if too_big:
         smallest = min((float(m.group(1)) for w in raw.values() if (m := re.search(r"the ([\d.]+) mm tool", w))),
                        default=None)
         under = f" smaller than {round(smallest, 2):g} mm" if smallest else " smaller than the ones you have"
-        return f"Add a flat end mill{under}{flute} to the tool library."
-    return f"Add a flat end mill{flute} to the tool library."
+        return f"Add a flat end mill{under}{flute} to Tools and gauges."
+    return f"Add a flat end mill{flute} to Tools and gauges."
 
 
-def explain(f, spec, g: dict) -> dict:
-    """{"text": one plain sentence, "tools": {tool: reason}, "add": the tool to add or None}."""
+def explain(f, spec, g: dict, mill: bool = False) -> dict:
+    """{"text": one plain sentence, "tools": {tool: reason}, "add": the tool to add or None}.
+    mill: a T number is a pocket in its changer, so a library cutter ("201") is named by its size."""
     from cam.tools import TOOLS
     mat_label = spec.material.label or spec.material.key
     whys = np.asarray(g["why"], dtype=object)
@@ -125,13 +128,21 @@ def explain(f, spec, g: dict) -> dict:
         per[tk] = _words(best, TOOLS.get(tk), f, mat_label)
     if not per:
         return {"text": "no tool in the job can cut it", "tools": {}, "add": None}
+    text_out = _joined(per)
+    if mill:
+        for tk in per:
+            if tk.isdigit() and tk in TOOLS:
+                size = f"the {round(TOOLS[tk].dia, 2):g} mm cutter"
+                fix = lambda s, tk=tk, size=size: re.sub(rf"\bT{tk}\b(?: \([\d.]+ mm\))?", size, s)  # noqa: E731
+                text_out, per = fix(text_out), {k: fix(v) for k, v in per.items()}
+        text_out = text_out[:1].upper() + text_out[1:]
     # only size and reach stop every tool, and no tool merely sits too short in its collet: say what to add
     text = any("(text:" in w for w in raw.values())
     sized = not text and all(w.startswith("reach:") or "too small for a helix" in w or "narrower than the" in w
                 or "of the pocket uncut" in w for w in raw.values())
     set_short = any("out of the collet, so it reaches" in v for v in per.values())
     add = _need(f, raw) if sized and not set_short and f.kind in ("bore", "pocket", "profile", "slot") else None
-    return {"text": _joined(per), "tools": per, "add": add}
+    return {"text": text_out, "tools": per, "add": add}
 
 
 def _joined(per: dict) -> str:

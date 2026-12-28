@@ -253,6 +253,9 @@ def validate(e: dict) -> dict:
     mats = e.get("materials")
     if mats is not None and (not isinstance(mats, list) or not all(isinstance(m, str) for m in mats)):
         raise ToolLibError("materials: a list of material groups (such as Wood), or null for any")
+    only = e.get("machines") or None
+    if only is not None and (not isinstance(only, list) or not all(isinstance(m, str) and m for m in only)):
+        raise ToolLibError("machines: a list of machine ids this tool is kept for, or null for every machine")
     meas = e.get("measured")
     if meas is not None and not isinstance(meas, dict):
         raise ToolLibError("measured: an object or null")
@@ -263,7 +266,7 @@ def validate(e: dict) -> dict:
     out["helix_deg"] = None if hx in (None, "") else _num(hx, "helix angle", 0.0, 60.0)
     out["holder"] = holder
     out["learn"] = _learned(e.get("learn"))
-    out.update({"coating": coat, "tool_material": tm, "count": cnt, "materials": mats,
+    out.update({"coating": coat, "tool_material": tm, "count": cnt, "materials": mats, "machines": only,
                 "notes": str(e.get("notes") or "")[:300], "source": str(e.get("source") or "added in Studio")[:200],
                 "measured": copy.deepcopy(meas)})
     ctl = e.get("control")
@@ -441,6 +444,19 @@ def for_material(tools: list[dict], material: str) -> list[str]:
     return [t["key"] for t in tools
             if t["count"] > 0 and CAM_KIND[t["kind"]] in SOLVER_KINDS
             and (not t.get("materials") or g in t["materials"])]
+
+
+def for_machine(tools: list[dict], machine: str | None, known=None) -> list[dict]:
+    """The shop's tools a plan for this machine may use: those kept for every machine, or for this
+    one. A tool kept for a machine that is gone (not in `known`) is the shop's again."""
+    if not machine:
+        return tools
+    out = []
+    for t in tools:
+        only = [m for m in (t.get("machines") or []) if known is None or m in known]
+        if not only or machine in only:
+            out.append(t)
+    return out
 
 
 def missing(tools: list[dict], keys) -> list[str]:

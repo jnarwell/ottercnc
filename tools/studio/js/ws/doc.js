@@ -28,6 +28,15 @@ export async function loadMaterials() {
   } catch (e) { /* offline or mock: keep the fallback */ }
   return MATERIALS;
 }
+/** the fonts text is cut in (cam/geom.py FONTS). cap: capital height / em, adv: mean letter width / em */
+export const FONTS = [
+  { value: 'sans', label: 'Sans', cap: 0.7, adv: 0.7 },
+  { value: 'serif', label: 'Serif', cap: 0.7, adv: 0.72 },
+  { value: 'typewriter', label: 'Typewriter', cap: 0.7, adv: 0.61 },
+  { value: 'condensed', label: 'Condensed', cap: 0.81, adv: 0.49 },
+  { value: 'handwritten', label: 'Handwritten', cap: 0.659, adv: 0.58 },
+];
+export const fontOf = g => FONTS.find(f => f.value === (g || {}).font) || FONTS[0];
 export const FEATURE_KINDS = {
   pocket: { label: 'Pocket', icon: 'pocket', solver: 'pocket' },
   profile: { label: 'Profile', icon: 'profile', solver: 'profile' },
@@ -281,7 +290,7 @@ export function outline(f) {
   }
   if (g.a && g.b) return [[g.a, g.b]];
   if (g.paths) return g.paths;
-  if (g.text != null) { const w = String(g.text).length * g.cap_height * 0.72, x = g.x, y = g.y, hh = g.cap_height; return [[[x, y], [x + w, y], [x + w, y + hh], [x, y + hh], [x, y]]]; }
+  if (g.text != null) { const w = String(g.text).length * g.cap_height * fontOf(g).adv / fontOf(g).cap, x = g.x, y = g.y, hh = g.cap_height; return [[[x, y], [x + w, y], [x + w, y + hh], [x, y + hh], [x, y]]]; }
   return [];
 }
 

@@ -765,3 +765,26 @@ def test_plan_warns_when_the_path_crosses_a_clamp_estimate(server):
     code, plan = jreq(port, "POST", "/api/move/plan", {"target": {"x": m[0] - 60, "z": -55}})
     assert code == 200 and plan["ok"]
     assert len(plan["clamp_warnings"]) == 1 and "estimated clamp 1" in plan["clamp_warnings"][0]["text"]
+
+
+def test_a_real_machine_is_never_drawn_from_a_simulated_carriage(fake):
+    """sim_physical (the simulator's real carriage, drawn by the page) is never in a real machine's
+    state: a real machine is always drawn at MPos."""
+    svc, tw = fake
+    homed(svc)
+    svc.jog("X", -5, 500)
+    assert "sim_physical" not in tw.state()
+
+
+def test_the_simulators_carriage_is_drawn_but_mpos_still_rules(sim):
+    from types import SimpleNamespace
+    from controllers.firmsim import FirmwareSim, config_for
+    svc, tw = sim
+    homed(svc)
+    fw = FirmwareSim(config_for("grbl11", homing_enabled=False))
+    fw.phys = [-1.0, -2.0, -3.0]; fw._phys_from = list(fw.pos)
+    tw.app.sim_bench = SimpleNamespace(grbl=fw)
+    st = tw.state()
+    assert st["sim_physical"] == [-1.0, -2.0, -3.0]
+    assert st["mpos"] == [-3.0, -3.0, -3.0], "the readout stays MPos"
+    assert st["box"]["y"][0] == pytest.approx(-454.0), "limits stay on MPos"

@@ -10,6 +10,10 @@ from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
 _ASSETS = Path(__file__).resolve().parent / "fonts"
+# the letters a text feature can be cut in: key -> (file, face number, weight on a variable font). Licences beside them.
+FONTS = {"sans": ("DejaVuSans-Bold.ttf", 0, None), "serif": ("DejaVuSerif-Bold.ttf", 0, None),
+         "typewriter": ("DejaVuSansMono-Bold.ttf", 0, None), "condensed": ("Oswald.ttf", 0, 600),
+         "handwritten": ("ArchitectsDaughter.ttf", 0, None)}
 BOLD_FONT = (str(_ASSETS / "DejaVuSans-Bold.ttf"), 0)  # bundled, Bitstream Vera licence (fonts/LICENSE_DEJAVU)
 MARK = _ASSETS / "otter-mark.svg"  # the OtterCNC mark
 CURVE_STEPS = 12  # line segments per Bezier curve; well under 0.01 mm at plate sizes
@@ -92,10 +96,15 @@ class _Pen:
 
 
 def text(s: str, cap_height_mm: float, font=BOLD_FONT, tracking: float = 0.0):
-    """Filled outline of `s`, baseline at y=0, starting at x=0, capitals `cap_height_mm` tall."""
+    """Filled outline of `s`, baseline at y=0, starting at x=0, capitals `cap_height_mm` tall.
+    font: a key of FONTS, or (file, face number)."""
     from fontTools.ttLib import TTFont
+    weight = None
+    if isinstance(font, str):
+        name, face, weight = FONTS[font]
+        font = (str(_ASSETS / name), face)
     f = TTFont(font[0], fontNumber=font[1])
-    gs, cmap = f.getGlyphSet(), f.getBestCmap()
+    gs, cmap = f.getGlyphSet(location={"wght": weight} if weight else None), f.getBestCmap()
     cap = getattr(f["OS/2"], "sCapHeight", 0) or f["head"].unitsPerEm * 0.7
     k = cap_height_mm / cap
     x, shapes = 0.0, []

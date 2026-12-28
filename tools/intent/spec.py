@@ -17,7 +17,7 @@ Per-job `defaults` fill any intent field a feature leaves out.
 
 Geometry kinds (work mm, stock lower-left at 0,0, top face Z 0):
     pocket  {"rect": [x0, y0, x1, y1]} or {"polygon": [[x, y], ...]} or
-            {"text": "ABC", "cap_height": 8, "x": 10, "y": 10}; optional "islands": [[x0,y0,x1,y1] | [[x, y], ...], ...]
+            {"text": "ABC", "cap_height": 8, "x": 10, "y": 10, "font": "sans"}; optional "islands": [[x0,y0,x1,y1] | [[x, y], ...], ...]
             (each a rectangle or a polygon left standing inside the pocket)
     bore    {"cx", "cy", "dia"}
     slot    {"a": [x, y], "b": [x, y]}   (full-width, the tool's own diameter)
@@ -390,7 +390,7 @@ class Feature:
         if "text" in g:
             from cam import geom
             from shapely import affinity
-            t = geom.text(g["text"], float(g["cap_height"]))
+            t = geom.text(g["text"], float(g["cap_height"]), g.get("font", "sans"))
             return affinity.translate(t, float(g.get("x", 0.0)), float(g.get("y", 0.0)))
         raise SpecError(f"{self.id}: {self.kind} needs rect, polygon or text")
 
@@ -413,7 +413,7 @@ class Feature:
             a = Polygon(g["polygon"]).buffer(0)
         elif "text" in g:
             from cam import geom
-            t = geom.text(g["text"], float(g["cap_height"]))
+            t = geom.text(g["text"], float(g["cap_height"]), g.get("font", "sans"))
             from shapely import affinity
             a = affinity.translate(t, float(g.get("x", 0.0)), float(g.get("y", 0.0)))
         else:
@@ -508,6 +508,9 @@ def _geometry(fid: str, kind: str, g: Any, stock: dict) -> dict:
             raise SpecError(f"{fid}: text must be 1..200 characters")
         if not isinstance(g.get("cap_height"), (int, float)) or not 0.5 <= g["cap_height"] <= 500:
             raise SpecError(f"{fid}: text needs cap_height in [0.5, 500] mm")
+        from cam.geom import FONTS
+        if g.get("font", "sans") not in FONTS:
+            raise SpecError(f"{fid}: text font must be one of {', '.join(FONTS)}")
     return dict(g)
 
 

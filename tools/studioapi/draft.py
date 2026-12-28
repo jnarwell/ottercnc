@@ -177,7 +177,7 @@ def bounds(f: dict) -> tuple[float, float, float, float] | None:
         return (min(g["a"][0], g["b"][0]), min(g["a"][1], g["b"][1]), max(g["a"][0], g["b"][0]), max(g["a"][1], g["b"][1]))
     if "text" in g:
         from cam import geom
-        x0, y0, x1, y1 = geom.text(g["text"], float(g["cap_height"])).bounds
+        x0, y0, x1, y1 = geom.text(g["text"], float(g["cap_height"]), g.get("font", "sans")).bounds
         return (x0 + g["x"], y0 + g["y"], x1 + g["x"], y1 + g["y"])
     return None
 

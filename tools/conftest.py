@@ -36,9 +36,12 @@ def _in_use(port: int) -> bool:
 
 
 def ports_for_worker(ports: tuple[int, ...]) -> list[int]:
-    """The range rotated so each worker tries a different port first."""
+    """This worker's own ports first (no other worker's), then the rest: with a plain rotation, one
+    busy port sent two workers to the same next one (Address already in use, 2026-12-27)."""
+    n = max(1, int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1") or 1))
     k = worker_index() % len(ports)
-    return list(ports[k:] + ports[:k])
+    own = [p for i, p in enumerate(ports) if i % n == k % n]
+    return own + [p for p in ports[k:] + ports[:k] if p not in own]
 
 
 def free_port(ports: tuple[int, ...] = GSERVE_SIM_PORTS) -> int:

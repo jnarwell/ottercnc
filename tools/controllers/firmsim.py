@@ -92,6 +92,8 @@ class _Run:
 
 
 class FirmwareSim:
+    simulated = True   # safety.connect_gate: a simulator's refusal does not tell anyone to cut power
+
     def __init__(self, cfg: SimConfig | None = None, clock=time.monotonic, boot: bool = True) -> None:
         self.cfg = cfg or SimConfig()
         self.clock = clock
@@ -100,6 +102,9 @@ class FirmwareSim:
         self.received: list[str] = []  # every line parsed and every realtime byte, in order
         self.closed = False
         self.pos = [0.0, 0.0, 0.0]  # motor = reported MPos
+        self.phys = [0.0, 0.0, 0.0]  # where the carriage really is (physical(); drawn by the simulator only)
+        self._phys_from = [0.0, 0.0, 0.0]
+        self._phys_sync = False
         self.wco = [0.0, 0.0, 0.0]
         self.rx = bytearray()
         self.rx_lost = 0
@@ -519,6 +524,7 @@ class FirmwareSim:
         self.dwell_until = self.clock() + self.cfg.home_s
         self.pos = [-3.0 if i < 2 else -1.0 for i in range(3)]
         self.homed, self.alarm = True, None
+        self._phys_sync = True
         self.sync_line = "$H"
 
     def _info(self) -> None:
@@ -601,6 +607,30 @@ class FirmwareSim:
         self._enqueue([tuple(target)], rapid_feed if 0.0 in g else feed, jog, up)
         self._say("ok")
 
+    # SIM CHOICE, not measured on any machine: the carriage can go this far past the home switch and
+    # past the far end of the published travel before it meets the frame.
+    MECH_OVER_MM = 2.0
+
+    def physical(self) -> list[float]:
+        """Where the carriage really is. It follows MPos until a move runs it into the frame; there it
+        stops and the steps are lost, while MPos keeps counting (as Grbl does: it cannot know). Homing
+        finds the carriage again. The simulator draws this; MPos stays what every check uses."""
+        with self.lock:
+            self._advance()
+            self._track_phys()
+            return list(self.phys)
+
+    def _track_phys(self) -> None:
+        # sampled at each status report and each read: a move that leaves the frame and comes back
+        # between two samples is caught at its sampled ends only
+        if self._phys_sync:   # homed: carriage and count agree again (after any subclass's own home position)
+            self.phys, self._phys_from, self._phys_sync = list(self.pos[:3]), list(self.pos[:3]), False
+            return
+        for i, t in enumerate(self.cfg.travel[:3]):
+            d = self.pos[i] - self._phys_from[i]
+            self.phys[i] = min(self.MECH_OVER_MM, max(-t - self.MECH_OVER_MM, self.phys[i] + d))
+        self._phys_from = list(self.pos[:3])
+
     def _inside(self, p: list[float]) -> bool:
         return all(-t <= v <= 0.0 for v, t in zip(p, self.cfg.travel))
 
@@ -633,6 +663,7 @@ class FirmwareSim:
     # ------------------------------------------------------------ status
     def _status(self) -> str:
         self._advance()
+        self._track_phys()
         st = self.state
         if st == "Hold":
             st = f"Hold:{0 if self._hold_done() else 1}"

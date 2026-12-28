@@ -35,6 +35,7 @@ FEED_URL = "https://www.ottercnc.org/latest.json"
 DOWNLOAD_PAGE = "https://ottercnc.org/download.html"
 FEED_ENV = "OTTERCNC_UPDATE_FEED"
 TIMEOUT_S = 5.0
+RETRY_S = 1.0        # between the two tries of one check
 DOWNLOAD_TIMEOUT_S = 30.0  # per read, not for the whole file
 MAX_FEED_BYTES = 64 * 1024
 MAX_SUMS_BYTES = 64 * 1024
@@ -183,7 +184,15 @@ def fetch(current: dict, url: str | None = None, timeout: float = TIMEOUT_S) -> 
     """One GET of the feed: (Update or None, None) or (None, why it failed)."""
     url = url or feed_url()
     try:
-        found = newer(parse_feed(_get(url, MAX_FEED_BYTES, current, timeout)), current, url)
+        for left in (1, 0):
+            try:
+                raw = _get(url, MAX_FEED_BYTES, current, timeout)
+                break
+            except OSError:   # one dropped or garbled connection (Wi-Fi roaming, a proxy) is tried once more
+                if not left:
+                    raise
+                time.sleep(RETRY_S)
+        found = newer(parse_feed(raw), current, url)
     except Exception as exc:  # offline, DNS, TLS, bad JSON: never the app's problem
         why = f"{type(exc).__name__}: {exc}"
         print(f"desktop: update check skipped ({why})", file=sys.stderr, flush=True)

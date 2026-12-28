@@ -327,8 +327,9 @@ export function planWords(result, doc, unit = tolUnit(), words = toolWords) {
     // what the cut does at the stock bottom and why (the server's line for each through-feature: tools/intent/stack.py)
     const bottom = ((result.stack || {}).lines || {})[fid];
     const bt = bottom ? ` ${mmInText(bottom[0].toUpperCase() + bottom.slice(1))}.` : '';
-    return { fid, name: f.name, ok: !misses, bottom: bottom || null,
-      text: `${f.name}: ${words(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.time_s)}.${holds}${bt}`,
+    return { fid, name: f.name, ok: !misses, bottom: bottom || null, tool: words(c.tool), how: howWords(c, +f.depth), time: fmtSecs(c.path_s ?? c.time_s),
+      tol: tol && c.pred_error_mm != null ? `±${fmtTol(tol, unit)}` : '', pred: c.pred_error_mm != null ? `±${fmtTol(c.pred_error_mm, unit)}` : '', bottomText: bt.trim(),
+      text: `${f.name}: ${words(c.tool)}, ${howWords(c, +f.depth)}, about ${fmtSecs(c.path_s ?? c.time_s)}.${holds}${bt}`,
       detail: `${f.name}: ${passWords(c, +f.depth)}${more ? `; ${more}` : ''}.` };
   });
 }

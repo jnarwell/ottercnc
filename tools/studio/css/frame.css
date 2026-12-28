@@ -87,13 +87,21 @@ table td.mono, .pg > .v.mono { font-family: var(--font); }
 #body.no-browser { grid-template-columns: 0 0 1fr 0 var(--inspector-w); }
 #body.no-inspector { grid-template-columns: var(--browser-w) 0 1fr 0 0; }
 #body.no-browser.no-inspector { grid-template-columns: 0 0 1fr 0 0; }
-#browser, #inspector { background: var(--bg-1); min-width: 0; min-height: 0; overflow: hidden; }
+#browser, #side { background: var(--bg-1); min-width: 0; min-height: 0; overflow: hidden; }
 #browser { display: flex; flex-direction: column; border-right: 1px solid var(--line); }
-#inspector { border-left: 1px solid var(--line); }
+#side { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+#side > #inspector { flex: 1 1 0; min-height: 0; background: var(--bg-1); }
+#side > #agentPane { flex: 1 1 0; min-height: 0; }
+#side.both > #agentPane { flex: 0 0 calc(var(--agent-share, .5) * 100%); }
+#sideTabs { height: var(--dock-strip-h); flex: none; display: flex; align-items: stretch; gap: 1px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--line-2); }
+#sideTabs .spacer { flex: 1; } #sideTabs .ib { align-self: center; }
+#agentSplit { flex: none; height: 5px; border-top: 1px solid var(--line); cursor: row-resize; background: var(--bg-1); }
+#agentSplit:hover { background: var(--accent-bg); }
+#claudeBtn[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
 /* the inspector scrolls (its .scroll class lost to the rule above on specificity, so a long
    panel, e.g. a Haas's read, ran on under the dock with its last button out of reach) */
 #inspector.scroll { overflow-y: auto; overflow-x: hidden; }
-#body.no-browser #browser, #body.no-inspector #inspector { visibility: hidden; }
+#body.no-browser #browser, #body.no-inspector #side { visibility: hidden; }
 .panehead { height: var(--row); flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--sp-2) 0 var(--sp-3);
   font-size: var(--fs-label); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line-2); }
 #browserBody { flex: 1; min-height: 0; }
@@ -115,6 +123,12 @@ table td.mono, .pg > .v.mono { font-family: var(--font); }
 #dockTabs .spacer { flex: 1; }
 #dockBody { flex: 1; min-height: 0; position: relative; container: dockbody / size; }
 #app.dock-collapsed #dockBody { display: none; }
+/* Control: the strip stays put and a pane opens over the 3D view, which keeps its size */
+#app.dock-float { --dock-h: var(--dock-strip-h); }
+#app.dock-float #dock { position: relative; z-index: 18; }
+#app.dock-float [data-split="dock"] { visibility: hidden; }
+#app.dock-float #dockBody { position: absolute; left: var(--sp-3); bottom: calc(100% + var(--sp-3)); width: min(720px, calc(100vw - var(--inspector-w) - 2 * var(--sp-3))); height: 280px;
+  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-lg, 10px); box-shadow: var(--shadow-lg, var(--shadow-sm)); overflow: hidden; }
 
 /* ---------------------------------------------------------------- status bar */
 #statusbar { display: flex; align-items: stretch; background: var(--bg-0); border-top: 1px solid var(--line); font-size: var(--fs-label);

@@ -198,3 +198,39 @@ def test_moves_are_sent_in_whole_steps():
     from service import move_line, snap
     assert snap("Y", 0.23) == 0.225 and snap("Y", -0.205) == -0.2 and snap("Z", 0.0123) == 0.01
     assert move_line("Y", 0.23, 60) == "G91 G21 G94 G1 Y0.2250 F60"
+
+
+def test_gate_takes_the_grblhal_banner_from_the_simulator_only(tmp_path):
+    """Build 38: the AltMill (grblHAL) simulator failed to connect, because its banner "GrblHAL 1.1f"
+    was not taken for Grbl's. A real board that says it is still refused: Jamie decides that one."""
+    from controllers.firmsim import FirmwareSim, config_for
+    fw = FirmwareSim(config_for("grblhal"))
+    assert fw.simulated is True
+    g = GrblLink(fw, tmp_path / "raw.jsonl", Policy(LIM, allow_unlock=True))
+    s = connect_gate(g, fw)
+    g.close()
+    assert s.state in ("Alarm", "Idle")
+    fw = FirmwareSim(config_for("grblhal"))
+    fw.simulated = False
+    g = GrblLink(fw, tmp_path / "raw2.jsonl", Policy(LIM, allow_unlock=True))
+    with pytest.raises(SafetyAbort, match="CUT POWER"):
+        connect_gate(g, fw)
+    g.close()
+
+
+def test_a_simulator_is_not_told_to_cut_power_but_a_real_controller_always_is(tmp_path):
+    fake, g = link(tmp_path, hung=True)
+    with pytest.raises(SafetyAbort, match="CUT POWER"):
+        connect_gate(g, fake, mode="reset")
+    g.close()
+    fake, g = link(tmp_path, hung=True)
+    fake.simulated = True
+    with pytest.raises(SafetyAbort) as e:
+        connect_gate(g, fake, mode="reset")
+    g.close()
+    assert "CUT POWER" not in str(e.value) and "simulator" in str(e.value)
+    fake, g = link(tmp_path, hung=True)
+    fake.simulated = "yes"   # only exactly True counts: anything else keeps the warning
+    with pytest.raises(SafetyAbort, match="CUT POWER"):
+        connect_gate(g, fake, mode="reset")
+    g.close()

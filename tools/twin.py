@@ -34,7 +34,7 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
                 ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
                 ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".json": "application/json",
                 ".wasm": "application/wasm", ".bin": "application/octet-stream",
-                ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+                ".ico": "image/x-icon", ".woff2": "font/woff2", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8"}
 FEED_DELTA_OPS = {10: "+10", -10: "-10", 1: "+1", -1: "-1"}
 MODEL_PATH = Path(__file__).resolve().parent / "models" / "shapeoko4xl.json"
 MODEL_AXIS_KEYS = ("steps_per_mm", "max_rate_mm_min", "accel_mm_s2", "travel_mm", "lost_motion_um",
@@ -155,7 +155,20 @@ class Twin:
                 "alarm": link.alarm if link is not None else None,
                 "status_age_s": None if s is None else round(time.time() - s.t, 3),
                 "dial": self._dial(), "gauge": self._gauge(), "probe_why": probe_why(),
-                "zero_kept": self._zero_kept, **self._jog_bounds()}
+                "zero_kept": self._zero_kept, **self._sim_physical(), **self._jog_bounds()}
+
+    def _sim_physical(self) -> dict:
+        """On the simulator only: where the carriage really is (controllers/firmsim.py physical()),
+        which the page draws. A real machine never sends it, so it is always drawn from MPos; and
+        nothing but the drawing uses it (readout, limits, jog room and safety stay on MPos)."""
+        bench = getattr(self.app, "sim_bench", None)
+        g = getattr(bench, "grbl", None) if bench is not None else None
+        if g is None or not hasattr(g, "physical") or not self.svc.st.connected:
+            return {}
+        try:
+            return {"sim_physical": [round(v, 3) for v in g.physical()]}
+        except Exception:  # noqa: BLE001 - a drawing aid: the page falls back to MPos
+            return {}
 
     def _jog_bounds(self) -> dict:
         """Room left per axis (to the homed box / keep-out zones / excursion cap) and the hold-jog

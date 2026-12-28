@@ -5,7 +5,7 @@
 import { h, icon } from '../core/dom.js';
 import { stepper, segmented, chips, field, iconButton } from '../ui/components.js';
 import { menu, modal, toast } from '../ui/overlay.js';
-import { stockFrame, FINISHES } from '../ws/doc.js';
+import { stockFrame, FINISHES, FONTS, fontOf } from '../ws/doc.js';
 import { TOL_UNITS, RA_UNITS, tolUnit, deadlineWords, fmtTol, LEN_SCALE, lenDigits, lenStep, fmtLen, lenText, sizeText } from '../ws/units.js';
 import { MATTERS, mattersIntent, recognisedText } from './part_import.js';
 import { positionDefault } from '../ws/setups.js';
@@ -55,28 +55,40 @@ export function addMenu(job, anchor, onAdded) {
   ], anchor);
 }
 
+/** the font of a text feature: each name in the letters it cuts */
+function fontPicker(value, onChange) {
+  const el = h('div', { class: 'fontpick', role: 'radiogroup', 'aria-label': 'Font' });
+  const bs = FONTS.map(f => h('button', { type: 'button', role: 'radio', 'data-font': f.value, 'aria-checked': String(f.value === value),
+    style: { fontFamily: `"cut-${f.value}"`, ...(f.value === 'condensed' ? { fontWeight: '600' } : {}) },
+    onclick: () => { value = f.value; bs.forEach(b => b.setAttribute('aria-checked', String(b.dataset.font === value))); if (onChange) onChange(value); } }, f.label));
+  el.append(...bs);
+  el.get = () => value;
+  return el;
+}
+
 async function askText(job, add, hint = '', prev = null) {
   const fr = stockFrame(job.doc().setups[0]);
   // what was typed comes back with the reason when the text cannot go on the part (round 2, n5)
   const inp = h('input', { class: 'tin', type: 'text', maxlength: '200', 'aria-label': 'Text to cut', style: { width: '100%' }, value: prev && prev.text ? prev.text : '' });
   const hs = stepper({ value: prev ? prev.height : Math.max(3, Math.min(10, +(fr.y * 0.15).toFixed(1))), step: 0.5, min: 0.5, max: 500, unit: 'mm', digits: 2, label: 'Letter height' });
   const style = segmented([{ value: 'engrave', label: 'Engrave', tip: 'A line along each letter, 0.3 mm deep' }, { value: 'vcarve', label: 'V-carve', tip: 'A V-bit carves the letters, sharp walls' }], prev ? prev.style : 'engrave', null, { label: 'Style' });
+  const font = fontPicker(prev && prev.font ? prev.font : 'sans');
   setTimeout(() => inp.focus(), 30);
-  const ok = await modal({ title: 'Add text on the top face', ok: 'Add text', body: h('div', { class: 'col', style: { gap: '10px', minWidth: '320px' } }, field('Text', inp), hint ? h('div', { class: 'note bad' }, hint) : null, h('div', { class: 'row' }, field('Letter height', hs), field('Style', style))) });
+  const ok = await modal({ title: 'Add text on the top face', ok: 'Add text', body: h('div', { class: 'col', style: { gap: '10px', minWidth: '320px' } }, field('Text', inp), field('Font', font), hint ? h('div', { class: 'note bad' }, hint) : null, h('div', { class: 'row' }, field('Letter height', hs), field('Style', style))) });
   const text = inp.value.trim();
   if (!ok) return;
-  if (!text) { askText(job, add, 'Type the text to cut.', { height: hs.get(), style: style.get() }); return; }
+  if (!text) { askText(job, add, 'Type the text to cut.', { height: hs.get(), style: style.get(), font: font.get() }); return; }
   const ht = hs.get(), sty = style.get();
   // a free line on the part, below the texts already there, so a second text never lands on the first (n6)
   // the cut letters are about one letter height wide each (0.72 put "OTTER" at 9 mm off an 80 mm plate),
   // and the line is kept inside the part on both sides
-  const w = Math.min(fr.x - 4, text.length * ht * 1.05);
+  const w = Math.min(fr.x - 4, text.length * ht * 1.05 * fontOf({ font: font.get() }).adv / fontOf({ font: font.get() }).cap);
   const [cx, cy] = freeSpot(job.doc(), w, ht);
   const x = Math.max(fr.x0 + 2, Math.min(cx - w / 2, fr.x0 + fr.x - 2 - w));
   let err = null;
-  const r = await add({ kind: 'text', text, x: +x.toFixed(1), y: +(cy - ht / 2).toFixed(1), height: ht, style: sty },
+  const r = await add({ kind: 'text', text, x: +x.toFixed(1), y: +(cy - ht / 2).toFixed(1), height: ht, style: sty, font: font.get() },
     `added text "${text.slice(0, 20)}"`, { onError: e => { err = e; } });
-  if (!r && err) askText(job, add, err, { text, height: ht, style: sty });
+  if (!r && err) askText(job, add, err, { text, height: ht, style: sty, font: font.get() });
 }
 
 /** a length field: the value is mm, shown and typed in the person's units (Units: mm / in) */
@@ -103,7 +115,7 @@ function featBox(g) {
   if (g.a && g.b) { const r = (g.width || 0) / 2; return { x0: Math.min(g.a[0], g.b[0]) - r, y0: Math.min(g.a[1], g.b[1]) - r, x1: Math.max(g.a[0], g.b[0]) + r, y1: Math.max(g.a[1], g.b[1]) + r }; }
   if (g.polygon) { const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; }
   // text: about 0.72 of the letter height per character (the same estimate doc.js outline() draws)
-  if (g.text != null) return { x0: g.x, y0: g.y, x1: g.x + String(g.text).length * g.cap_height * 0.72, y1: g.y + g.cap_height };
+  if (g.text != null) return { x0: g.x, y0: g.y, x1: g.x + String(g.text).length * g.cap_height * fontOf(g).adv / fontOf(g).cap, y1: g.y + g.cap_height };
   return null;
 }
 
@@ -141,7 +153,7 @@ export function featureInspector(app, job, f, { onClose }) {
   } else if (g.text != null) {
     const t = h('input', { class: 'tin', type: 'text', value: g.text, maxlength: '200', 'aria-label': 'Text' });
     t.addEventListener('change', () => { if (t.value.trim()) upd({ text: t.value.trim() }, `${f.name}: text`); });
-    rows.push(field('Text', t), h('div', { class: 'row wrap' }, mm('X', g.x, v => upd({ x: v }, `${f.name}: X`)), mm('Y', g.y, v => upd({ y: v }, `${f.name}: Y`)),
+    rows.push(field('Text', t), field('Font', fontPicker(fontOf(g).value, v => upd({ font: v }, `${f.name}: font`))), h('div', { class: 'row wrap' }, mm('X', g.x, v => upd({ x: v }, `${f.name}: X`)), mm('Y', g.y, v => upd({ y: v }, `${f.name}: Y`)),
       mm('Letter height', g.cap_height, v => upd({ height: v }, `${f.name}: height`), { min: 0.5 })));
   } else if (g.polygon) {
     const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]);
@@ -156,8 +168,10 @@ export function featureInspector(app, job, f, { onClose }) {
     rows.push(field('Cut on the', segmented([{ value: 'outside', label: 'Outside', tip: 'The part is inside the line (cut it out)' }, { value: 'inside', label: 'Inside', tip: 'A hole through the part' }], g.side || 'outside', v => upd({ side: v }, `${f.name}: ${v}`), { label: 'Side' })));
   }
   const fr = stockFrame(job.doc().setups[0]);
-  rows.push(field('Depth', lenStepper(app, { value: f.depth, step: 0.1, min: 0.01, max: +(fr.z + 0.3).toFixed(3), label: 'Depth', width: '120px', onChange: v => upd({ depth: v }, `${f.name}: depth ${lenText(v, u, 2)}`) })),
-    h('small', { class: 'muted' }, f.depth >= fr.z - 1e-6 ? `Through (stock ${lenText(fr.z, u, 2)})` : `Stock ${lenText(fr.z, u, 2)}`));
+  const depthF = field(f.depth >= fr.z - 1e-6 ? 'Depth (through)' : `Depth of ${+fmtLen(fr.z, u, 2)}`, lenStepper(app, { value: f.depth, step: 0.1, min: 0.01, max: +(fr.z + 0.3).toFixed(3), label: 'Depth', width: '120px', onChange: v => upd({ depth: v }, `${f.name}: depth ${lenText(v, u, 2)}`) }));
+  // beside a number that stands alone on its row (a hole's diameter, a text's height), else on its own
+  const lastRow = [...rows].reverse().find(r => r.classList.contains('wrap'));
+  if (lastRow && lastRow === rows[rows.length - 1] && lastRow.children.length % 2) lastRow.append(depthF); else rows.push(depthF);
 
   const name = h('input', { class: 'tin fname', type: 'text', value: f.name, maxlength: '80', 'aria-label': 'Feature name' });
   name.addEventListener('change', () => { const v = name.value.trim(); if (v && v !== f.name) upd({ name: v }, `renamed ${f.name}`); });
@@ -170,11 +184,11 @@ export function featureInspector(app, job, f, { onClose }) {
     toast(`Removed ${f.name}.`, 'info', { title: 'Part', actions: [undoB] });
   };
   return h('div', { class: 'card finsp' },
-    h('div', { class: 'row between' }, h('span', { class: 'row', style: { gap: '6px' } }, icon(f.kind === 'engrave' || f.kind === 'vcarve' ? 'text' : f.kind, 16), h('b', {}, KIND_WORD[f.kind] || f.kind)),
+    h('div', { class: 'row between' }, h('span', { class: 'row grow', style: { gap: '6px' }, 'data-tip': KIND_WORD[f.kind] || f.kind }, icon(f.kind === 'engrave' || f.kind === 'vcarve' ? 'text' : f.kind, 16), name),
       h('span', { class: 'row', style: { gap: '2px' } },
         iconButton({ icon: 'trash', label: 'Remove this feature', onClick: remove }),
         iconButton({ icon: 'close', label: 'Close', onClick: onClose }))),
-    field('Name', name), ...rows, h('div', { class: 'sep' }), recognisedNote(f), matters(app, job, f));
+    ...rows, h('div', { class: 'sep' }), recognisedNote(f), matters(app, job, f));
 }
 
 function recognisedNote(f) {
@@ -230,14 +244,13 @@ function matters(app, job, f) {
     u => { raU = u; localStorage.setItem('studio.raUnit', u); raWrap.replaceChildren(raStep()); }, { label: 'Ra unit' });
   return h('div', { class: 'col', style: { gap: '8px' } },
     h('div', { class: 'fl' }, 'What matters'), seg,
-    h('div', { class: 'row wrap', style: { alignItems: 'flex-end' } },
+    h('div', { class: 'row wrap', style: { alignItems: 'flex-end' }, 'data-tip': `Default for ${(MATTERS.find(m => m[0] === cur) || [])[1]}: ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)}${cur === 'tolerance' ? ', wider on a machine that cannot hold it' : ''}` },
       field(held ? 'Size ±' : 'Tolerance ±', h('span', { class: 'row', style: { gap: '4px' } }, tolWrap, tolPick)),
       held ? field('Position ±', (posWrap = h('span', { class: 'row', style: { gap: '4px' }, 'data-field': 'position' }, posStep()))) : null),
     held ? h('small', { class: 'muted' }, `Position: how far it may sit from where it should, measured from the faces this setup is held by. Default ±${fmtTol(positionDefault(held.x, held.y), tolU)} (ISO 2768-m).`) : null,
     // one control for the surface: a named finish, or its exact roughness (Ra) beside it, not two separate fields
     h('div', { class: 'fl' }, 'Finish'), h('div', { class: 'row wrap', style: { gap: '8px', alignItems: 'center' } }, finChips,
-      h('span', { class: 'row', style: { gap: '4px', alignItems: 'center' } }, h('small', { class: 'muted' }, 'or Ra'), raWrap, raPick)),
-    h('small', { class: 'muted' }, `Default ±${fmtTol((mattersIntent(cur) || { tolerance_mm: 0.2 }).tolerance_mm, tolU)}${cur === 'tolerance' ? ' (wider on a machine that cannot hold it)' : ''} · ${(FINISHES.find(x => x.value === (it.finish || 'machined')) || {}).sub || 'Ra 3.2'} µm`));
+      h('span', { class: 'row', style: { gap: '4px', alignItems: 'center' } }, h('small', { class: 'muted' }, 'or Ra'), raWrap, raPick)));
 }
 
 /** the job's own target date (quantity sits in the job header) */

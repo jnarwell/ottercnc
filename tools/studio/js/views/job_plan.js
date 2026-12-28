@@ -4,14 +4,14 @@
 // test that would tighten the plan most becomes a Learn card; the numbers and the toolpath stay
 // under "Plan details", closed until asked for.
 import { h, icon, fmt } from '../core/dom.js';
-import { button, stepper } from '../ui/components.js';
+import { button } from '../ui/components.js';
 import { toJobSpec, stockFrame, MATERIALS } from '../ws/doc.js';
 import { isHaas } from '../ws/control_haas.js';
 import { planWords, haasToolWords, paramWord, plannedChoices, worstError, loosenTargets, refusalGroups, refusalText, planSummary, planRunKey, ownPlanResults, holdQuestion } from './flow_logic.js';
 import { toast } from '../ui/overlay.js';
 import { plainError, keyWords } from '../core/humane.js';
 import { runTask, taskBar, fmtSecs } from '../ws/tasks.js';
-import { trackFromPlan, colourFn } from '../ws/mfg_sim.js';
+import { createWatch } from './plan_watch.js';
 import { bindWord } from '../ws/bindings.js';
 import { fmtTol, sizeText, lenUnit } from '../ws/units.js';
 import { forMaterial, missingTools } from '../ws/toollib.js';
@@ -62,14 +62,14 @@ export function planStep(app, job) {
       lastWhy = why;
       return;
     }
-    // the shop's tool library decides what the planner may use (Machines > Tool library)
+    // the shop's tool library decides what the planner may use (Machines > Tools and gauges)
     const lr = app.mock ? null : await app.get(`/api/tools${setup.machine ? `?machine=${encodeURIComponent(setup.machine)}` : ''}`);  // a Haas: its control's tools
     const lib = lr && lr.ok ? lr.data.tools : null;
     const usable = lib ? forMaterial(lib, doc.job.material) : null;
     if (usable && !usable.length) {
-      job.card({ key: 'plan:notools', kind: 'bad', title: 'No tool in your library suits this', text: `Nothing on your tool shelf can plan ${doc.job.material}: add a flat end mill or V-bit to the tool library, or check the counts.`,
-        actions: [{ label: 'Open the tool library', kind: 'primary', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }] });
-      lastWhy = `nothing in your tool library can cut ${doc.job.material}`;
+      job.card({ key: 'plan:notools', kind: 'bad', title: 'None of your cutters suits this', text: `None of your cutters can cut ${doc.job.material}: add a flat end mill or V-bit in Tools and gauges, or check the counts.`,
+        actions: [{ label: 'Open Tools and gauges', kind: 'primary', run: () => { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); } }] });
+      lastWhy = `none of your cutters can cut ${doc.job.material}`;
       return;
     }
     const { spec, skipped } = toJobSpec(setup, null, { tools: usable });
@@ -145,6 +145,7 @@ export function planStep(app, job) {
   function choose(alt, { quiet = false } = {}) {
     const res = mine().results[alt];
     if (!res) return;
+    watch.stop();
     job.setJob(`plan: ${alt}`, j => ({ ...j, priority: alt, plan: { alt, ok: !!res.ok, plan_id: res.plan_id, time_s: res.predicted_time_s, errors: res.errors || [], at: new Date().toISOString() },
       stale: (j.stale || []).filter(x => x !== 'plan') }));
     if (!quiet) job.log('plan', `chose ${alt}: about ${fmtSecs(res.predicted_time_s)}`);
@@ -165,16 +166,16 @@ export function planStep(app, job) {
       // what is under and around the stock (parallels, vise jaws, clamps, screws) is changed in Setup, not with a tool
       const stack = /over the parallel|where the vise jaw is|runs over (clamp|screw)/.test(g.text);
       if (stack) acts.push({ label: 'Change the setup', kind: 'primary', run: () => job.go('setup') });
-      else if (g.add || /Tool library|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open the tool library', kind: 'primary', run: openTools });
+      else if (g.add || /Tool library|Tools and gauges|too wide|reaches|wider than|too big for its corners/.test(g.text)) acts.push({ label: 'Open Tools and gauges', kind: 'primary', run: openTools });
       if (canLoosen && /tighter than this machine|bends more/.test(g.text)) acts.push({ label: 'Loosen what matters', run: () => loosen() });
       if (safer) acts.push({ label: 'Try safest', run: () => choose('accurate') });
       if (g.fids.length) acts.push({ label: 'Back to the part', run: () => job.go('part') });
       job.card({ key: `plan:err:${g.text}|${g.add || ''}`, kind: 'bad', title: g.fids.length > 1 ? `${g.fids.length} features cannot be planned` : 'This cannot be planned', text: refusalText(g), actions: acts });
     }
     const off = res.not_in_library || [];
-    if (off.length) job.card({ key: 'plan:offlib', kind: 'warn', title: `Not in your tool library: ${off.map(k => (/^\d+$/.test(String(k)) ? `T${k}` : k)).join(', ')}`,
-      text: 'This plan uses a cutter your library does not list (or has none left of). Add it to the library if you have it, or plan again so the planner picks from what you own.',
-      actions: [{ label: 'Open the tool library', run: openTools }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
+    if (off.length) job.card({ key: 'plan:offlib', kind: 'warn', title: `Not in your shop: ${off.map(k => (/^\d+$/.test(String(k)) ? `T${k}` : k)).join(', ')}`,
+      text: 'This plan uses a cutter Tools and gauges does not list (or has none left of). Add it if you have it, or plan again so the planner picks from what you own.',
+      actions: [{ label: 'Open Tools and gauges', run: openTools }, { label: 'Plan again', kind: 'primary', run: () => plan() }] });
     // a plan from typical values: one chip on the plan, not a card (the server's sentence is its tooltip)
     // a part that comes loose has its own card on the plan, with the tabs button (stack.py words it for the API)
     for (const w of (res.warnings || []).filter(x => !/^this plan rests on default values/.test(x) && !/comes loose when the cut breaks through/.test(x))) job.card({ key: `plan:warn:${w}`, kind: 'warn', title: 'Worth knowing', text: w, actions: [{ label: 'OK', run: () => job.clearCards(`plan:warn:${w}`) }] });
@@ -237,11 +238,11 @@ export function planStep(app, job) {
       const rows = have.flatMap(([a]) => r.results[a].no_plan || []);
       const nt = (rows.find(x => x.next_test && x.next_test.test) || {}).next_test;
       const toMachines = () => { app.setTab('machines'); app.views.machines.select(doc.machine); };
-      const tools = groups.some(g => g.add || /Tool library|too wide|reaches|wider than/.test(g.text));
+      const tools = groups.some(g => g.add || /Tool library|Tools and gauges|too wide|reaches|wider than/.test(g.text));
       const canLoosen = loosenTargets(r.results, doc).length > 0;
       parts.push(h('div', { class: 'card bad noplan' }, h('b', {}, `No plan on ${machineName(doc)}`),
         h('ul', {}, (groups.length ? groups.map(refusalText) : ['Nothing holds what you asked for.']).map(w => h('li', {}, w))),
-        h('div', { class: 'row wrap' }, tools ? button('Open the tool library', { kind: 'primary', onClick: openTools }) : null,
+        h('div', { class: 'row wrap' }, tools ? button('Open Tools and gauges', { kind: 'primary', onClick: openTools }) : null,
           canLoosen ? button('Loosen what matters', { onClick: () => loosen() }) : null,
           nt && !tools ? button(`Measure ${keyWords(nt.param || nt.test).toLowerCase()}`, { icon: 'wizard', tip: 'The test that would most help this plan', onClick: toMachines }) : null,
           button('Back to the part', { onClick: () => job.go('part') }))));
@@ -251,12 +252,20 @@ export function planStep(app, job) {
       const st = stockFrame(doc.setups[0]);
       const matName = (MATERIALS.find(m => m.value === doc.job.material) || { label: doc.job.material }).label;
       const typ = (res.warnings || []).find(x => /^this plan rests on default values/.test(x));
-      parts.push(h('div', { class: 'planwords' }, h('h3', {}, `The plan (${(ALTS.find(x => x[0] === chosen.alt) || [])[1]})`, typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null),
-        h('p', {}, `Cut from ${matName}, a blank of at least ${sizeText([st.x, st.y, st.z], app.units(), 1)}, about ${fmtSecs(res.predicted_time_s)} of cutting${doc.job.quantity > 1 ? ' each' : ''}.`),
-        quantityEl(doc, res),
-        h('ol', {}, planWords(res, doc, undefined, isHaas(app, doc.machine) ? k => haasToolWords(k, (doc.job.setup || {}).pockets) : undefined).filter(w => (res.choices || {})[w.fid]).map(w => h('li', { class: w.ok ? '' : 'bad' }, w.text)),
-          refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, refusalText(g)))),
-        h('div', { class: 'row' }, button('Set it up', { icon: 'setup', kind: 'primary', disabled: job.lock() || (res.ok ? '' : 'The plan cannot hold everything yet'), onClick: () => job.openSetup() }))));
+      const rows = planWords(res, doc, undefined, isHaas(app, doc.machine) ? k => haasToolWords(k, (doc.job.setup || {}).pockets) : undefined).filter(w => (res.choices || {})[w.fid]);
+      parts.push(h('div', { class: 'planwords' },
+        h('div', { class: 'planhead' },
+          h('div', {}, h('h3', {}, `${(ALTS.find(x => x[0] === chosen.alt) || [])[1]}: ${fmtSecs(res.predicted_time_s)} of cutting`),
+            h('small', { class: 'muted' }, `${matName}, a blank of at least ${sizeText([st.x, st.y, st.z], app.units(), 1)}`)),
+          typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null,
+          h('span', { class: 'grow' }),
+          watch.on ? null : button('Watch it cut', { icon: 'simulate', tip: 'Plays the whole cut on the 3D machine; your machine does not move', onClick: () => { if (watch.start(res, doc)) { removalOff(); job.paint(); watch.look(); } } }),
+          button('Set it up', { icon: 'setup', kind: 'primary', disabled: job.lock() || (res.ok ? '' : 'The plan cannot hold everything yet'), onClick: () => job.openSetup() })),
+        watch.el(),
+        h('ol', { class: 'planrows' }, rows.map((w, i) => h('li', { class: w.ok ? '' : 'bad', 'data-tip': w.detail || null },
+          h('span', { class: 'n' }, String(i + 1)), h('span', { class: 'nm' }, h('b', {}, w.name), h('small', {}, [w.tool, w.how].filter(Boolean).join(' · ')), w.bottomText ? h('small', {}, w.bottomText) : null),
+          h('span', { class: 'mono tm' }, w.time || ''), h('span', { class: `holds${w.ok ? '' : ' bad'}` }, w.tol ? [icon(w.ok ? 'fl-checkmark' : 'warning', 14), w.ok ? `holds ${w.tol}` : `misses ${w.tol}`] : ''))),
+          refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, h('span', { class: 'n' }, '!'), h('span', { class: 'nm' }, refusalText(g)))))));
       // a part cut free with nothing under it and no tabs comes loose: offer the tabs (tools/intent/stack.py)
       const loose = ((res.stack || {}).loose || []).filter(fid => doc.setups[0].features.some(f => f.id === fid));
       if (loose.length) {
@@ -268,18 +277,9 @@ export function planStep(app, job) {
             job.stale('part'); plan();
           } }))));
       }
-      const sv = searchView(res, doc);
-      if (sv) parts.push(sv);
       parts.push(hoodEl(res, doc));
     } else if (chosen && !busy.length) parts.splice(1, 0, h('div', { class: 'note' }, `Chosen last time: ${planSummary(chosen)}. The plan's moves are kept only while the job is open: plan again to see them and write the job.`));
     return h('div', { class: 'planview' }, parts);
-  }
-  // how many parts (UX inventory G4: it sat in the job bar, far from the only thing it changes)
-  function quantityEl(doc, res) {
-    const q = doc.job.quantity || 1;
-    const st = stepper({ value: q, step: 1, min: 1, max: 999, unit: 'parts', digits: 0, label: 'How many', width: '110px',
-      onChange: v => { job.setJob('quantity', j => ({ ...j, quantity: Math.max(1, Math.round(v)) })); job.paint(); } });
-    return h('div', { class: 'row qtyrow' }, h('span', { class: 'muted' }, 'How many'), st, q > 1 ? h('span', { class: 'muted' }, `about ${fmtSecs(res.predicted_time_s * q)} for all ${q}`) : null);
   }
   function inputsEl(doc) {
     const s0 = doc.setups[0];
@@ -304,55 +304,38 @@ export function planStep(app, job) {
     d.append(h('ol', { class: 'plandetail' }, planWords(res, doc).filter(w => w.detail).map(w => h('li', {}, w.detail))));
     d.append(h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Tool', 'Dial', 'Depth/pass', 'Stepover', 'Feed', 'Time', 'Error', 'Chatter risk', 'Bound by'].map(x => h('th', {}, x))),
       plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, /^\d+$/.test(String(c.tool)) ? `T${c.tool}` : c.tool), h('td', { class: 'n' }, c.dial),
-        h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.time_s)),
+        h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.path_s ?? c.time_s)),
         h('td', { class: 'n' }, fmtTol(c.pred_error_mm)), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
-      h('div', { class: 'row' }, button('Watch the toolpath', { icon: 'simulate', onClick: () => preview(res, doc) }),
+      h('div', { class: 'row' },
         button(removal ? 'Hide stock removal' : 'Show stock removal', { icon: 'stock', kind: removal ? 'primary' : '', tip: 'The stock after this plan, as a heightfield on the twin (2.5D: flat-bottom tool shape)', onClick: () => toggleRemoval(res, doc) }),
         removal ? h('small', { class: 'muted' }, `${fmt(removal.removed_mm3 / 1000, 2)} cm³ removed`) : null));
+    const sv = searchView(res, doc);
+    if (sv) d.append(sv);
     return d;
   }
-  function preview(res, doc) {
-    const tr = trackFromPlan(res, doc, doc.setups[0], app.limits(), 0);
-    if (!tr) return;
-    const wz = (app.getState().twin || {}).work_zero;
-    const off = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2, -app.travel.Y / 2, -app.travel.Z + 20];
-    previewOff = off;
-    previewPts = tr.pts.map(p => [p[0] + off[0], p[1] + off[1], p[2] + off[2]]);
-    previewTrack = { ...tr, segs: tr.segs || [] };
-    previewColour = colourFn(previewTrack, 'kind');
-    split = true;
-    app.player.load({ ...tr, pts: previewPts });
-    app.player.play();
-    job.paint();
-  }
-  let previewPts = null, previewOff = [0, 0, 0], previewTrack = null, previewColour = null, split = false, removal = null;
+  let removal = null;
+  const watch = createWatch(app, { onStop: () => job.paint() });
+  const removalOff = () => { if (removal) { removal = null; showRemoval(app, null, null, null, false); } };
   function zeroOf() {
     const wz = (app.getState().twin || {}).work_zero;
     return wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2, -app.travel.Y / 2, -app.travel.Z + 20];
   }
   function toggleRemoval(res, doc) {
     removal = removal ? showRemoval(app, null, null, null, false) : showRemoval(app, res, doc.setups[0], zeroOf(), true);
-    if (removal) { split = true; app.scene.setLayer && app.scene.setLayer('stock', true); }
+    if (removal) { watch.stop(); app.scene.setLayers({ stock: true }); }
     job.paint();
   }
 
   return {
-    get view() { return split ? 'split' : 'center'; },
+    get view() { return watch.on || removal ? 'split' : 'center'; },
     render() { reload(); autoPlan(); return render(); },
     /** plan it now (Part's "Plan it", Setup's "plan again"): resolves when the three plans are in */
     run: () => plan(),
     /** why the last plan did not come out (one sentence), '' when it did */
     why: () => lastWhy,
-    leave() { split = false; previewPts = null; previewTrack = null; if (app.player.track && app.player.pause) app.player.pause(); if (removal) { removal = null; showRemoval(app, null, null, null, false); } for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
-    drawing() {
-      if (!previewPts) return {};
-      const sm = app.player.track ? app.player.sample() : null;
-      // the move-type colours the Cut player uses (segment i of the plan ends at point i)
-      // the player samples the track in work mm; the drawing is in machine mm
-      const at = sm && sm.p ? [sm.p[0] + previewOff[0], sm.p[1] + previewOff[1], sm.p[2] + previewOff[2]] : null;
-      return { toolpath: { pts: previewPts, upTo: sm ? sm.idx : previewPts.length - 1, at,
-        colorOf: previewColour, dashed: i => (previewTrack.segs[i + 1] || {}).kind === 'air' } };
-    },
+    leave() { watch.stop(); removalOff(); for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
+    pose: () => watch.pose(),
+    drawing: () => watch.drawing(),
     results: () => ownResults(),
     /** the header's priority: the three are planned together, so pick that one when it is planned (true) */
     pick(alt) { if (!mine().results[alt]) return false; choose(alt); job.clearCards('plan:'); questions(); return true; },

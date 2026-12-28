@@ -19,11 +19,27 @@ const ids = (t, e, s) => shown(t, e, s).map(p => p.id);
 
 test('reading the controller settings is 3 pages: read, reading, result', () => {
   const t = byId('controller-settings');
-  assert.deepEqual(ids(t, env(), { rows: [] }), ['read', 'run', 'same']);
-  assert.deepEqual(ids(t, env(), { rows: [{ key: 'k' }] }), ['read', 'run', 'result']);
-  const p = shown(t, env())[0];
+  assert.deepEqual(ids(t, env({ hint: null }), { rows: [] }), ['read', 'run', 'same']);
+  assert.deepEqual(ids(t, env({ hint: null }), { rows: [{ key: 'k' }] }), ['read', 'run', 'result']);
+  const p = shown(t, env({ hint: null }))[0];
   assert.equal(p.action.kind, 'confirm');
   assert.match(p.line, /nothing moves/);
+});
+
+test('on the simulator a test says it is practice first, and its result is never saved', () => {
+  for (const id of ['controller-settings', 'travel-check', 'lost-motion-y']) {
+    const st = { rows: [{ key: 'k' }] };
+    const sim = shown(byId(id), env(), st), real = shown(byId(id), env({ hint: null }), st);
+    assert.equal(sim[0].id, 'practice', id);
+    assert.match(sim[0].line, /nothing it reads is saved/);
+    assert.ok(!real.some(p => p.id === 'practice'), id);
+    const end = sim.find(p => p.id === 'result');
+    if (!end) continue;
+    assert.equal(end.next, 'Done');
+    end.onNext(st);
+    assert.equal(st.reject, true, 'the session is closed without writing the profile');
+    assert.equal(real.find(p => p.id === 'result').next, 'Save');
+  }
 });
 
 test('a test that moves asks "Is the bed clear?" once, before the machine homes, then moves itself', () => {
@@ -79,8 +95,8 @@ test('the dial is clamped on a page showing the machine with the attach point ma
 
 test('travel: verify, not measure: each axis drives to 10 mm short and the person says how it went', () => {
   const t = byId('travel-check');
-  assert.deepEqual(ids(t, env(), {}), ['bed', 'ready', 'go-x', 'chk-x', 'go-y', 'chk-y', 'bitout', 'go-z', 'chk-z', 'save']);
-  const pages = shown(t, env());
+  assert.deepEqual(ids(t, env({ hint: null }), {}), ['bed', 'ready', 'go-x', 'chk-x', 'go-y', 'chk-y', 'bitout', 'go-z', 'chk-z', 'save']);
+  const pages = shown(t, env({ hint: null }));
   const go = pages.find(x => x.id === 'go-x');
   assert.equal(go.title, 'Moving X to 10 mm short of its end');
   assert.match(go.line, /moves slowly toward the end of its 865 mm of travel \(from the controller's settings\)/);
@@ -93,17 +109,17 @@ test('travel: verify, not measure: each axis drives to 10 mm short and the perso
   assert.deepEqual(chk.body.options({ stop_x: true }).map(o => o.value), ['touched', 'other']);
   assert.match(chk.title({ stop_x: true, reach_x: 612.4 }), /stopped X 612\.4 mm from home/);
   // stepping only after "more room", optional, sentence-case button; a touch asks before setting anything
-  assert.deepEqual(ids(t, env(), { chk_x: 'more' }).slice(2, 5), ['go-x', 'chk-x', 'end-x']);
-  const end = shown(t, env(), { chk_x: 'more' }).find(x => x.id === 'end-x');
+  assert.deepEqual(ids(t, env({ hint: null }), { chk_x: 'more' }).slice(2, 5), ['go-x', 'chk-x', 'end-x']);
+  const end = shown(t, env({ hint: null }), { chk_x: 'more' }).find(x => x.id === 'end-x');
   assert.match(end.title, /optional/);
   assert.equal(end.next, 'At the end');
   assert.ok(end.moves && end.later);
   assert.deepEqual(end.body.buttons.map(b => b.label), ['5 mm closer', '1 mm closer', '0.1 mm closer', '1 mm back']);
-  assert.deepEqual(ids(t, env(), { chk_y: 'touched' }).slice(4, 7), ['go-y', 'chk-y', 'hit-y']);
-  const hit = shown(t, env(), { chk_y: 'touched' }).find(x => x.id === 'hit-y');
+  assert.deepEqual(ids(t, env({ hint: null }), { chk_y: 'touched' }).slice(4, 7), ['go-y', 'chk-y', 'hit-y']);
+  const hit = shown(t, env({ hint: null }), { chk_y: 'touched' }).find(x => x.id === 'hit-y');
   assert.deepEqual(hit.body.options({ reach_y: 446 }).map(o => o.title), ['Set Y travel to 441 mm', 'Keep 456 mm']);
   assert.ok(hit.human && !hit.moves);
-  assert.ok(!shown(t, env(), { chk_y: 'touched' }).some(x => x.id === 'end-y'), 'after a touch nothing offers to drive further');
+  assert.ok(!shown(t, env({ hint: null }), { chk_y: 'touched' }).some(x => x.id === 'end-y'), 'after a touch nothing offers to drive further');
 });
 
 test('travel: no configured travel, no driving: it asks for the controller\'s settings first', () => {

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cam.ops import LINK_CLEAR, SLOPE
+from cam.ops import LINK_CLEAR, SLOPE, tab_step_max
 from cam.tools import SAFE_Z, TOOLS
 from intent import model as M
 from intent.profile import Profile, learn_test
@@ -223,6 +223,9 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
             ra_target = it.finish.get("ra_um") if isinstance(it.finish, dict) else None
             ra_run = M.runout_ra_um(tool)
             reach = M.reach_why(tool, f.depth)
+            tabs = f.options["tabs"] if f.kind == "profile" else None
+            tab_max = (tab_step_max(f.region(), tool, int(tabs["count"]), float(tabs["width"]), f.options["side"] == "inside")
+                       if tabs else math.inf)
             fails = [
                 (np.full(n, reach is not None), reach or ""),
                 (over_pin, "pin: feed over the ceiling the model allows here"),
@@ -234,6 +237,7 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
                  f"finish: runout leaves Ra ~{ra_run:.1f} µm (TIR / 4), over the Ra {ra_target} µm target"),
                 (np.full(n, budget <= 0.0), f"tolerance: under the machine floor (step grid + lost motion = "
                                             f"+/-{floor:.3f} mm)"),
+                (AP > tab_max + 1e-9, "tabs: the ramp into each pass does not fit between the tabs at this step-down"),
                 (AP > chat_lim + 1e-9, "chatter: step-down past the measured onset"),
                 ((A > 0) & (apw > sf * M.a_lim(on, xw) + 1e-9), "chatter: finish pass past onset"),
                 (f_clear < fmin_c, "min chip: the edge would rub at this rpm"),
@@ -271,17 +275,32 @@ def _append_fail(cols, tk, D, AP, X, A, why):
 
 
 def pareto(obj: np.ndarray) -> np.ndarray:
-    """Indices of non-dominated rows of obj (n x k, lower is better)."""
+    """Indices of non-dominated rows of obj (n x k, lower is better).
+
+    A row is only ever dominated by one that sorts before it, and always by one of the front, so each
+    block is held against the front so far and itself. Against every row this was n^2: 40 s of a Haas
+    plan with a control's eight tools (2026-12-28)."""
     n = len(obj)
     if n == 0:
         return np.array([], int)
-    keep = np.ones(n, bool)
+
+    def beaten(rows, by):
+        """rows dominated by any row of by, a slice of by at a time (the best rows come first)."""
+        out = np.zeros(len(rows), bool)
+        for s in range(0, len(by), 256):
+            left = np.flatnonzero(~out)
+            if not len(left):
+                break
+            r, q = rows[left][:, None, :], by[None, s:s + 256, :]
+            out[left] = ((q <= r).all(-1) & (q < r).any(-1)).any(1)
+        return out
+    order = np.lexsort(obj.T[::-1])
+    front = np.zeros(0, int)
     for s in range(0, n, 512):
-        blk = obj[s:s + 512]
-        le = (obj[None, :, :] <= blk[:, None, :]).all(-1)
-        lt = (obj[None, :, :] < blk[:, None, :]).any(-1)
-        keep[s:s + 512] = ~(le & lt).any(1)
-    idx = np.flatnonzero(keep)
+        blk = order[s:s + 512]
+        blk = blk[~beaten(obj[blk], obj[front])]
+        front = np.concatenate([front, blk[~beaten(obj[blk], obj[blk])]])
+    idx = np.sort(front)
     _, first = np.unique(np.round(obj[idx], 9), axis=0, return_index=True)  # drop exact duplicates
     return np.sort(idx[first])
 
@@ -501,7 +520,7 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
         fx["assembly"] = {tk: assembly(m, tk) for tk in dict.fromkeys(str(t) for t in g["tool"]) if tk in TOOLS}
         if not fx["feasible"]:
             from intent import refusal
-            fx["refusal"] = refusal.explain(f, spec, g)
+            fx["refusal"] = refusal.explain(f, spec, g, mill=m.profile.kind == "mill")
             hint = stickout_hint(f, spec, m, g)
             if hint:
                 fx["stickout_hint"] = hint

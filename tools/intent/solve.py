@@ -32,6 +32,7 @@ from cam import ops as camops
 from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, TOOLS, Tool
 from intent import compensate, model as M, optimize
 from intent.engage import Heightmap
+from intent import pathtime
 from intent.profile import Profile, learn_test, not_reading
 from intent.spec import Feature, JobSpec
 
@@ -670,6 +671,12 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     if jobs:
         with not_reading():   # words only: a measurement landing later does not make the program stale
             warnings += _default_warnings(profile, m.continuous)
+    if jobs:
+        took = pathtime.feature_seconds(jobs, profile, m.continuous)
+        for fid, sec in took.items():
+            if (feats.get(fid) or {}).get("chosen"):
+                feats[fid]["chosen"]["path_s"] = round(sec, 1)
+        rep["predicted_time_s"] = round(sum(took.values()), 1)
     stack_info = {**STK.explain(prep.stack, profile.kind), "lines": prep.lines, "loose": prep.loose}
     return Plan(spec, profile, rep, jobs, not errors, errors, warnings, feats, no_plan, stack_info)
 

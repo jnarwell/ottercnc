@@ -17,6 +17,7 @@
 //                  | { type: 'tiles',  key, options: [{ value, title, icon?, only? }], min? }   (only: 'None of these')
 //                    options may be a function (state) -> [...]: the page redraws when the list changes
 //                    (found machines). note: a line in the list that cannot be chosen ("Looking…").
+//                    art: () -> an element drawn on a tile in place of its icon (tiles and grid)
 //                    grid: a single choice drawn as tiles (a picture grid, Apple's region page as icons)
 //                  | { type: 'field',  key, label?, unit?, number?, min?, max?, placeholder?, optional?, multiline?, minItems?, itemWord? }
 //                  | { type: 'review', rows(state) -> [{ label, value, step? }] }
@@ -588,6 +589,9 @@ export function runSetup(app, flow) {
     ? h('button', { class: 'stop sa-stop', type: 'button', 'aria-label': 'STOP', 'data-tip': 'STOP: feed hold + reset (Esc)',
         onclick: () => app.stop('STOP button on the setup sheet') }, h('span', { class: 'sq' }), 'STOP')
     : null;
+  // shown only where something can move: this page moves the machine, or it is moving now (Jamie, build 38)
+  const paintStop = () => { if (stopB) { const st = runner.step(); stopB.hidden = !((st && (typeof st.moves === 'function' ? st.moves(runner.state) : st.moves)) || (app.motionPossible && app.motionPossible())); } };
+  const stopT = stopB ? setInterval(() => { if (root.isConnected) paintStop(); else clearInterval(stopT); }, 200) : 0;
   card.append(...[stopB, closeB, main, foot].filter(Boolean));
 
   const laterB = h('button', { class: 'sa-link sa-later', type: 'button', onclick: () => runner.later() });
@@ -605,6 +609,7 @@ export function runSetup(app, flow) {
   function buildStep() {
     teardown();
     const s = runner.step();
+    paintStop();
     main.replaceChildren();
     main.scrollTop = 0;
     paintBody = null; paintVisual = null;
@@ -709,7 +714,7 @@ export function runSetup(app, flow) {
       const tiles = opts.map(o => {
         const t = h('button', { class: 'sa-tile', type: 'button', 'aria-pressed': 'false', 'data-value': String(o.value) },
           h('span', { class: 'sa-badge' }, icon('fl-checkmark', 12)),
-          o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
+          o.art ? h('span', { class: 'sa-art' }, o.art()) : o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
         t.addEventListener('click', () => runner.toggle(o.value));
         return t;
       });
@@ -764,7 +769,7 @@ export function runSetup(app, flow) {
   }
 
   /** five columns when four would need a fourth row (the shop page), else up to four */
-  function tileCols(n) { return n > 12 ? 5 : Math.min(n, 4); }
+  function tileCols(n) { return n > 12 ? 5 : n === 6 || n === 5 ? 3 : Math.min(n, 4); }
 
   /** "X-35" or "10-pocket" stays whole in a narrow tile (a no-break hyphen, for show only) */
   const unbroken = t => String(t).replace(/(\w)-(?=\w)/g, '$1\u2011');
@@ -773,11 +778,11 @@ export function runSetup(app, flow) {
   function choiceGrid(b) {
     const opts = optionsOf(b, runner.state);
     const cols = tileCols(opts.length);
-    const grid = h('div', { class: `sa-tiles sa-grid n${cols}`, role: 'radiogroup', tabindex: '-1', 'aria-labelledby': 'sa-title' });
+    const grid = h('div', { class: `sa-tiles sa-grid n${cols}${b.compact ? ' compact' : ''}${b.pics ? ' pics' : ''}`, role: 'radiogroup', tabindex: '-1', 'aria-labelledby': 'sa-title' });
     const big = Math.max(1, ...opts.filter(o => o.footprint).map(o => Math.max(...o.footprint)));
     const tiles = opts.map(o => {
       const t = h('button', { class: 'sa-tile', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-value': String(o.value) },
-        o.footprint ? footprintEl(o.footprint, big) : o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
+        o.art ? h('span', { class: 'sa-art' }, o.art()) : o.footprint ? footprintEl(o.footprint, big) : o.icon ? icon(o.icon, 32) : null, h('b', {}, unbroken(o.title)), o.sub ? h('small', {}, unbroken(o.sub)) : null);
       t.addEventListener('click', () => runner.choose(o.value));
       t.addEventListener('dblclick', () => { runner.choose(o.value); runner.next(); });
       return t;
@@ -913,7 +918,10 @@ export function runSetup(app, flow) {
     teardown();
     window.removeEventListener('keydown', onKey, true);
     if (relay) { relay.stop(); relay = null; }
-    root.remove();
+    // a flow that opens the app for the first time lifts away over the machine (Jamie, build 38: 2.7)
+    const lift = flow.flourish && runner.snapshot().finished && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (lift) { root.classList.add('sa-leave'); root.setAttribute('aria-hidden', 'true'); setTimeout(() => root.remove(), 1000); }
+    else root.remove();
     if (open && open.runner === runner) open = null;
     if (prevFocus && prevFocus.focus && prevFocus.isConnected) prevFocus.focus();
   }

@@ -33,7 +33,9 @@ def test_preset_loads_and_validates():
 def test_short_name_and_tile_text():
     row = next(x for x in PR.library(None) if x["key"] == ID)
     assert row["short"] == "Nomad 3" and row["sub"] == "Carbide 3D" and len(row["sub"]) <= 18
-    assert "configure" not in PRESET   # one size and a built-in spindle: nothing to choose
+    # one size and a built-in spindle: setup asks only about the add-ons it ships with (Jamie, 2026-12-27)
+    assert [a["key"] for a in PRESET["configure"]["axes"]] == ["size", "addons"]
+    assert len(PRESET["configure"]["axes"][0]["options"]) == 1
 
 
 def test_travel_is_the_published_cutting_area():

@@ -221,22 +221,38 @@ let modalOpen = false;
 export const isModalOpen = () => modalOpen;
 /** Resolves true (OK) / false (Cancel). Focus trapped; Esc cancels; STOP stays above it. */
 /** resolves true (ok), false (cancel / Esc) or 'alt' (the optional third button, e.g. "Don't save"); cancel: null shows OK alone */
-export function modal({ title, body, ok = 'OK', cancel = 'Cancel', alt = null, danger = false, icon: ic = null }) {
+export function modal({ title, body, ok = 'OK', cancel = 'Cancel', alt = null, danger = false, icon: ic = null, wide = false, check = null }) {
   return new Promise(resolve => {
     const okB = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'button' }, ok);
     const cB = cancel === null ? null : h('button', { class: 'btn', type: 'button' }, cancel);   // null: one button (a view, not a choice)
     const aB = alt ? h('button', { class: 'btn', type: 'button', style: { marginRight: 'auto' } }, alt) : null;
-    const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    const box = h('div', { class: `modal${wide ? ' mid' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'mh2' }, ic ? icon(ic, 18) : null, title), h('div', { class: 'mb' }, body), h('div', { class: 'mf' }, aB, cB, okB));
     const scrim = h('div', { class: 'scrim' }, box);
     const prev = document.activeElement;
     const done = v => { modalOpen = false; scrim.remove(); document.removeEventListener('keydown', key, true); if (prev && prev.focus) prev.focus(); resolve(v); };
     function key(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === 'Enter' && document.activeElement !== cB) { e.preventDefault(); e.stopPropagation(); done(true); }
-      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === okB && cB ? cB : okB).focus(); }
+      if (e.key === 'Escape' && !document.querySelector('.pop')) { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (document.querySelector('.pop')) return;   // a list opened from the box has the keys
+      else if (e.key === 'Enter' && !(document.activeElement && document.activeElement.matches('button') && document.activeElement !== okB)) { e.preventDefault(); e.stopPropagation(); accept(); }
+      else if (e.key === 'Tab') {
+        const f = [...box.querySelectorAll('button, input, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent);
+        const i = f.indexOf(document.activeElement);
+        e.preventDefault();
+        if (f.length) f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+      }
     }
-    okB.onclick = () => done(true);
+    // check() keeps the box open when what was typed cannot be taken (it says why itself)
+    let busy = false;
+    async function accept() {
+      if (busy) return;
+      const a = document.activeElement;
+      if (a && box.contains(a) && a !== okB) a.blur();   // a value still being typed lands first
+      if (!check) { done(true); return; }
+      busy = true;
+      try { if (await check()) done(true); } finally { busy = false; }
+    }
+    okB.onclick = accept;
     if (cB) cB.onclick = () => done(false);
     if (aB) aB.onclick = () => done('alt');
     document.addEventListener('keydown', key, true);

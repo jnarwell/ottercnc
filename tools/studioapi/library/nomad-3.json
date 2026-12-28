@@ -373,7 +373,7 @@
   }
  },
  "equipment": [],
- "notes": "Preset from Carbide 3D's published Nomad 3 figures (shop page and Getting Started Guide, read 2026-12-27) and an owner's Carbide Motion settings for rates and accelerations. Values marked 'estimated' carry their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Published cutting area, not machine travel. An enclosed desktop mill with a moving table (Y); it runs Carbide Motion over USB like a Shapeoko, so its kind is router here. One configuration only (one size, built-in spindle), so no configure block; the BitSetter is built in and a BitZero V2 touch probe comes in the box (Getting Started Guide p.5, shop page). Sources: docs/machines/nomad-3/SOURCES.md.",
+ "notes": "Preset from Carbide 3D's published Nomad 3 figures (shop page and Getting Started Guide, read 2026-12-27) and an owner's Carbide Motion settings for rates and accelerations. Values marked 'estimated' carry their source; 'default' values are typical for the kind, not claims about this machine. Nothing here is measured. Published cutting area, not machine travel. An enclosed desktop mill with a moving table (Y); it runs Carbide Motion over USB like a Shapeoko, so its kind is router here. One size and a built-in spindle, so setup asks only about add-ons; the BitSetter is built in and a BitZero V2 touch probe comes in the box (Getting Started Guide p.5, shop page). Sources: docs/machines/nomad-3/SOURCES.md.",
  "sources": [
   {
    "field": "controller",
@@ -484,5 +484,92 @@
    "drive.lead_mm": "8 mm, the 883 Pro's published pitch, carried over (Nomad 3 steps/mm also about 200)",
    "bed.top_z_mm": "not published: the simulator's default, 10 mm above the bottom of Z travel"
   }
+ },
+ "configure": {
+  "model": "Nomad 3",
+  "sub": "Carbide 3D",
+  "axes": [
+   {
+    "key": "size",
+    "title": "Which model is it?",
+    "options": [
+     {
+      "value": "nomad-3",
+      "title": "Nomad 3",
+      "sub": "8 x 8 x 3 in cutting area",
+      "footprint_mm": [
+       203.2,
+       203.2
+      ],
+      "id": "nomad-3",
+      "name": "Nomad 3 (Carbide 3D)",
+      "short": "Nomad 3",
+      "params": {
+       "travel_x_mm": {
+        "value": 203.2,
+        "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 8 in x 25.4 = 203.2 mm"
+       },
+       "travel_y_mm": {
+        "value": 203.2,
+        "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 8 in x 25.4 = 203.2 mm"
+       },
+       "travel_z_mm": {
+        "value": 76.2,
+        "source": "https://shop.carbide3d.com/products/nomad-3 'Cutting Area 8\"(X) x 8\"(Y) x 3\"(Z)' (read 2026-12-27); also Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.21 'The Nomad 3 cutting area is 8″ (X) × 8″ (Y) × 3″ (Z).'; 3 in x 25.4 = 76.2 mm"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "key": "addons",
+    "multi": true,
+    "default": [
+     "bitsetter",
+     "bitzero"
+    ],
+    "options": [
+     {
+      "value": "bitsetter",
+      "title": "BitSetter",
+      "sub": "Built in",
+      "icon": "fc-setter",
+      "probe": "bitsetter",
+      "equipment": [
+       "tool_sensor"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "built into every Nomad 3",
+        "source": "Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.5 'Parts of Nomad 3' lists the BitSetter and the BitZero V2"
+       }
+      ]
+     },
+     {
+      "value": "bitzero",
+      "title": "BitZero V2",
+      "sub": "In the box",
+      "icon": "fc-plate",
+      "probe": "touch-plate",
+      "equipment": [
+       "touch_plate"
+      ],
+      "facts": [
+       {
+        "what": "included",
+        "value": "BitZero V2 ships with the Nomad 3",
+        "source": "Carbide 3D Nomad 3 Getting Started Guide v1 (12/22/2020, the PDF linked from https://my.carbide3d.com/manuals/nomad-3/) p.5 'Parts of Nomad 3' lists the BitSetter and the BitZero V2; https://shop.carbide3d.com/products/nomad-3 'BitZero V2 work probe' (read 2026-12-27)"
+       }
+      ]
+     },
+     {
+      "value": "none",
+      "title": "None of these",
+      "only": true
+     }
+    ]
+   }
+  ]
  }
 }

@@ -324,7 +324,7 @@ export function jobView(app) {
         { id: 'group', title: 'What is the stock made of?', line: 'The plan\'s tools, feeds and speeds follow the material.',
           body: { type: 'choice', key: 'group', options: groups.map(g => ({ value: g, title: g, sub: sub(g) })) } },
         { id: 'material', title: 'Which one?', line: 'Pick the closest one.',
-          body: { type: 'choice', key: 'material', options: st => inGroup(st) },
+          body: { type: 'choice', key: 'material', grid: true, compact: true, options: st => inGroup(st) },
           canContinue: st => (MATERIALS.some(x => x.value === st.material && x.group === st.group) ? true : 'Choose one.'),
           next: 'Done' },
       ],
@@ -415,6 +415,7 @@ export function jobView(app) {
   }
   return {
     id: 'job', browserTitle: '', view: 'center',
+    importFiles: files => steps.part.importFiles(files),   // dropped anywhere on the window (app.js)
     async enter(id) {
       const name = id.slice(4);
       cur = name;
@@ -442,7 +443,7 @@ export function jobView(app) {
       app.scene.setGhost && app.scene.setGhost(null);
       app.player.clear();
     },
-    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }, ...(app.terminal ? [app.terminal.tab()] : [])],
+    dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }],
     update(s, ch) {
       if (!cur || s.ws !== `job:${cur}`) return;
       if (ch.includes('doc')) {
@@ -461,6 +462,7 @@ export function jobView(app) {
       if (c && steps[c.step].update) steps[c.step].update(s, ch);
       if (ch.includes('approvals') || ch.includes('settings')) guide.paint();
     },
+    pose() { const c = cache.get(cur); return c && steps[c.step].pose ? steps[c.step].pose() : null; },
     drawing() { const c = cache.get(cur); return c && steps[c.step].drawing ? steps[c.step].drawing() : {}; },
     refresh: () => paint(),
     create, save, openDialog, untouched,

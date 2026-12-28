@@ -79,10 +79,7 @@ test('beginner N6: the M0 prompt names the feature, not its id, and says what to
 });
 
 test('settings 5: jog chips are round inch values in inches, mm to the server', async () => {
-  const { stepChips, feedChips, lenWord, feedWord } = await import('../js/ws/units.js');
+  const { stepChips, lenWord } = await import('../js/ws/units.js');
   assert.deepEqual(stepChips('in', 10).map(v => lenWord(v, 'in')), ['0.001', '0.01', '0.1'], 'a 10 mm cap leaves out the 1 in step');
   assert.deepEqual(stepChips('mm', 10), [0.01, 0.1, 1, 10]);
-  assert.deepEqual(feedChips('in', true, 1000).map(v => feedWord(v, 'in')), ['4', '12', '39'], 'the cap itself, in in/min');
-  assert.equal(feedChips('in', true, 1000)[1], 304.8, 'the server gets mm/min');
-  assert.deepEqual(feedChips('mm', true, 1000), [100, 300, 1000]);
 });

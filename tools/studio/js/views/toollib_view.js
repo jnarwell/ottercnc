@@ -1,23 +1,34 @@
-// Machines > Tool library: the cutters on the shop's shelf (GET /api/tools, in_library rows),
-// with count, coating, stick-out and what was measured. Add, edit, measure and remove; plans
-// choose from these (Plan step), and a plan that uses anything else is flagged.
-import { h } from '../core/dom.js';
-import { button, stepper, picker, field, iconButton } from '../ui/components.js';
+// Machines > Tools and gauges: the one list of what the shop has. Cutters (GET /api/tools) drawn to one
+// scale, gauges and other equipment (settings.equipment). Press a cutter for its details; press a
+// gauge to say you have it. Plans and tests use only what is here. A tool is the shop's, for every
+// machine, unless its details say it is kept for one. A Haas's cutters are its control's tool table.
+import { h, icon } from '../core/dom.js';
+import { button, stepper, picker, field } from '../ui/components.js';
 import { toast, modal } from '../ui/overlay.js';
-import { KINDS, toolLabel, toolTag, fraction, diaText } from '../ws/toollib.js';
+import { cutterArt } from '../ui/cutter_art.js';
+import { KINDS, cutterName, cutterSub, testCutters, toolTag, diaText } from '../ws/toollib.js';
 import { lenText, lenStep, lenDigits, LEN_SCALE } from '../ws/units.js';
 import { MATERIALS, loadTools } from '../ws/doc.js';
 import { isHaas } from '../ws/control_haas.js';
+import { GAUGES } from '../flows/firstrun.js';
+import { runAddTool } from '../flows/add_tool.js';
 
-const KIND_WORD = Object.fromEntries(KINDS);
 const GROUPS = () => [...new Set(MATERIALS.map(m => m.group))];
+const HOLDER_WORD = { 'router-collet': 'Router collet', 'er-collet': 'ER collet', 'shrink-fit': 'Shrink fit', other: 'Other holder' };
+const CONE = new Set(['vee', 'chamfer']);
+const POINTED = new Set(['vee', 'chamfer', 'drill', 'spot']);
+const cap = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
-export function toolLibrary(app, { paint, onBack }) {
-  const st = { rows: null, meta: null, sel: null, form: null, err: null };
+export function toolLibrary(app, { paint, onBack, machine = () => null }) {
+  const st = { rows: null, meta: null, err: null, busy: false };
 
-  // a Haas has its own tools: the ones its control's tool table reports (not the shop's router shelf)
-  const haasId = () => { const a = (app.settings() || {}).active_machine; return a && isHaas(app, a) ? a : null; };
-  const q = () => (haasId() ? `?machine=${encodeURIComponent(haasId())}` : '');
+  // the machine the page was opened from decides whose tools these are when it is a Haas
+  const haasId = () => { const a = machine() || (app.settings() || {}).active_machine; return a && isHaas(app, a) ? a : null; };
+  const mid = () => machine() || (app.settings() || {}).active_machine || null;
+  const q = () => (mid() ? `?machine=${encodeURIComponent(mid())}` : '');
+  const machines = () => ((app.settings() || {}).machines || []);
+  const nameOf = id => (machines().find(m => m.id === id) || {}).name || id;
+
   async function load() {
     const r = await app.get(`/api/tools${q()}`);
     st.rows = r.ok ? r.data.tools : [];
@@ -26,162 +37,131 @@ export function toolLibrary(app, { paint, onBack }) {
     paint();
   }
   async function done(r, msg) {
-    if (!r.ok) { toast(r.error, 'bad', { title: 'Tool library' }); return false; }
+    if (!r.ok) { toast(r.error, 'bad', { title: 'Tools and gauges' }); return false; }
     if (msg) toast(msg, 'ok');
     await loadTools();
     await load();
+    await syncTests();
     return true;
   }
-  const HOLDER_WORD = { 'router-collet': 'Router collet', 'er-collet': 'ER collet', 'shrink-fit': 'Shrink fit', other: 'Other holder' };
-  const lib = () => (st.rows || []).filter(t => t.in_library);
-  const cat = () => (st.rows || []).filter(t => !t.in_library);
+  /** a test asks for "a 1/4 in 3-flute flat end mill": the shop has one when any of its cutters is one */
+  async function syncTests() {
+    if (st.meta && st.meta.from_control) return;
+    const have = new Set((app.settings() || {}).equipment || []), was = [...have].sort().join();
+    for (const [id, on] of testCutters(st.rows || [])) { if (on) have.add(id); else have.delete(id); }
+    if ([...have].sort().join() !== was) await app.saveSettings({ equipment: [...have] });
+  }
 
-  // ---------------------------------------------------------------- centre: the shelf
+  // ---------------------------------------------------------------- the page
   function render() {
-    if (!st.rows) { load(); return h('div', { class: 'tlib' }, h('h2', {}, 'Tool library'), h('p', { class: 'lead' }, st.err || 'Loading the tool library…')); }
-    const L = lib();
+    const title = h('div', { class: 'row between' }, h('h2', {}, 'Tools and gauges'), onBack ? button('Back to the machine', { icon: 'machine', onClick: onBack }) : null);
+    if (!st.rows) { load(); return h('div', { class: 'tlib' }, title, h('p', { class: 'lead' }, st.err || 'Loading…')); }
     const ctl = !!(st.meta && st.meta.from_control);
-    const u = app.units();   // every length here follows Settings > Units (haas path gap 3)
-    const len = (mm, d = 1) => (mm != null ? lenText(mm, u, d) : '-');
-    const dia = t => (ctl ? diaText(t.dia_mm, u) : fraction(t.dia_mm, u));
-    const head = () => h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Flute length', 'Stick-out', 'Coating', 'Count', 'For'].map((x, i) => h('th', { class: i >= 2 && i <= 5 || i === 7 ? 'n' : '' }, x)));
-    const row = t => {
-      const meas = t.measured && t.measured.dia_mm;
-      const tr = h('tr', { class: `${st.sel === t.key ? 'on' : ''}${t.in_library ? '' : ' cat'}`, 'data-tool': t.key },
-        h('td', {}, h('b', {}, toolTag(t.key)), ` ${String(t.name).replace(new RegExp(`^#${t.key} `), '')}`), h('td', {}, KIND_WORD[t.kind] || t.kind),
-        h('td', { class: 'n mono' }, meas ? h('span', { 'data-tip': `nominal ${len(t.nominal_dia_mm, 3)}, measured ${t.measured.at.slice(0, 10)} by ${t.measured.by}` }, len(meas, 3)) : dia(t)),
-        h('td', { class: 'n' }, t.flutes), h('td', { class: 'n mono' }, t.flute_len_mm != null && t.kind !== 'vee' && t.kind !== 'chamfer' ? len(t.flute_len_mm) : '-'), h('td', { class: 'n mono' }, len(t.stickout_mm)),
-        h('td', {}, t.coating || '-'), h('td', { class: `n${t.count === 0 ? ' bad' : ''}` }, t.count ?? '-'),
-        h('td', {}, t.materials && t.materials.length ? `${t.materials.join(', ')} only` : t.in_library ? 'any material' : ''));
-      tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); });
-      return tr;
+    const mine = st.rows.filter(t => t.in_library);
+    const u = app.units();
+    const card = t => {
+      const only = (t.machines || []).filter(id => machines().some(m => m.id === id));
+      const note = t.count === 0 ? 'None left' : only.length ? `${only.map(nameOf).join(', ')} only` : '';
+      const b = h('button', { class: `tcard${t.for_this === false || t.count === 0 ? ' away' : ''}`, type: 'button', 'data-tool': t.key },
+        h('span', { class: 'ta' }, cutterArt(t, { w: 104, h: 104, pxmm: 3.6 })),
+        h('b', {}, ctl ? `${t.key}, ${diaText(t.dia_mm, u)}` : cutterName(t)), h('small', {}, ctl ? `${(KINDS.find(k => k[0] === t.kind) || [])[1] || t.kind}, ${cutterSub(t)}` : cutterSub(t)),
+        note ? h('small', { class: 'tn' }, note) : null);
+      b.addEventListener('click', () => details(t));
+      return b;
     };
-    if (ctl) {
-      return h('div', { class: 'tlib' },
-        h('div', { class: 'row between' }, h('h2', {}, 'Tool library'), onBack ? button('Back to the machine', { icon: 'machine', onClick: onBack }) : null),
-        h('p', { class: 'lead' }, L.length ? `${L.length} tools read from the control: numbers, diameters and length offsets. Plans for this machine use only these. Set each tool's kind and flutes; they are assumed until you do.`
-          : 'The control reported no tools with a diameter. Set the tool offsets at the control, then read the control again.'),
-        h('table', { class: 'kvt ctl', style: { whiteSpace: 'nowrap' } }, h('tr', {}, ...['Tool', 'Kind', 'Ø', 'Flutes', 'Length offset', 'Stick-out', 'Coating'].map((x, i) => h('th', { class: i >= 2 && i <= 5 ? 'n' : '' }, x))),
-          L.map(t => { const tr = h('tr', { class: st.sel === t.key ? 'on' : '', 'data-tool': t.key },
-            h('td', {}, h('b', {}, t.key)), h('td', {}, KIND_WORD[t.kind] || t.kind), h('td', { class: 'n mono' }, dia(t)), h('td', { class: 'n' }, t.flutes),
-            h('td', { class: 'n mono' }, t.control && t.control.length_mm != null ? len(t.control.length_mm, 3) : '-'),
-            h('td', { class: 'n mono' }, len(t.stickout_mm)), h('td', {}, t.coating === 'other' ? 'not set' : t.coating));
-          tr.addEventListener('click', () => { st.sel = t.key; st.form = null; paint(); }); return tr; })));
-    }
-    return h('div', { class: 'tlib' },
-      h('div', { class: 'row between' }, h('h2', {}, 'Tool library'),
-        h('div', { class: 'row' }, button('Add a tool', { icon: 'plus', kind: 'primary', onClick: () => { st.sel = null; st.form = { mode: 'add' }; paint(); } }),
-          onBack ? button('Back to the machine', { icon: 'machine', onClick: onBack }) : null)),
-      h('p', { class: 'lead' }, `${L.length} cutters. Plans use only these.`),
-      h('table', { class: 'kvt' }, head(), L.map(row)),
-      cat().length ? h('h3', { class: 'subh' }, 'Known cutters, not on your shelf') : null,
-      cat().length ? h('table', { class: 'kvt' }, head(), cat().map(row)) : null);
+    const have = new Set((app.settings() || {}).equipment || []);
+    const gauge = o => {
+      const b = h('button', { class: 'eqtile', type: 'button', 'aria-pressed': String(have.has(o.eq)), 'data-value': o.value, disabled: st.busy || null },
+        h('span', { class: 'tick' }, icon('fl-checkmark', 12)), icon(o.icon, 28), h('b', {}, o.title));
+      b.addEventListener('click', async () => {
+        st.busy = true; paint();
+        const next = new Set(have);
+        if (next.has(o.eq)) next.delete(o.eq); else next.add(o.eq);
+        try { await app.saveSettings({ equipment: [...next] }); } finally { st.busy = false; paint(); }
+      });
+      return b;
+    };
+    const plus = h('button', { class: 'tcard add', type: 'button', 'data-tool': 'new' }, h('span', { class: 'ta' }, icon('plus', 28)), h('b', {}, 'Add a cutter'));
+    plus.addEventListener('click', addOne);
+    return h('div', { class: 'tlib' }, title,
+      h('p', { class: 'lead' }, 'Plans and tests use only what you have here.'),
+      h('h3', { class: 'subh' }, 'Cutters'),
+      ctl ? h('p', { class: 'note' }, mine.length ? 'Read from the control\'s tool table: load tools and set their offsets there.' : 'The control reported no tools with a diameter: set the tool offsets at the control, then read it again.') : null,
+      h('div', { class: 'tcards' }, mine.map(card), ctl ? null : plus),
+      h('h3', { class: 'subh' }, 'Gauges and equipment'),
+      h('div', { class: 'eqtiles' }, GAUGES.filter(o => (ctl ? !o.router : !o.mill)).map(gauge)));
   }
 
-  // ---------------------------------------------------------------- inspector: one tool, add / edit / measure
-  function inspector() {
-    if (st.form && st.form.mode === 'add') return form(null);
-    const t = (st.rows || []).find(x => x.key === st.sel);
-    if (!t) return h('div', { class: 'card' }, h('b', {}, 'Tool library'), h('p', { class: 'note' }, 'Select a tool to edit or measure it.'));
-    if (!t.in_library) {
-      return h('div', { class: 'card tform' }, h('b', {}, toolLabel(t)), h('p', { class: 'note' }, 'Not on your shelf: plans skip it.'),
-        button('I have this one', { icon: 'plus', kind: 'primary', onClick: () => add({ key: t.key, name: t.name, kind: t.kind, dia_mm: t.dia_mm, flutes: t.flutes, flute_len_mm: t.flute_len_mm, angle_deg: t.angle_deg, stickout_mm: t.flute_len_mm + 2, count: 1 }) }));
-    }
-    return h('div', { class: 'col', style: { gap: '10px' } }, form(t), measureCard(t));
+  const addOne = () => runAddTool(app, { rows: st.rows || [], add: async tool => { const r = await app.post('/api/tools', { tool: fromCatalog(tool) }); await done(r, r.ok ? `Added ${cutterName(r.data.tool)}` : ''); } });
+  /** a cutter OtterCNC has cutting data for comes with its own numbers */
+  function fromCatalog(tool) {
+    const t = tool.kind ? null : (st.rows || []).find(x => x.key === tool.key);
+    return t ? { key: t.key, name: t.name, kind: t.kind, dia_mm: t.dia_mm, flutes: t.flutes, flute_len_mm: t.flute_len_mm, angle_deg: t.angle_deg,
+      stickout_mm: CONE.has(t.kind) ? t.flute_len_mm : +(t.flute_len_mm + 2.3).toFixed(1), count: 1 } : tool;
   }
 
-  function form(t) {
-    const dk = t ? t.key : '__new';
-    if (!st.draft || st.draft.key !== dk) {
-      st.draft = { key: dk, v: t ? { ...t, dia_mm: t.nominal_dia_mm ?? t.dia_mm, angle_deg: t.angle_deg ?? 90 }
-        : { kind: 'flat', dia_mm: 6.35, flutes: 2, stickout_mm: 20, flute_len_mm: null, coating: 'uncoated', tool_material: 'carbide', count: 1, materials: null, angle_deg: 90, name: '', key: '' } };
-    }
-    const v = st.draft.v;
-    const name = h('input', { class: 'tin', type: 'text', value: v.name || '', maxlength: '80', 'aria-label': 'Tool name' });
-    name.addEventListener('input', () => { v.name = name.value; });
-    const key = t ? null : h('input', { class: 'tin', type: 'text', value: v.key || '', maxlength: '32', 'aria-label': 'Tool number', style: { width: '90px' } });
-    if (key) key.addEventListener('input', () => { v.key = key.value; });
-    const u = app.units();
-    // a length (unit omitted) is typed in the shop's units and kept in mm; counts and angles as they are
-    const lenOpt = o => (o.unit === undefined ? { unit: u, unitScale: LEN_SCALE[u] || 1, step: lenStep(u, o.step || 0.1), digits: lenDigits(u, o.digits ?? 3) }
-      : { unit: o.unit, step: o.step || 0.1, digits: o.digits ?? 3 });
-    const num = (label, val, o) => stepper({ value: val, min: o.min ?? 0.01, max: o.max || 200, ...lenOpt(o), label, width: o.width || '104px', onChange: x => { v[o.k] = x; } });
-    const kindP = picker({ items: KINDS.map(([k, l]) => ({ value: k, label: l })), value: v.kind, label: 'Kind', width: '150px', onChange: k => { if (k === 'drill' && v.kind !== 'drill' && v.angle_deg === 90) v.angle_deg = 118; v.kind = k; paint(); } });
-    const coatP = picker({ items: (st.meta ? st.meta.coatings : ['uncoated']).map(c => ({ value: c, label: c })), value: v.coating, label: 'Coating', width: '120px', onChange: c => { v.coating = c; } });
-    const matP = picker({ items: (st.meta ? st.meta.tool_materials : ['carbide']).map(c => ({ value: c, label: c })), value: v.tool_material, label: 'Tool material', width: '120px', onChange: c => { v.tool_material = c; } });
-    const forP = picker({ items: [{ value: '*', label: 'Any material' }, ...GROUPS().map(g => ({ value: g, label: `${g} only` }))], value: v.materials && v.materials.length ? v.materials[0] : '*', label: 'For', width: '150px', onChange: g => { v.materials = g === '*' ? null : [g]; } });
-    const holdP = picker({ items: (st.meta && st.meta.holders ? st.meta.holders : ['router-collet']).map(c => ({ value: c, label: HOLDER_WORD[c] || c })), value: v.holder || 'router-collet', label: 'Held in', width: '150px', onChange: c => { v.holder = c; } });
-    const bend = t && t.learn && t.learn.deflection_tool_mm_per_n;
-    const angle = v.kind === 'vee' || v.kind === 'chamfer';
-    const point = v.kind === 'drill' || v.kind === 'spot';   // a drill or spot drill: its flute length and its point angle
-    async function saveIt() {
-      if (!angle && !(v.flute_len_mm > 0)) { toast('Type the flute length: how long the cutting edges are. The plan checks every cut\'s depth against it.', 'warn', { title: 'Tool' }); return; }
-      if (!angle && v.flute_len_mm > v.stickout_mm) { toast('The flutes are longer than the stick-out: the collet would grip the flutes. Set the stick-out to at least the flute length.', 'warn', { title: 'Tool' }); return; }
-      const body = { name: name.value.trim(), kind: v.kind, dia_mm: v.dia_mm, flutes: v.flutes, stickout_mm: v.stickout_mm, ...(angle ? {} : { flute_len_mm: v.flute_len_mm }), coating: v.coating, tool_material: v.tool_material,
-        count: v.count, materials: v.materials, holder: v.holder || (t && t.control ? 'other' : 'router-collet'), helix_deg: v.helix_deg ?? null, ...(angle || point ? { angle_deg: v.angle_deg } : {}) };
-      if (t) { if (await done(await app.put(`/api/tools/${t.key}${q()}`, body), `Saved ${toolTag(t.key)}`)) { st.draft = null; paint(); } return; }
-      const k = key.value.trim();
-      await add({ ...body, ...(k ? { key: k } : {}) });
-    }
-    return h('div', { class: 'card tform' },
-      h('div', { class: 'row between' }, h('b', {}, t ? toolLabel(t) : 'Add a tool'),
-        t && t.control ? null : t ? iconButton({ icon: 'trash', label: 'Remove from the library', onClick: () => remove(t) }) : iconButton({ icon: 'close', label: 'Cancel', onClick: () => { st.form = null; paint(); } })),
-      h('div', { class: 'row' }, key ? field('Number', key) : null, field('Name', name)),
-      h('div', { class: 'row wrap' }, field('Kind', kindP), t && t.control ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, diaText(t.dia_mm, u))) : field('Diameter', num('Diameter', v.dia_mm, { k: 'dia_mm', step: 0.1, max: 50 })), field('Flutes', num('Flutes', v.flutes, { k: 'flutes', step: 1, min: 1, max: 8, unit: '', digits: 0, width: '76px' }))),
-      h('div', { class: 'row wrap' }, field('Held in', holdP), field('Stick-out', num('Stick-out', v.stickout_mm, { k: 'stickout_mm', step: 0.5 })), angle ? null : field('Flute length', stepper({ value: v.flute_len_mm, allowEmpty: true, min: 0.5, max: 200, ...lenOpt({ step: 0.5, digits: 2 }), label: 'Flute length', width: '104px', onChange: x => { v.flute_len_mm = x; } })), angle ? field('Angle', num('Angle', v.angle_deg, { k: 'angle_deg', step: 5, max: 179, unit: '°', digits: 1, width: '90px' })) : null,
-        point ? field('Point angle', num('Point angle', v.angle_deg, { k: 'angle_deg', step: 1, min: 60, max: 179, unit: '°', digits: 1, width: '90px' })) : null),
-      h('div', { class: 'row wrap' }, field('How many', num('How many', v.count, { k: 'count', step: 1, min: 0, max: 999, unit: '', digits: 0, width: '76px' }))),
-      bend ? h('small', { class: 'muted', 'data-tip': bend.source }, `Bend measured: ${(bend.value * 1000).toFixed(3)} µm/N at ${lenText(bend.stickout_mm, u, 1)} stick-out`) : null,
-      h('div', { class: 'row wrap' }, field('Coating', coatP), field('Tool material', matP), field('For', forP)),
-      t && t.notes ? h('small', { class: 'muted' }, t.notes) : null,
-      t ? h('small', { class: 'muted', 'data-tip': t.source }, 'Where these values come from') : null,
-      h('div', { class: 'row' }, button(t ? 'Save' : 'Add to the library', { icon: t ? 'save' : 'plus', kind: 'primary', onClick: saveIt }),
-        t ? button('Duplicate', { icon: 'plus', onClick: () => add(duplicateOf(t)) }) : null));
-  }
-
-  function measureCard(t) {
-    const m = {};
-    const by = () => (app.settings() || {}).operator || localStorage.getItem('studio.operator') || 'studio';   // the app has one user (Settings)
-    const u = app.units();
-    const lenOpt = o => (o.unit ? { unit: o.unit, step: o.step || 0.001, digits: o.digits ?? 4 }
-      : { unit: u, unitScale: LEN_SCALE[u] || 1, step: lenStep(u, o.step || 0.001), digits: lenDigits(u, o.digits ?? 4) });
-    const num = (label, k, o = {}) => field(label, stepper({ value: null, allowEmpty: true, min: 0, max: o.max || 50, ...lenOpt(o), label, width: '110px', onChange: x => { m[k] = x; } }));
-    const last = t.measured;
-    return h('div', { class: 'card tform' }, h('b', {}, 'Measure it'),
-      h('small', { class: 'muted' }, 'Plans use the measured diameter.'),
-      h('div', { class: 'row wrap' }, num('Diameter', 'dia_mm'), num('Stick-out', 'stickout_mm', { step: 0.1, max: 200, digits: 2 }), num('Runout', 'runout_um', { step: 1, max: 1000, unit: 'µm', digits: 0 })),
-      h('div', { class: 'row' }, button('Record', { icon: 'measure', onClick: async () => {
-        if (m.dia_mm == null && m.stickout_mm == null && m.runout_um == null) { toast('Type at least one measured value', 'warn', { title: 'Measure' }); return; }
-        await done(await app.post(`/api/tools/${t.key}/measure${q()}`, { ...m, by: by() }), `Recorded on ${toolTag(t.key)}`);
-      } })),
-      last ? h('small', { class: 'muted' }, `Last: ${[last.dia_mm != null ? `Ø ${lenText(last.dia_mm, u, 3)}` : null, last.stickout_mm != null ? `stick-out ${lenText(last.stickout_mm, u, 2)}` : null, last.runout_um != null ? `runout ${last.runout_um} µm` : null].filter(Boolean).join(', ')} · ${String(last.at).slice(0, 16).replace('T', ' ')} · ${last.by}`) : null);
-  }
-
-  /** the same tool under the next free number: a second holder or a longer stick-out of a cutter
-   *  you have. What was measured on this one stays with it. */
-  function duplicateOf(t) {
-    const { key, measured, learn, in_library, source, notes, nominal_dia_mm, ...rest } = t;
-    const keep = ['name', 'kind', 'dia_mm', 'flutes', 'flute_len_mm', 'stickout_mm', 'coating', 'tool_material', 'count', 'materials', 'holder', 'helix_deg', 'angle_deg'];
-    const body = Object.fromEntries(keep.filter(k => rest[k] !== undefined).map(k => [k, rest[k]]));
-    body.dia_mm = nominal_dia_mm ?? t.dia_mm;
-    // "Name (copy)", then "Name (copy 2)": a copy of a copy never reads "(copy) (copy)" (n13)
-    const stem = String(t.name || toolTag(key)).replace(/ \(copy(?: \d+)?\)$/, '');
-    const names = new Set((st.rows || []).map(x => x.name));
-    let nm = `${stem} (copy)`;
-    for (let i = 2; names.has(nm); i++) nm = `${stem} (copy ${i})`;
-    body.name = nm.slice(0, 80);
-    if (!['vee', 'chamfer', 'drill', 'spot'].includes(body.kind)) delete body.angle_deg;
-    return body;
-  }
-  async function add(body) {
-    const r = await app.post('/api/tools', { tool: body });
-    if (await done(r, r.ok ? `Added ${toolTag(r.data.tool.key)}` : '')) { st.sel = r.data.tool.key; st.form = null; st.draft = null; paint(); }
+  // ---------------------------------------------------------------- one cutter, in a box of its own
+  async function details(t) {
+    const v = { ...t, dia_mm: t.nominal_dia_mm ?? t.dia_mm, name: cutterName(t) }, m = {};
+    const ctl = !!t.control, cone = CONE.has(t.kind), u = app.units();
+    const len = o => (o.unit === undefined ? { unit: u, unitScale: LEN_SCALE[u] || 1, step: lenStep(u, o.step || 0.1), digits: lenDigits(u, o.digits ?? 3) } : { unit: o.unit, step: o.step || 1, digits: o.digits ?? 0 });
+    const num = (label, k, o = {}, to = v) => field(label, stepper({ value: to === v ? v[k] ?? null : null, allowEmpty: to === m, placeholder: to === m ? 'Not measured' : '', min: o.min ?? 0.01, max: o.max || 200, ...len(o), label, onChange: x => { to[k] = x; draw(); } }));
+    const pick = (label, k, items) => field(label, picker({ items, value: v[k], label, onChange: x => { v[k] = x; draw(); } }));
+    // the drawing follows the numbers as they change
+    const pic = h('div', { class: 'tpic' }), draw = () => pic.replaceChildren(cutterArt(v, { w: 150, h: 210, pxmm: 5, collet: true }));
+    draw();
+    const words = list => list.map(c => ({ value: c, label: cap(c) }));
+    const name = h('input', { class: 'tin', type: 'text', value: v.name, maxlength: '80', 'aria-label': 'Name' });
+    const said = v.name;
+    const here = machines().filter(x => !isHaas(app, x.id));
+    v.only = (t.machines || []).find(id => here.some(x => x.id === id)) || '*';
+    v.mat = t.materials && t.materials.length ? t.materials[0] : '*';
+    const bend = t.learn && t.learn.deflection_tool_mm_per_n, last = t.measured;
+    const body = h('div', { class: 'tbox' },
+      pic,
+      h('div', { class: 'tgrid' },
+        ctl ? field('Tool number', h('span', { class: 'mono' }, t.key)) : h('div', { class: 'full' }, field('Name', name)),
+        ctl ? pick('Kind', 'kind', KINDS.map(([value, label]) => ({ value, label }))) : null,
+        ctl ? field('Diameter', h('span', { class: 'mono', 'data-tip': 'From the control\'s diameter offset' }, diaText(t.dia_mm, u))) : num('Diameter', 'dia_mm', { max: 50 }),
+        num('Flutes', 'flutes', { unit: '', min: 1, max: 8 }),
+        cone ? null : num('Cutting length', 'flute_len_mm', { step: 0.5 }),
+        num('Stick-out', 'stickout_mm', { step: 0.5 }),
+        POINTED.has(t.kind) || ctl ? num('Point angle', 'angle_deg', { unit: '°', min: 1, max: 179, digits: 1 }) : null,
+        pick('Made of', 'tool_material', words(st.meta.tool_materials)), pick('Coating', 'coating', words(st.meta.coatings)),
+        pick('Held in', 'holder', st.meta.holders.map(c => ({ value: c, label: HOLDER_WORD[c] || c }))),
+        pick('Cuts', 'mat', [{ value: '*', label: 'Any material' }, ...GROUPS().map(g => ({ value: g, label: `${g} only` }))]),
+        ctl || here.length < 2 && v.only === '*' ? null : pick('Used on', 'only', [{ value: '*', label: 'Every machine' }, ...here.map(x => ({ value: x.id, label: `${x.name} only` }))]),
+        ctl ? null : num('How many', 'count', { unit: '', min: 0, max: 999 }),
+        h('h3', { class: 'subh full' }, 'Measured'),
+        num('Diameter', 'dia_mm', { step: 0.001, digits: 4, max: 50 }, m), num('Runout', 'runout_um', { unit: 'µm', min: 0, max: 1000 }, m),
+        last ? h('small', { class: 'muted full' }, `Last: ${[last.dia_mm != null ? lenText(last.dia_mm, u, 3) : null, last.runout_um != null ? `runout ${last.runout_um} µm` : null].filter(Boolean).join(', ') || 'stick-out only'}, ${String(last.at).slice(0, 10)}`) : null,
+        bend ? h('small', { class: 'muted full', 'data-tip': bend.source }, `A test measured its bend: ${(bend.value * 1000).toFixed(3)} µm/N at ${lenText(bend.stickout_mm, u, 1)} stick-out`) : null,
+        ctl ? null : h('small', { class: 'muted full' }, `Programs call it ${toolTag(t.key)}.`)));
+    const save = async () => {
+      if (!CONE.has(v.kind) && !(v.flute_len_mm > 0)) { toast('Type the cutting length: how long the cutting edges are.', 'warn', { title: 'Tool' }); return false; }
+      if (!CONE.has(v.kind) && v.flute_len_mm > v.stickout_mm) { toast('The flutes are longer than the stick-out, so the collet would grip them.', 'warn', { title: 'Tool' }); return false; }
+      // a name the person never typed follows the numbers: a 6 mm cutter changed to 8 mm says 8 mm
+      const auto = t.name === cutterName({ ...t, name: '' });
+      const nm = name.value.trim() === said && auto ? cutterName({ ...v, name: '', nominal_dia_mm: v.dia_mm }) : name.value.trim();
+      const patch = { kind: v.kind, dia_mm: v.dia_mm, flutes: v.flutes, stickout_mm: v.stickout_mm, tool_material: v.tool_material, coating: v.coating, holder: v.holder,
+        count: v.count, materials: v.mat === '*' ? null : [v.mat], machines: v.only === '*' ? null : [v.only],
+        ...(CONE.has(v.kind) ? {} : { flute_len_mm: v.flute_len_mm }), ...(POINTED.has(v.kind) ? { angle_deg: v.angle_deg } : {}), ...(!ctl && nm && nm !== said ? { name: nm } : {}) };
+      const hq = haasId() ? q() : '';
+      const r = await app.put(`/api/tools/${t.key}${hq}`, patch);
+      if (!r.ok) return done(r);
+      if (m.dia_mm != null || m.runout_um != null) {
+        const r2 = await app.post(`/api/tools/${t.key}/measure${hq}`, { ...(m.dia_mm != null ? { dia_mm: m.dia_mm } : {}), ...(m.runout_um != null ? { runout_um: m.runout_um } : {}), by: (app.settings() || {}).operator || 'studio' });
+        if (!r2.ok) return done(r2);
+      }
+      return done(r, `Saved ${cutterName(r.data.tool || { ...t, ...patch })}`);
+    };
+    const a = await modal({ title: cutterName(t), body, ok: 'Save', wide: true, alt: ctl ? null : 'Remove', check: save });
+    if (a === 'alt') await remove(t);
   }
   async function remove(t) {
-    if (!(await modal({ title: `Remove ${toolTag(t.key)} from your library?`, body: 'Plans stop using it. Any cutting data measured with it is kept.', ok: 'Remove', danger: true }))) return;
-    if (await done(await app.del(`/api/tools/${t.key}`), `Removed ${toolTag(t.key)}`)) { st.sel = null; paint(); }
+    if (!(await modal({ title: `Remove ${cutterName(t)}?`, body: 'Plans stop using it. Any cutting data measured with it is kept.', ok: 'Remove', danger: true }))) return;
+    await done(await app.del(`/api/tools/${t.key}`), `Removed ${cutterName(t)}`);
   }
 
-  return { render, inspector, load, state: st };
+  return { render, load, details, state: st };
 }
-

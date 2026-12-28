@@ -69,8 +69,10 @@ export function createGuide(app, curName) {
     if (!job || app.getState().ws !== `job:${job}`) return;
     const host = $('inspector');
     const parts = [decisionCards()];
-    if (on()) {
-      const list = h('div', { class: 'glist scroll' }, entries.length ? entries.map(entryEl) : h('div', { class: 'empty' }, 'Your assistant\'s messages, questions and actions on this job appear here.'), ...approvals());
+    const asks = approvals();
+    // nothing said and nothing to approve: no empty "Assistant" box; Claude itself is the next tab
+    if (on() && (entries.length || asks.length || err)) {
+      const list = h('div', { class: 'glist scroll' }, ...entries.map(entryEl), ...asks);
       parts.push(h('div', { class: 'guide' }, h('div', { class: 'panehead' }, 'Assistant'), h('div', { class: 'gagents note' }, ...agentLine()),
         err ? h('div', { class: 'note bad' }, err) : null, list));
       requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
@@ -80,8 +82,7 @@ export function createGuide(app, curName) {
     // the panel closes, so the part and the machine get the width.
     host.replaceChildren(...parts.filter(Boolean));
     const empty = !host.children.length;
-    const frame = $('body');   // the app's panel grid (#body), as ui/layout.js toggles it
-    if (frame && frame.classList.contains('no-inspector') !== empty) { frame.classList.toggle('no-inspector', empty); window.dispatchEvent(new Event('resize')); }
+    app.side.setPanelEmpty(empty);
   }
 
   return {

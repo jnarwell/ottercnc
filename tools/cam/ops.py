@@ -22,6 +22,7 @@ from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, Tool
 RAMP_DEG = 3.0  # the rule
 RAMP_DESIGN_DEG = 2.5  # what we generate
 SLOPE = math.tan(math.radians(RAMP_DESIGN_DEG))
+TAB_GAP_SPARE = 1.0  # mm of level cut a gap between tabs needs past its ramp
 LINK_CLEAR = 0.2  # mm above a floor already cut, for links inside a pocket
 VEE_CLEAR_Z = 1.0  # hops between V-carve rings (inside the stock outline, above the top face)
 VEE_ENTRY_CLEAR = 0.05  # V-bit comes down vertically to this far above the floor already cut
@@ -441,11 +442,10 @@ def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
         ring = _Ring(_rings(g, climb if not inside else not climb)[0])
         centres = _tab_centres(part, ring, tabs)
         if tabs:
-            gaps = np.diff(centres + [centres[0] + ring.L]) - 2 * half
-            lr = tool.doc / SLOPE
-            if gaps.min() < lr + 1.0:
-                raise ValueError(f"{name}: part too small for {tabs} tabs ({gaps.min():.1f} mm gaps, "
-                                 f"need {lr + 1:.1f})")
+            gap, lr = _tab_gap(ring, centres, half), tool.doc / SLOPE
+            if gap < lr + TAB_GAP_SPARE:
+                raise ValueError(f"{name}: part too small for {tabs} tabs ({gap:.1f} mm gaps, "
+                                 f"need {lr + TAB_GAP_SPARE:.1f})")
         x, y = ring.at(0.0)
         p.travel(x, y)
         zprev, s = (None if start <= 0 else -start), 0.0
@@ -463,6 +463,25 @@ def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
         op.notes.append(f"{tabs} tabs per part, {tab_w:.1f} mm wide, {tab_h:.2f} mm tall: "
                         f"cut them by hand after")
     return op
+
+
+def _tab_gap(ring: _Ring, centres, half: float) -> float:
+    return float((np.diff(centres + [centres[0] + ring.L]) - 2 * half).min())
+
+
+def tab_step_max(shape, tool: Tool, tabs: int, tab_w: float, inside: bool = False) -> float:
+    """The deepest step-down whose ramp fits between the tabs of every part (profile() refuses a deeper
+    one). The planner's sweep asks this first, so it never picks a cut that has no toolpath."""
+    if not tabs:
+        return math.inf
+    out = math.inf
+    for part in polys(shape):
+        g = Polygon(part.exterior).buffer(-tool.r if inside else tool.r, quad_segs=16)
+        if g.is_empty or g.area < 1e-6:
+            continue   # narrower than the tool: profile() says so
+        ring = _Ring(_rings(g, True)[0])
+        out = min(out, (_tab_gap(ring, _tab_centres(part, ring, tabs), (tab_w + tool.dia) / 2) - TAB_GAP_SPARE) * SLOPE)
+    return out
 
 
 def _tab_centres(part, ring: _Ring, tabs: int) -> list[float]:

@@ -391,6 +391,54 @@
    "says": "AltMill 4X4 uses altmillSettings.DEFAULT ($130-$132 = 1260, 1248, 170)"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB-C, grblHAL (Sienci SLB-EXT)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/safety.py",
+   "ottercnc_says": "connect_gate refuses a real board that prints a GrblHAL start-up line; no real grblHAL board has been tried (checked 2026-12-28)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/superlongboard/slb-manual.md",
+   "says": "The SLB/SLB-EXT offers USB-C as well as Ethernet as a way to connect your CNC to your computer.",
+   "also": {
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/superlongboard/slb-manual.md",
+    "says": "Any g-code senders able to run \"grblHAL\" should be able to support most of the SLB/SLB-EXT's features."
+   }
+  },
+  {
+   "transport": "network",
+   "detail": "Ethernet, grblHAL (SLB-EXT, direct cable to the computer)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/controllers/transports.py",
+   "ottercnc_says": "\"Network transports for Grbl-family controllers (FluidNC, grblHAL networking plugin).\" No connection path uses them: only controllers/simserver.py imports this module (checked 2026-12-28)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/superlongboard/slb-manual.md",
+   "says": "The SLB/SLB-EXT offers USB-C as well as Ethernet as a way to connect your CNC to your computer."
+  }
+ ],
+ "probing": [
+  {
+   "product": "AutoZero Touch Plate",
+   "kind": "XYZ touch plate",
+   "availability": "optional extra",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-autozero.md",
+   "says": "\"All Sienci Labs machines are compatible with the AutoZero Touch Plate.\" \"Each order for the AutoZero Touch Plate comes with: The touch plate itself\"",
+   "availability_source": {
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/altmill/am-mk2-assembly/am-mk2-unboxing.md",
+    "says": "\"AltMill MK2 Kit Parts List\" names no touch plate"
+   }
+  },
+  {
+   "product": "Tool Length Sensor (TLS)",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-tls.md",
+   "says": "\"### AltMill\" \"We recommend mounting onto the right Y-axis rail as it is clear of drag chains\"",
+   "availability_source": {
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/altmill/am-mk2-assembly/am-mk2-unboxing.md",
+    "says": "\"AltMill MK2 Kit Parts List\" names no tool length sensor"
+   }
+  }
+ ],
  "configure": {
   "model": "AltMill",
   "sub": "Sienci",

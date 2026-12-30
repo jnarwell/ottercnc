@@ -391,6 +391,36 @@
    "says": "lead screws, motors, spindle: user manual p.3; every sim value carries its own source (docs/machines/genmitsu-3018-prover/SOURCES.md)"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB (CH340 serial), Grbl 1.1h (SainSmart 32-bit board)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2",
+   "says": "\"Install the CH341SER driver so your computer can talk to the controller board\"; \"UGS or Candle sends the G-code to the machine over USB\"",
+   "tried_on_real_machine": "no"
+  },
+  {
+   "transport": "other",
+   "detail": "Offline controller (handheld, runs a job without a computer; sold in one version of the kit)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/studio/js/flows/machine.js",
+   "ottercnc_says": "connectOptions offers USB (Grbl family), LinuxCNC through studio-bridge, a Haas by IP address, and the simulator; nothing else",
+   "source": "https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2",
+   "says": "related article \"3018 PROVer V2 Without Offline Controller Resource Page\""
+  }
+ ],
+ "probing": [
+  {
+   "product": "Z-Probe Kit",
+   "kind": "Z touch plate",
+   "availability": "in the box",
+   "source": "https://genmitsu.s3.dualstack.us-east-1.amazonaws.com/101-60-3018PV2L/Genmitsu_3018-PROVer_V2_User_Manual_2606.pdf",
+   "says": "\"Part 1- Unboxing\" lists \"Z-Probe Kit\" (the 3018-PROVer V2 User Manual linked from https://docs.sainsmart.com/article/appuv0ufmb-3018-prover-v-2)"
+  }
+ ],
  "configure": {
   "model": "Genmitsu 3018-PROVer",
   "sub": "SainSmart",

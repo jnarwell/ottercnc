@@ -384,3 +384,16 @@ def test_the_app_menu_update_item_follows_the_updater():
     assert menus.update_item_title("error", "0.1.0 (build 19)")[0].startswith("Update to")
     for busy in ("downloading", "verifying", "waiting", "installing"):
         assert menus.update_item_title(busy, "0.1.0 (build 19)") == ("Updating…", False)
+
+
+def test_about_credits_every_cc_by_sa_model():
+    """Each 3D model whose file says it is CC BY-SA must have its maker credited in the About box."""
+    from studio_desktop import about
+    makers = {"longmill-mk2-30x30": "Sienci Labs", "altmill-4x4": "Sienci Labs", "x-carve-1000mm": "Inventables"}
+    models = Path(__file__).resolve().parents[2] / "tools" / "twin" / "js" / "models"
+    licensed = {f.stem for f in models.glob("*.js") if "CC BY-SA" in f.read_text()}
+    assert licensed == set(makers), "a CC BY-SA model was added or removed: update the About box credit"
+    text = about.about_lines("any")
+    assert "CC BY-SA 4.0" in text and "with changes" in text
+    for maker in makers.values():
+        assert maker in text

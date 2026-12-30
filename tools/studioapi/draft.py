@@ -162,6 +162,9 @@ def feature(kind: str, name: str, geometry: dict, depth: float, matters: str = "
             "intent": {"tolerance_mm": tol, "finish": finish, "priority": "balanced", "tools": "auto", "limits": {}}}
 
 
+OUTLINE_SIDES_MM = 15   # a 6.35 mm groove and 8 mm of stock beyond it
+
+
 def bounds(f: dict) -> tuple[float, float, float, float] | None:
     """Top-view bounds (x0, y0, x1, y1) of a feature's geometry; text measured in the font."""
     g = f.get("geometry") or {}
@@ -180,6 +183,35 @@ def bounds(f: dict) -> tuple[float, float, float, float] | None:
         x0, y0, x1, y1 = geom.text(g["text"], float(g["cap_height"]), g.get("font", "sans")).bounds
         return (x0 + g["x"], y0 + g["y"], x1 + g["x"], y1 + g["y"])
     return None
+
+
+def centred(g: dict) -> dict:
+    """Text geometry whose x, y were given as its middle, as the left end of its baseline (what the font draws from)."""
+    b = bounds({"geometry": g})
+    cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+    return {**g, "x": round(2 * g["x"] - cx, 4), "y": round(2 * g["y"] - cy, 4)}
+
+
+def layout(setup: dict) -> dict:
+    """Where everything is, in part coordinates, and where the part sits from work zero: what an assistant needs to
+    centre a thing or say where to put the stock (a real run engraved 5 mm off without it)."""
+    from intent import fixture as FX
+    from .setupview import _wcs_offset
+    r = lambda v: round(v + 0.0, 2)  # noqa: E731
+    boxes = [(f, bounds(f)) for f in setup.get("features") or [] if not f.get("suppressed")]
+    outs = [b for f, b in boxes if b and f.get("kind") == "profile" and (f.get("geometry") or {}).get("side", "outside") == "outside"]
+    fr = FX.stock_frame(setup)
+    z = _wcs_offset(setup, fr)
+    out = {"features": [{"id": f["id"], "name": f.get("name"), "x": [r(b[0]), r(b[2])], "y": [r(b[1]), r(b[3])],
+                         "middle": [r((b[0] + b[2]) / 2), r((b[1] + b[3]) / 2)]} for f, b in boxes[:60] if b],
+           "stock_mm": [r(fr["x"]), r(fr["y"]), r(fr["z"])],
+           "part_zero_from_work_zero": [r(-fr["x0"] - z[0]), r(-fr["y0"] - z[1])],
+           "note": "features are in part coordinates; the program and studio_job_path count from work zero, so add "
+                   "part_zero_from_work_zero to compare them. stock_mm is the smallest stock this job expects"}
+    if outs:
+        x0, y0, x1, y1 = min(b[0] for b in outs), min(b[1] for b in outs), max(b[2] for b in outs), max(b[3] for b in outs)
+        out["part"] = {"x": [r(x0), r(x1)], "y": [r(y0), r(y1)], "middle": [r((x0 + x1) / 2), r((y0 + y1) / 2)]}
+    return out
 
 
 def off_part(features: list[dict], f: dict) -> str | None:
@@ -284,8 +316,12 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
         x, y = _pt([tx.get("x"), tx.get("y")], f"text[{i - 1}]")
         hh = _num(tx.get("height"), f"text[{i - 1}].height", 0.5, 500, True)
         dep = _num(tx.get("depth", 0.3), f"text[{i - 1}].depth", 0, 50, True)
+        g = {"text": s, "cap_height": hh, "x": x, "y": y}
+        if tx.get("center"):
+            g = centred(g)
+            x, y = g["x"], g["y"]
         sk.append({"id": _uid("e"), "kind": "text", "x": x, "y": y, "text": s, "cap": hh, "as": "engrave", "depth": dep, "name": f"Text {s[:20]}"})
-        fs.append(feature("engrave", f"Text {s[:20]}", {"text": s, "cap_height": hh, "x": x, "y": y}, dep, "cosmetic"))
+        fs.append(feature("engrave", f"Text {s[:20]}", g, dep, "cosmetic"))
     for f in fs:
         why = off_part(fs, f)
         if why:
@@ -296,7 +332,9 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
                          f"Split the drawing into smaller parts")
     if not fs:
         raise DraftError("the draft has nothing to make: give an outline, holes, pockets, slots or text")
-    stock = {"mode": "model", "x": 0, "y": 0, "z": th, "sides": 5, "top": 0, "bottom": 0}
+    # a part cut out of its stock needs stock left outside the cut for its tabs to hold on to: 5 mm all round was
+    # narrower than the 6.35 mm cutter's groove, so the tabs held nothing
+    stock = {"mode": "model", "x": 0, "y": 0, "z": th, "sides": OUTLINE_SIDES_MM if spec.get("outline") else 5, "top": 0, "bottom": 0}
     if mat is not None:
         stock["material"] = mat
     return sk, fs, stock

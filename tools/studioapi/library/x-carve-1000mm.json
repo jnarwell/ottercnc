@@ -396,6 +396,32 @@
    "says": "DEFAULTS_X_CARVE_1000MM, the firmware's factory defaults. Nothing here is measured."
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1g (Inventables build, X-Controller)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://x-carve-instructions.inventables.com/1000mm/step11/",
+   "says": "\"Easel is a web application and needs a small piece of software to allow it to talk to the USB port on your computer.\"",
+   "also": {
+    "source": "https://github.com/inventables/grbl",
+    "says": "\"Inventables X-Carve specific Grbl versions\" (quoted in the preset's sources)"
+   },
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "Z-Probe Kit (SKU 30611-02)",
+   "kind": "Z touch plate",
+   "availability": "in the box",
+   "source": "https://x-carve-instructions.inventables.com/1000mm/",
+   "says": "\"Bill of Materials\" ... \"Z-Probe SKU Name Quantity 30611-02 Z-Probe Kit 1\"",
+   "note": "the instructions' bill of materials; step 11: \"The last step is enabling up the z-probe.\""
+  }
+ ],
  "configure": {
   "model": "X-Carve",
   "sub": "Inventables, belt",

@@ -150,6 +150,8 @@ class App:
         except AttributeError:  # a portd proxy without the attribute keeps the owner's rules
             pass
         self.jobs = JobRunner(svc, jobs_root)
+        import cutrecord
+        cutrecord.install(self)
         self.meter = DialMeter()
         cam.subscribe(self.meter.on_frame)
         self.gauge = GaugeReader()
@@ -605,6 +607,8 @@ def job_post(app: App, what: str, body: dict, by: str | None = None) -> None:
                    untouched=body.get("untouched") is True)
     elif what == "previewed":
         jobs.mark_previewed(body.get("played_s"), body.get("total_s"))
+    elif what == "checked":  # a person's word on an imported program, after its air cut (never an agent's)
+        jobs.mark_checked(str(body.get("by") or ""))
     elif what == "hold":
         jobs.hold()
     elif what == "resume":
@@ -700,13 +704,30 @@ def make_handler(app: App):
             except (BrokenPipeError, ConnectionResetError):
                 return
 
+        def _answered(self, fn, *args) -> bool:
+            """A fault in a Studio route is answered with words: a dropped line reads as "OtterCNC is not running"."""
+            try:
+                return fn(self, *args)
+            except (ConnectionError, TimeoutError):
+                raise
+            except GrblError as exc:   # the controller said no: its words, not a fault in OtterCNC
+                app.svc.note(f"controller: {exc}")
+                self._json(409, {"error": str(exc)})
+                return True
+            except Exception as exc:  # noqa: BLE001
+                app.svc.note(f"error: {self.command} {self.path.partition('?')[0]}: {exc!r}")
+                traceback.print_exc()
+                self._json(500, {"error": f"a fault in OtterCNC ({exc!r}): look at what was saved before trying again. "
+                                          "Help > Report a problem sends it"})
+                return True
+
         def do_GET(self):
             if not self._host_ok():
                 return
             path, _, query = self.path.partition("?")
             if studio.exchange_launch(self, path, query):  # the app's one-time link -> the person's session
                 return
-            if studio.gate(self, "GET", self.path) or studio.get(self, path, query):
+            if studio.gate(self, "GET", self.path) or self._answered(studio.get, path, query):
                 return
             if agent_router.get(self, path, query):
                 return
@@ -899,7 +920,7 @@ def make_handler(app: App):
             except json.JSONDecodeError:
                 self._json(400, {"error": "bad json"})
                 return
-            if studio.gate(self, "POST", self.path, body) or studio.post(self, self.path, body):
+            if studio.gate(self, "POST", self.path, body) or self._answered(studio.post, self.path, body):
                 return
             if agent_router.post(self, self.path, body):
                 return

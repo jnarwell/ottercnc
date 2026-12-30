@@ -18,6 +18,9 @@ from dataclasses import dataclass
 import numpy as np
 
 RAMP_DEG = 3.0
+EDGE_MM = 0.016  # a rim this thin is not a plunge. The planner shifts a wall pass up to 0.015 mm toward the wall
+#                  (intent.model.COMP_MAX_MM, against push-off) and not the moves between passes, and moves are
+#                  written to 0.0001 mm: a tool that comes back down its own slot can stand that far outside it
 TOL = 0.005  # mm: one Z step on this machine (200 steps/mm) and G-code rounding
 
 
@@ -144,7 +147,7 @@ def check(moves, tool, stock, res: float = 0.1, progress=None) -> tuple[list[Ent
         run = math.hypot(xb - xa, yb - ya)
         dz = za - zb
         if dz > run * tan + TOL:  # steep: does it go down into material?
-            idx, d = hm._cells(xb, yb, max(_radius(tool, zb), res))
+            idx, d = hm._cells(xb, yb, max(_radius(tool, zb), res) - EDGE_MM)
             if len(idx):
                 surf = np.maximum(_surface(tool, zb, d), hm.floor)  # spoilboard is not aluminium
                 eng = float(np.max(np.minimum(dz, flat[idx] - surf), initial=0.0))

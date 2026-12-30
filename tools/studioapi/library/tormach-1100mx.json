@@ -379,6 +379,43 @@
    "says": "1100MX: X/Y accel 30 in/s^2, max 300 IPM; Z accel 19.1 in/s^2, max 230 IPM; 'Tormach does not distinguish between maximum rapid speed and maximum feed speed'"
   }
  ],
+ "connections": [
+  {
+   "transport": "linuxcnc",
+   "detail": "PathPilot (LinuxCNC-based) on the machine's own controller computer; OtterCNC through studio-bridge on that computer",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/controllers/linuxcnc.py",
+   "ottercnc_says": "DEPLOYMENTS \"pathpilot\": \"Tormach PathPilot: its UI owns the sliders and may reset feed override; MAX VEL caps every move; verify on the machine.\"",
+   "source": "https://tormach.com/machines/mills/1100mx.html",
+   "says": "\"PathPilot® is the exclusive CNC controller of Tormach and is included on all machines for free.\"",
+   "also": {
+    "source": "docs/machines/tormach-1100mx/SOURCES.md",
+    "says": "\"PathPilot is LinuxCNC-based\""
+   },
+   "note": "OtterCNC's PathPilot path is from code and simulation only (linuxcnc.py says \"verify on the machine\")",
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "Spindle probe",
+   "kind": "3D probe",
+   "availability": "optional extra",
+   "source": "https://tormach.com/machines/mills/1100mx.html",
+   "says": "packages: Machine Only and Essentials list \"Spindle probe\" unticked; Equipped \"✔ Spindle probe\"; Premium \"✔ Spindle probe and toolsetter\""
+  },
+  {
+   "product": "Electronic Tool Setter with Mounting Block (PN 53379)",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://tormach.com/electronic-tool-setter-31875.html",
+   "says": "\"Electronic Tool Setter with Mounting Block $1,685.00 PN: 53379\"; \"Compatibility 1100MX 770MX* 1100M 770M PCNC 1100 PCNC 770\"",
+   "also": {
+    "source": "https://tormach.com/machines/mills/1100mx.html",
+    "says": "Premium package \"✔ Spindle probe and toolsetter\""
+   }
+  }
+ ],
  "configure": {
   "model": "Tormach",
   "sub": "PathPilot mills",
@@ -726,7 +763,7 @@
        {
         "what": "option",
         "value": "spindle probe",
-        "source": "https://tormach.com/passive-probe-kit-32309.html; https://tormach.com/machines/mills/440m.html 'Wired Spindle Probe'; https://tormach.com/machines/mills/1100mx.html 'Equipped: Spindle probe'"
+        "source": "https://tormach.com/machines/mills/1100mx.html 'Spindle probe' (in the page's package table, ticked in the larger packages)"
        }
       ]
      },
@@ -751,7 +788,7 @@
        {
         "what": "option",
         "value": "electronic tool setter",
-        "source": "https://tormach.com/electronic-tool-setter-31875.html 'Compatible: 1100MX, 770MX, 1100M'; https://tormach.com/machines/mills/440m.html 'Electronic Tool Setter'; https://tormach.com/machines/mills/770mx.html 'Premium package includes a wireless probe and toolsetter'"
+        "source": "https://tormach.com/electronic-tool-setter-31875.html '1100MX 770MX* 1100M' (its compatible-machines list); https://tormach.com/machines/mills/440m.html 'Electronic Tool Setter'; https://tormach.com/machines/mills/770mx.html 'Premium package includes a wireless probe and toolsetter'"
        }
       ]
      },

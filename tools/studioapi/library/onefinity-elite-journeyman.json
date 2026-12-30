@@ -391,6 +391,61 @@
    "says": "'1616 Ball Screw on X/Y 1610 on Z'; 'Closed Loop 2Nm X/Y Closed Loop 1.2Nm Breaking Motor on Z'"
   }
  ],
+ "connections": [
+  {
+   "transport": "other",
+   "detail": "USB-C between the RTS-2 controller and the RTS-X software on its own PC or Raspberry Pi (link not published)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/controllers/sim_rtsx.py",
+   "ottercnc_says": "\"The stock RealTime CNC RTS-X control (RTS-2 board, RTS-X software) as a simulator\": no adapter drives a real one (checked 2026-12-28)",
+   "source": "https://www.easel.com/partners/machines/onefinity-elite-series-gen2",
+   "says": "\"Connectivity USB, or standalone via Redline HMI touchscreen with WiFi or Ethernet\"; the RTS-2 \"is not GRBL or FluidNC\"",
+   "also": {
+    "source": "docs/machines/onefinity-elite-journeyman/SOURCES.md",
+    "says": "\"Stock RTS-X: the PC/Raspberry Pi software talks to the RTS-2 over USB-C; the link is not published.\""
+   },
+   "note": "Easel's page is by Easel Software, Inc., not Onefinity"
+  },
+  {
+   "transport": "network",
+   "detail": "Wi-Fi or Ethernet: RTS-X web file manager and webcam on port 8000 (no password)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/controllers/sim_rtsx.py",
+   "ottercnc_says": "\"The stock RealTime CNC RTS-X control (RTS-2 board, RTS-X software) as a simulator\": no adapter drives a real one (checked 2026-12-28)",
+   "source": "https://docs.realtimecnc.com/software_remote",
+   "says": "\"open http://<IP address>:8000 in a web browser\"; \"It provides a file manager for uploading toolpaths and a webcam view.\" \"The web interface has no password.\""
+  },
+  {
+   "transport": "usb-serial",
+   "detail": "USB, grblHAL, only after the owner reflashes the RTS-2 with RTS-CE (replaces the stock firmware)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/safety.py",
+   "ottercnc_says": "connect_gate refuses a real board that prints a GrblHAL start-up line; no real grblHAL board has been tried (checked 2026-12-28)",
+   "source": "https://github.com/RealTime-CNC/rts-ce",
+   "says": "README (commit 9b6a946): \"RTS-CE is a community-edition firmware for the RealTime CNC RTS-1 and RTS-2 controllers\"; \"It talks to standard grbl-compatible G-code senders over USB.\""
+  }
+ ],
+ "probing": [
+  {
+   "product": "EAZY-Z Tool Setter",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://forum.onefinitycnc.com/t/23714",
+   "says": "OnefinityCNC (staff), 2023-11-30: \"Onefinity is excited to announce the EAZY-Z Tool Setter\" \"plug and play automatic tool offset probe for your Onefinity CNC\"",
+   "also": {
+    "source": "https://forum.onefinitycnc.com/t/35899",
+    "says": "an owner, 2025-10-20, quoting the product name: \"Eazy-Z Tool Setter (Elite Series Only Masso/Redline)\""
+   }
+  },
+  {
+   "product": "Onefinity 3-axis touch probe",
+   "kind": "XYZ touch plate",
+   "availability": "not known",
+   "source": "https://docs.realtimecnc.com/probing",
+   "says": "\"A probe block sets the work origin (X, Y and Z zero) by touching the tool against a block of known size.\" \"The probe and the tool setter each have their own connector on the rear panel: PROBE and TOOLSET.\"",
+   "reason": "the control takes a probe block, but whether one comes with an Elite is only on onefinitycnc.com, which refuses automated reads (403)"
+  }
+ ],
  "configure": {
   "model": "Onefinity Elite",
   "sub": "Onefinity (Gen 2)",

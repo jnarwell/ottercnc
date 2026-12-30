@@ -227,6 +227,10 @@ export function createRun(app) {
       h('div', { class: 'gap8' }), run, why ? h('div', { class: 'note' }, plainError(why)) : null);
   }
 
+  /** imported G-code: after its air cut a person says it is right, and only then may it cut */
+  const checkedB = j => button('I checked this program', { icon: 'check', disabled: airDone(j) ? '' : 'Run its air cut and watch it first',
+    onClick: () => app.act('/api/job/checked', { by: localStorage.getItem('studio.operator') || '' }, { what: 'mark the program checked' }) });
+
   /** opts.job: shown in a job's Cut step, reduced to what a person running the cut needs: the gate
    *  chain, the one hold button that comes next, and a check only when it fails. The path in the twin
    *  follows the next run (air until the air cut is done, then real), the air gap stays the job's,
@@ -267,7 +271,7 @@ export function createRun(app) {
       [g.real && g.real.ok, `Real path inside the machine's travel${g.useComp ? ' (with compensation)' : ''}${g.real && g.real.ok ? '' : `: ${plainError((g.real && g.real.error) || 'unknown')}`}`],
       [g.air && g.air.ok, `Air path inside the machine's travel${g.air && g.air.ok ? '' : `: ${plainError((g.air && g.air.error) || 'unknown')}`}`]];
     const dfmLine = [!!j.dfm_ok, j.dfm_ok ? 'Program checked' : 'Program not checked by a person: air cut only'];
-    const holds = [showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal ? tick : null, showReal ? realB : null,
+    const holds = [showAir ? h('div', { class: 'gap8' }) : null, showAir ? airB : null, showReal ? h('div', { class: 'gap8' }) : null, showReal && j.imported && !j.dfm_ok ? checkedB(j) : null, showReal ? tick : null, showReal ? realB : null,
       !airDone(j) && !j.running && j.epoch && /STOP|re-arm|homing|un-homed|connect/.test(j.epoch.why || '') ? h('div', { class: 'note warn', 'data-tip': 'An air cut counts until a STOP, re-arm, re-home or work zero change' }, `Air cut needed again: ${j.epoch.why}`) : null];
     const calNote = !j.not_calibrated ? null : h('div', {}, h('div', { class: 'note warn' }, 'Measure this machine once before it runs a program. The travel check is the quickest test.'),
       h('div', { class: 'row', style: { margin: '6px 0' } }, button('Go to Machines', { icon: 'machine', onClick: () => app.setTab('machines') })));

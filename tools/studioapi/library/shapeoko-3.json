@@ -386,6 +386,36 @@
    "says": "'Shapeoko 3 Standard Z-Plus | 420 | 430 | 95', 'Shapeoko XL Z-Plus | 830 | 430 | 95', 'Shapeoko XXL Z-Plus | 830 | 850 | 95'"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1 (Carbide Motion board)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://carbide3d.com/files/pdf/shapeoko3_assembly.pdf",
+   "says": "\"Connect the USB cable to the port at the rear of the Carbide Motion board and to your computer.\"; \"The Shapeoko 3 Carbide Motion board ships with GRBL 1.1 firmware, which must be used with Carbide Motion 5.\" (quoted in the preset's sources)",
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "BitSetter",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://community.carbide3d.com/t/36279",
+   "says": "an owner, 2021-10-09: \"It has been a little while since I used my Shapeoko 3. The last thing that I did was install the bitsetter.\" (answered by Carbide 3D staff in the same topic)",
+   "note": "owner report; the 2020 Shapeoko 3 assembly guide lists no BitSetter in the box"
+  },
+  {
+   "product": "BitZero V2",
+   "kind": "XYZ touch plate",
+   "availability": "optional extra",
+   "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf",
+   "says": "\"BitZero V2 for Shapeoko Setup and User Guide\"; \"The BitZero V2 is the update to our original BitZero touch probe for setting zero location on your stock material. Use the BitZero V2 to find your X-, Y-, and Z-zero position\"",
+   "note": "the guide is for Shapeoko machines and names no model; the Shapeoko 3 assembly guide lists no BitZero in the box"
+  }
+ ],
  "configure": {
   "model": "Shapeoko 3",
   "sub": "Carbide 3D",
@@ -645,7 +675,7 @@
        {
         "what": "optional",
         "value": "BitZero V2",
-        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero is an optional accessory ... compatible with all Shapeoko machines'"
+        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero V2 for Shapeoko'; 'The instructions in this document apply to the following versions of the Carbide Motion boards shipped with Shapeoko machines'"
        }
       ]
      },

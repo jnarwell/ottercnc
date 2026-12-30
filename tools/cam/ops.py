@@ -314,6 +314,12 @@ def vline(name: str, a, b, tool: Tool, depth: float) -> Op:
     return op
 
 
+def slot_step_max(a, b) -> float:
+    """The deepest step-down whose first ramp fits in one run of the slot (slot() refuses a deeper one). The
+    planner's sweep asks this first, so it never picks a cut that has no toolpath."""
+    return LineString([a, b]).length * SLOPE - LINK_CLEAR
+
+
 def slot(name: str, a, b, tool: Tool, depth: float) -> Op:
     """Straight full-width slot from a to b with a flat tool, `depth` deep, in passes of
     tool.doc: each pass ramps down along a->b at SLOPE (the first from LINK_CLEAR above the
@@ -422,7 +428,7 @@ def profile(name: str, parts, tool: Tool, depth: float, tabs: int = 4,
         op = Op(name, tool, shape, depth, meta={"kind": "profile", "part": keep, "side": "inside"})
     else:
         op = Op(name, tool, shape.buffer(tool.dia).difference(shape), depth,
-                meta={"kind": "profile", "part": shape, "side": "outside"})
+                meta={"kind": "profile", "part": shape, "side": "outside", "tabs": tabs})
     p = _Path(tool)
     z_tab = -depth + tab_h if tabs else -depth
     if start > 0:

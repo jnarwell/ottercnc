@@ -249,8 +249,8 @@ def test_first_run_then_control_unlocks(browser, server, settings_file):
         p.pg.click(".sa .sa-row:has-text('Carbide Compact Router')")
         _setup_continue(p)
         _setup_page(p, "What else is fitted?")
-        assert p.pg.locator('.sa .sa-tile[aria-pressed="true"]:has-text("BitSetter")').count() == 1, "current machines ship with one"
-        p.pg.click(".sa .sa-tile:has-text('None of these')")
+        assert p.pg.locator('.sa .sa-tile[aria-pressed="true"]:has-text("BitSetter")').count() == 0, "Carbide's S4 XL guide: optional"
+        assert p.pg.locator('.sa .sa-tile[aria-pressed="true"]:has-text("None of these")').count() == 1
         _setup_continue(p)
 
         _setup_page(p, "Connect your machine")
@@ -671,6 +671,8 @@ def test_gcode_file_runs_as_air_only_job(live, tmp_path):
     live.pg.wait_for_selector("[data-sec='c-file']:not(.closed) .hold", timeout=5000)
     real = live.ev("[...document.querySelectorAll(\"[data-sec='c-file'] button.hold\")].find(b => /REAL/.test(b.innerText))")
     assert real is not None and live.ev("[...document.querySelectorAll(\"[data-sec='c-file'] button.hold\")].find(b => /REAL/.test(b.innerText)).disabled"), "Real cut stays locked"
+    chk = live.pg.locator("[data-sec='c-file'] button", has_text="I checked this program")
+    assert chk.count() == 1 and chk.is_disabled(), "a person can say it is checked, once its air cut has run"
     assert live.errors == []
 
 
@@ -1230,3 +1232,38 @@ def test_tools_and_gauges_one_page(live):
     new = live.ev(f"{tools}.then(t => t.filter(x => x.in_library).find(x => x.dia_mm === 8))")
     assert new and new["flute_len_mm"] == 20 and new["flutes"] == 2
     assert live.ev(f"{tools}.then(t => t.filter(x => x.in_library).length)") == n + 1
+
+
+def test_an_assistant_that_connects_the_simulator_unlocks_control(browser, server, settings_file):
+    """Nobody added a machine: planning says so on the page, and when an assistant connects the simulator
+    the page follows (Control stayed on 'Add a machine first' while the machine moved; real-Claude gate, 2026-12-30)."""
+    _fresh(settings_file)
+    assert _http(server, "POST", "/api/studio/settings", {"first_run_done": True, "assistant": {"enabled": True, "require_token": False}})[0] == 200
+    p = Page(browser, f"{server}/studio/")
+    try:
+        p.ev("__studio.app.newJob('Plate')")
+        p.pg.wait_for_function("__studio.getState().doc && __studio.getState().doc.setups", timeout=8000)
+        p.pg.click("button:has-text('Make the plate')")
+        p.pg.wait_for_timeout(1200)
+        p.ev("__studio.app.saveSettings({material: '6061'})")
+        if p.pg.locator("button:has-text('Plan it'):not([disabled])").count():
+            p.pg.click("button:has-text('Plan it')")
+            p.pg.wait_for_selector("text=Add a machine first", timeout=5000)
+        p.ev("__studio.app.setTab('control')")
+        p.pg.wait_for_selector("text=Add a machine first", timeout=5000)
+        assert _http(server, "POST", "/api/connect", {}, headers={"X-Studio-Agent": "Claude Code"})[0] == 200
+        p.pg.wait_for_selector("text=Add a machine first", timeout=8000, state="detached")
+        p.pg.wait_for_selector("button:has-text('Zero XY here')", timeout=5000)
+        assert p.errors == []
+    finally:
+        p.close()
+        _set_up(server, settings_file)
+
+
+def test_control_is_not_drawn_again_under_the_persons_hand(live):
+    """The page asks for a machine only while it has none: it used to enter Control again 2 s after every load."""
+    live.ev("__studio.app.setTab('control')")
+    live.pg.wait_for_selector("[data-sec='c-jog']", state="attached", timeout=5000)
+    live.ev("document.querySelector(\"[data-sec='c-jog']\").dataset.same = '1'")
+    live.pg.wait_for_timeout(3000)
+    assert live.ev("document.querySelector(\"[data-sec='c-jog']\").dataset.same") == "1"

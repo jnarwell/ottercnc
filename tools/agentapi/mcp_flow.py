@@ -9,6 +9,7 @@ from typing import Annotated, Any, Callable, Literal
 
 from pydantic import Field
 
+from . import plan_view as PV
 from . import schemas as S
 
 ChangeAction = Literal["workzero.restore", "keepout.set", "keepout.remove", "machine.configure", "haas.save"]
@@ -172,6 +173,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         progs = out.get("programs") or [{"id": x} for x in out.get("job_ids") or []]
         if not progs:
             raise ToolError("the plan was written but has no program id")
+        rows = {r["id"]: r for r in call(client.get, "/api/jobs")}
         programs = [{"id": p["id"], "tool": p.get("tool"), "tool_name": p.get("tool_name"), "name": p.get("name")} for p in progs]
         if not haas:
             call(client.post, "/api/job/load", {"id": programs[0]["id"]})
@@ -188,16 +190,38 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         if st["done"]:
             j["stale"] = [x for x in j.get("stale") or [] if x != "setup"]
         saved = call(client.put, f"/api/cam/docs/{job}", {"doc": SV.with_job_state(doc, sid, j), "base_rev": env["rev"]})
-        return {"written": True, "setup": sid, "programs": programs, "loaded": None if haas else programs[0]["id"],
+        bad = {p["id"]: rows[p["id"]].get("dfm_errors") or [rows[p["id"]].get("dfm")] for p in programs
+               if p["id"] in rows and not rows[p["id"]].get("dfm_ok")}
+        verdict = {"check": "OK"} if not bad else {
+            "check": "NOT OK", "check_errors": bad,
+            "note": "OtterCNC's own check failed, so only an air cut may run. Planning again the same way gives the same "
+                    "program: change what the errors name (the feature, its depth or tolerance, the tool, the stock) and "
+                    "tell the person in plain words. When the errors name nothing they can change, say it is a fault in "
+                    "OtterCNC and that Report a problem sends it"}
+        warn = {p["id"]: rows[p["id"]]["dfm_warnings"] for p in programs if (rows.get(p["id"]) or {}).get("dfm_warnings")}
+        if warn:
+            verdict["check_warnings"] = warn   # passed, but tell the person these before a cut
+        from studioapi.draft import layout
+        return {"written": True, **verdict, "layout": layout(SV.pick(doc, sid)[1]), "setup": sid, "programs": programs, "loaded": None if haas else programs[0]["id"],
                 "haas": haas, "rev": saved.get("rev")}
 
     @mcp.tool(annotations=READ)
-    def studio_plan_details(plan_id: Annotated[str, Field(min_length=1, max_length=80)]) -> dict:
-        """Use it to read everything behind a plan, as Plan details, How this plan was chosen and the plan in
+    def studio_plan_details(plan_id: Annotated[str, Field(min_length=1, max_length=80)],
+                            section: Literal["summary", "feature", "search", "stack", "profile"] = "summary",
+                            feature: Annotated[str | None, Field(max_length=80)] = None) -> dict:
+        """Use it to read what is behind a plan, as Plan details, How this plan was chosen and the plan in
         words on the Plan step show it: per feature the tool, passes, feeds and what bounds them, predicted
-        time and error, refusals, and the search. plan_id comes from studio_plan_job or the job's plan record
+        time and error, and refusals. section: 'feature' (with feature=<id>: everything about one), 'search' (the
+        choices it weighed), 'stack', 'profile' (the machine values it used). The moves: studio_job_path. plan_id comes from studio_plan_job or the job's plan record
         (studio_cam_doc_get). Read-only."""
-        return call(client.get, f"/api/intent/plans/{plan_id}")
+        plan = call(client.get, f"/api/intent/plans/{plan_id}")
+        plan = plan.get("plan") if isinstance(plan.get("plan"), dict) else plan
+        if section == "summary":
+            return PV.summary({"plan_id": plan_id, **plan})
+        try:
+            return PV.section(plan, section, feature)
+        except KeyError as exc:
+            raise ToolError(str(exc).strip("'\"")) from None
 
     @mcp.tool(annotations=READ)
     def studio_get_more(machine_id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]) -> dict:

@@ -118,7 +118,10 @@ def lift_exits(moves: list, dz: float = camops.LINK_CLEAR, back: float = LIFT_BA
     """Replace each vertical lift that starts below the top face with: retrace up to `back`
     mm of the path just cut (point by point, so arcs stay arcs) while rising dz, then lift
     straight up from there. The tool never stops at the bottom of a cut. The rise rate
-    (dz / back) is steeper than any ramp, so the retrace stays inside the cut it came from."""
+    (dz / back) is steeper than any ramp, so the retrace stays inside the cut it came from.
+    A lift that ends below the top face (over a tab) is still in the slot: the tool then runs back
+    forward over the same points before going on, since a straight line from the end of the retrace
+    cut across the arc of a corner (0.042 mm into the part, 2026-12-30)."""
     out: list = []
     for m in moves:
         prev = out[-1] if out else None
@@ -131,9 +134,12 @@ def lift_exits(moves: list, dz: float = camops.LINK_CLEAR, back: float = LIFT_BA
                 total = trail[-1][2]
                 for x, y, s in trail:
                     out.append((round(x, 4), round(y, 4), round(prev[2] + rise * s / total, 4), prev[3]))
-                if out[-1][2] >= m[2] - 1e-9:
-                    continue
-                m = (out[-1][0], out[-1][1], m[2], m[3])
+                if out[-1][2] < m[2] - 1e-9:
+                    out.append((out[-1][0], out[-1][1], m[2], m[3]))
+                if m[2] < -1e-9:
+                    out += [(round(x, 4), round(y, 4), m[2], prev[3]) for x, y, _ in reversed(trail[:-1])]
+                    out.append((prev[0], prev[1], m[2], prev[3]))
+                continue
         out.append(m)
     return out
 

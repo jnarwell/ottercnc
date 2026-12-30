@@ -30,6 +30,11 @@ SETUP_WORDS = {  # flow_logic.js SETUP_ITEMS: what each page of the job setup re
 PERSON_ITEMS = ("material", "stack", "space", "stock", "clamps", "tool", "zero")  # physical: the person confirms
 
 
+def _is_sim(app) -> bool:
+    from .simjobs import is_sim
+    return is_sim(app)
+
+
 def _tool(tool_name: str, why_text: str, **args: Any) -> dict:
     return {"tool": tool_name, "args": args, "why": why_text}
 
@@ -68,7 +73,11 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
                  "blocked_by": [], "person": [], "next": None}
     st = SS.load(app) or {}
     out["machine"] = SS.default_machine(app)
-    if not out["machine"]:
+    if not st.get("machines") and _is_sim(app):
+        out["machine"] = None
+        out["person"].append("Nothing yet: no machine is added, so planning uses this simulator's machine. To plan for a "
+                             "real one, add it in OtterCNC (Machines > Add a machine)")
+    elif not out["machine"]:
         out["person"].append("Add your machine in OtterCNC first (the first-run setup, or Machines > Add a machine): plans and every motion need it")
     elif not st.get("machines"):  # the page shows "Add a machine first"; the server falls back to the Learn registry
         out["person"].append(f"Add your machine in OtterCNC (Control shows 'Add a machine first'): until then plans and "
@@ -101,8 +110,9 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
         return _stop_next(app, out, offer, job)
 
     # ---- the job document and its steps
+    oneoff = not job and bool(jstat.get("loaded") and jstat.get("imported"))   # G-code from elsewhere has no part or plan
     try:
-        name, doc, rev = _pick_doc(app, job)
+        name, doc, rev = (None, {"setups": []}, None) if oneoff else _pick_doc(app, job)
     except KeyError:  # a job the agent names but has not made yet: the Part step, as for no job
         name, doc, rev = job, None, None
     out["job"], out["rev"] = name, rev
@@ -111,16 +121,21 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
         block(f"there is no job {job!r} yet (studio_draft_part with new=true makes it)" if job else "there is no job yet")
         out["next"] = _tool("studio_step_import", "start a job from the part: import its STEP file (or draft it with "
                             "studio_draft_part, or bring a G-code file with studio_gcode_import)",
-                            name="<job name>", data_b64="<the STEP file, base64>")
+                            path="<the STEP file's full path>")
         return _finish(app, out, job)
-    ran = FR.cut_from_run(doc.get("job"), jstat, "now")
+    ran = None if oneoff else FR.after_run(doc.get("job"), jstat, "now")
     if ran is not None:  # the run the page records into the job when it next shows it (cutFromRun)
-        doc = {**doc, "job": {**(doc.get("job") or {}), "cut": ran}}
-        out["recorded_on_open"] = {"cut": ran, "why": "the page writes this cut record into the job when it next "
-                                                      "opens it; the steps below already count it"}
-    states = FR.step_states(doc)
+        doc = {**doc, "job": ran}
+        out["recorded_on_open"] = {"cut": ran["cut"], "why": "this cut record goes into the job in a few seconds; "
+                                                             "the steps below already count it"}
+    if oneoff:
+        pg = jstat.get("progress") or {}
+        cut = pg.get("mode") == "real" and pg.get("state") == "done"
+        states, step = {**{k: "todo" for k in FR.STEPS}, "cut": "done" if cut else "todo"}, "check" if cut else "cut"
+        out["imported_program"] = jstat.get("id")
+    else:
+        states, step = FR.step_states(doc), FR.step_after(doc)
     out["steps"] = states
-    step = FR.step_after(doc)
     out["step"] = step
     for k in FR.STEPS:
         if states[k] == "done":
@@ -151,24 +166,27 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
 
     setup = j.get("setup") or {}
     items = setup.get("items") or {}
-    ps = FR.program_stale(doc)
+    ps = None if oneoff else FR.program_stale(doc)
     has_prog = bool(setup.get("job_id"))
     if ps:
         block(ps["why"])
     if step in ("setup", "cut"):
-        for k in PERSON_ITEMS:
+        if oneoff and step == "cut":
+            out["person"].append("Fit the cutter this file was made for, clamp the stock, and know where its zero is: the file "
+                                 "does not say, so check them against the CAM program it came from")
+        for k in () if oneoff else PERSON_ITEMS:
             if not items.get(k):
                 out["person"].append(f"Setup: confirm {SETUP_WORDS[k]} (the person, on the job's Setup pages)")
-        if not has_prog or (ps and ps["step"] == "setup"):
+        if not oneoff and (not has_prog or (ps and ps["step"] == "setup")):
             block("the program for this plan is not written yet")
             out["next"] = _tool("studio_write_program", "write the plan as the machine's program and load it "
                                 "(the Setup step's Job page)", job=name)
             return _finish(app, out, job)
-    haas = _haas_of(app, doc)
+    haas = None if oneoff else _haas_of(app, doc)
     if haas:   # OtterCNC never moves a Haas: each setup is planned, written and saved for its control, in order
         return _haas_next(app, out, name, doc, haas)
     # ---- the machine, in the order a person must follow
-    if not out["machine"]:
+    if not out["machine"] and not _is_sim(app):
         block("there is no machine in OtterCNC")
         return _finish(app, out, job)
     if not m["connected"]:
@@ -211,6 +229,9 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
                             "it to the corner (approval card)", axes="xyz")
         return _finish(app, out, job)
     done("work zero is set")
+    if oneoff and step == "check":
+        out["person"].append("The imported program has cut. Measure the part; its file has no sizes for OtterCNC to compare with")
+        return _finish(app, out, job)
     if step == "check" or states.get("cut") == "done":
         why = FR.check_blocked(doc)
         if why:
@@ -223,6 +244,10 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
         block("no program is loaded")
         out["next"] = _tool("studio_jobs", "pick a program, then studio_load_job")
         return _finish(app, out, job)
+    if not jstat.get("dfm_ok") and jstat.get("dfm_errors"):   # said before the air cut, not after it
+        out["check_errors"] = jstat["dfm_errors"]
+        out["person"].append("OtterCNC's check of this program failed (check_errors), so a real cut will be refused: "
+                             "change what they name and plan again")
     g = jstat.get("gates") or FR.cut_gates(bench, jstat)
     air, real = g.get("air"), g.get("real")
     if not g.get("air_done"):
@@ -245,7 +270,7 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
         return _finish(app, out, job)
     done("the air cut is done at this zero")
     if real and real["code"] != "router_tick":
-        block(real["text"])
+        block(real["text"] + (": " + "; ".join(out["check_errors"][:3]) if real["code"] == "unchecked_program" and out.get("check_errors") else ""))
         return _finish(app, out, job)
     out["person"].append("Switch the router on at speed and check the clamps; you confirm it on the approval card")
     out["next"] = _tool("studio_request_motion", "ask the person to approve the real cut", action="job.run",

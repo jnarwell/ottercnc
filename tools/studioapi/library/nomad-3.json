@@ -391,6 +391,38 @@
    "says": "'The table is your Y-Axis and it moves forward and backward.' (p.42)"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1 (Carbide 3D build)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://my.carbide3d.com/pdf/Nomad3_Getting_Started_Guide_12_22_2020_v1_smaller.pdf",
+   "says": "\"Plug the USB cable into the middle connector.\" \"The larger USB end will plug into a USB port your computer.\"",
+   "also": {
+    "source": "docs/machines/nomad-3/SOURCES.md",
+    "says": "enumerates over USB as product \"Nomad 3\" and answers `[VER:1.1f.20170131:]`"
+   },
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "BitSetter",
+   "kind": "tool length setter",
+   "availability": "built in",
+   "source": "https://my.carbide3d.com/pdf/Nomad3_Getting_Started_Guide_12_22_2020_v1_smaller.pdf",
+   "says": "p.5 \"Parts of Nomad 3\" labels the BitSetter on the machine"
+  },
+  {
+   "product": "BitZero V2",
+   "kind": "XYZ touch plate",
+   "availability": "in the box",
+   "source": "https://my.carbide3d.com/pdf/Nomad3_Getting_Started_Guide_12_22_2020_v1_smaller.pdf",
+   "says": "\"you’ll find a box that contains the accessories and another that contains the BitZero V2 (touch probe)\""
+  }
+ ],
  "sim": {
   "version": 1,
   "model3d": "nomad-3",

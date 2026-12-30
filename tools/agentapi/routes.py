@@ -71,6 +71,7 @@ HUMAN_ONLY = {
     "/api/rearm": "re-arming after a trip is a person's call at the machine",
     "/api/suite/run": "suites prompt the operator for readings",
     "/api/gauge/run": "the gauge test pushes on a clamped gauge",
+    "/api/job/checked": "only a person can say they checked an imported program (Control > G-code file)",
     "/api/prompt": "prompt answers are the operator's readings",
     "/api/camera/restart": "the camera belongs to the operator",
     "/api/audio/config": "the microphone belongs to the operator",
@@ -282,7 +283,7 @@ class Router:
         return {"t": time.time(), "machine": {k: tw.get(k) for k in (
                     "state", "connected", "homed", "mpos", "wpos", "work_zero", "busy", "motion", "last_motion",
                     "tripped", "alarm", "feed_override", "status_age_s")},
-                "job": {k: job.get(k) for k in ("loaded", "id", "dfm_ok", "air_mm", "running", "progress",
+                "job": {k: job.get(k) for k in ("loaded", "id", "dfm_ok", "imported", "air_mm", "running", "progress",
                                                 "air_done", "check", "gates")},
                 "suite": {k: app.ex.state.get(k) for k in ("running", "suite", "test", "msg")},
                 "prompt": app.prompt, "state_hash": state_hash(app),

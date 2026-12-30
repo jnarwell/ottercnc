@@ -11,6 +11,7 @@ from typing import Annotated, Any, Callable, Literal
 
 from pydantic import Field
 
+from . import files as F
 from . import schemas as S
 
 MACHINE_ID = r"^[a-z0-9][a-z0-9-]{0,63}$"
@@ -39,20 +40,27 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, ToolError) -> No
                 return out
 
     @mcp.tool(annotations=PLAN)
-    def studio_part_import(name: Annotated[str, Field(min_length=5, max_length=200)], data_b64: str,
+    def studio_part_import(path: Annotated[str | None, Field(max_length=1000)] = None,
+                           name: Annotated[str | None, Field(min_length=5, max_length=200)] = None,
+                           data_b64: str | None = None,
                            job: Annotated[str | None, Field(pattern=S.DOC_NAME)] = None,
                            thickness_mm: Annotated[float | None, Field(ge=0.5, le=100)] = None,
                            units: Literal["mm", "in"] | None = None,
                            material: S.DraftMaterial | None = None, new: bool = False,
                            base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
         """Use it to bring in a part drawn as an SVG or DXF drawing, or an STL mesh (the Part step's Choose a file):
-        name is the file name (its extension says the format), data_b64 the file. A drawing has no thickness, so
+        path is the file on this computer, its full path (use this whenever the person names a file); else name (its
+        extension says the format) and data_b64 (base64). A drawing has no thickness, so
         give thickness_mm (the plate it is cut from), as the Part step asks. An STL has no units: it is read as mm,
         and when every side is under an inch the answer has units_question; import it again with units='in' if it
         was drawn in inches. The open OtterCNC window reads the file with the Part step's own readers. With job,
         the result becomes that job's part through the route the Part step uses (new=true starts that job, as +
         does; material sets the stock), replacing the part: a planned part's plan goes stale. Without job, returns
         the draft and notes for studio_draft_part. No motion. STEP files: studio_step_import."""
+        try:
+            name, data_b64 = F.b64(path, data_b64, name, F.DRAWINGS)
+        except F.FileError as exc:
+            raise ToolError(str(exc)) from None
         body: dict = {"name": name, "data_b64": data_b64}
         if thickness_mm is not None:
             body["thickness_mm"] = thickness_mm

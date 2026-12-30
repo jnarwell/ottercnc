@@ -73,6 +73,9 @@ def build(client: Client) -> MCPServer:
             return mid
         st = call(client.get, "/api/studio/settings")
         got = (st or {}).get("default_machine")
+        if not got:   # a simulator nobody has added yet: the server adds it when a test or a plan asks for it
+            here = str((call(client.get, "/api/machines") or [{}])[0].get("id") or "")
+            got = here if here.startswith("sim-") else None
         if not got:
             raise ToolError("no machine in OtterCNC yet: a person adds one (Machines), or pass machine_id")
         return got
@@ -93,10 +96,10 @@ def build(client: Client) -> MCPServer:
 
     @mcp.tool(annotations=READ)
     def studio_machine_model() -> dict:
-        """Use it before planning moves or feeds by hand: the machine's profile (steps per mm, max rate,
-        acceleration, travel, measured lost motion and repeatability) and the server's motion caps (jog
-        step, plan feeds, how long a plan stays valid). Read-only."""
-        return call(client.get, "/api/machine/model")
+        """Use it before planning moves or feeds by hand: what the controller says (max rate, acceleration),
+        travel, and the server's motion caps (jog step, plan feeds, how long a plan stays valid). What was
+        measured on this machine (lost motion, stiffness) is in studio_learn_state, with its confidence. Read-only."""
+        return _own_model(call(client.get, "/api/machine/model"), (call(client.get, "/api/machines") or [{}])[0])
 
     @mcp.tool(annotations=READ)
     def studio_capabilities() -> dict:
@@ -366,7 +369,7 @@ def build(client: Client) -> MCPServer:
         """Use it to make or replace the job's part from a description or a STEP import: 2.5D outline, holes,
         pockets, slots and text with depths, and the stock material. new=true starts a new job of that
         name (as + in the tab row does; it opens as a tab for the person). It becomes the job's design and features, marks the plan stale and is noted in the
-        guide pane. Holes default to 'fit'; the person decides what matters per feature. No motion, but
+        guide pane. A hole with no `matters` gets the tightest class this machine holds; the person decides what matters per feature. No motion, but
         replacing a planned part discards what was planned for it."""
         body: dict = {"draft": draft.model_dump(exclude_none=True)}
         if base_rev is not None:
@@ -382,9 +385,9 @@ def build(client: Client) -> MCPServer:
         """Use it to change one feature as the person does in the Part step (mm, front-left corner 0,0, Z down from
         the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1] or
         polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
-        {text, x, y, height, depth, style engrave|vcarve,
+        {text, x, y, height, depth, center? (x, y is the middle of the text), style engrave|vcarve,
         font sans|serif|typewriter|condensed|handwritten}. op=update {id,
-        depth|name|x|y|dia|rect|polygon|a|b|text|height|side}. op=mark {id, matters
+        depth|name|x|y|center|dia|rect|polygon|a|b|text|height|side}. The answer's layout says where everything is. op=mark {id, matters
         fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?, ra_um?}. op=remove {id}. op=job
         {quantity?, deadline YYYY-MM-DD?, priority?}. op=outline {hold softjaws|vise|mine|blank} answers how
         a part cut out through is held (the Plan step asks it). op=hold {setup, pick} picks how a later
@@ -476,16 +479,19 @@ def build(client: Client) -> MCPServer:
         """Use it to follow a long task (solve, optimize, emit, a Learn run): state running, done, failed or
         cancelled, progress 0 to 1, stage, eta_s, elapsed_s, result or error. wait_s > 0 polls until it
         ends; cancel stops it. Read-only unless cancel."""
+        if not task_id.strip():
+            raise ToolError("which task? give the task id that the call which started it returned")
         if cancel:
             return call(client.post, f"/api/intent/tasks/{task_id}/cancel", {})
         return _poll(client, task_id, wait_s)
 
     # ------------------------------------------------------------ learn your machine
     @mcp.tool(annotations=READ)
-    def studio_learn_state(machine_id: str | None = None) -> dict:
+    def studio_learn_state(machine_id: str | None = None, test_id: str | None = None) -> dict:
         """Use it to see what OtterCNC knows about a machine and which test to run next: every profile value with
         value, confidence and source, test status, recommendations, the session in progress and the live
-        observations its checks use. machine_id: leave out for the machine Control drives. Read-only."""
+        observations its checks use. The catalog has one short row per test; test_id gives that test in full
+        (setup steps, checks, equipment). machine_id: leave out for the machine Control drives. Read-only."""
         machine_id = _machine(machine_id)
         out: dict = {}
         for key, path in (("profile", "profile"), ("programme", "state"), ("session", "session"),
@@ -499,7 +505,14 @@ def build(client: Client) -> MCPServer:
                 out.update({k: v for k, v in d.items() if k != key and k not in out})
             else:
                 out[key] = d
-        out["catalog"] = call(client.get, "/api/learn/catalog")
+        cat = call(client.get, "/api/learn/catalog")
+        tests = cat.get("tests") or []
+        if test_id:
+            full = next((t for t in tests if t.get("id") == test_id), None)
+            if full is None:
+                raise ToolError(f"no test {test_id!r}; the tests are: {', '.join(t.get('id', '') for t in tests)}")
+            return {"test": full, "status": (out.get("tests") or {}).get(test_id), "session": out.get("session")}
+        out["catalog"] = {**cat, "tests": [_test_row(t) for t in tests]}   # the setup steps of all of them: 90 KB
         return out
 
     @mcp.tool(annotations=PLAN)
@@ -595,6 +608,25 @@ def _move_body(x, y, z, frame, feed, safe_z) -> dict:
     if safe_z is not None:
         body["safe_z"] = safe_z
     return body
+
+
+def _own_model(m: dict, machine: dict) -> dict:
+    """The server's model file was fitted on one Shapeoko: its measurements are not this machine's, and its $$ values
+    only count for that model or when the connected controller gave them."""
+    same, live = str(machine.get("name", "")).startswith(m.get("name") or "-"), str(m.get("source", "")).startswith("controller")
+    keep = ({"steps_per_mm"} if same else set()) | ({"max_rate_mm_min", "accel_mm_s2"} if same or live else set())
+    travel = machine.get("travel") or {}
+    axes = {a: {**{k: v for k, v in x.items() if k in keep}, "travel_mm": travel.get(a.lower(), x.get("travel_mm") if same else None)}
+            for a, x in (m.get("axes") or {}).items()}
+    return {**m, "name": machine.get("name"), "kind": machine.get("kind"), "controller": machine.get("controller"), "axes": axes,
+            "junction_deviation_mm": m.get("junction_deviation_mm") if same else None,
+            "source": m.get("source") if same or live else "not read yet: connect to the machine"}
+
+
+def _test_row(t: dict) -> dict:
+    row = {k: t[k] for k in ("id", "title", "why", "minutes", "risk", "cuts_metal", "sim_ok", "prereqs", "measures") if k in t}
+    row["equipment"] = [e.get("id") for e in t.get("equipment") or []]
+    return row
 
 
 def _poll(client: Client, task_id: str, wait_s: float) -> dict:

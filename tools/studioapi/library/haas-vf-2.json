@@ -374,6 +374,62 @@
    "says": "'HAAS CONTROL' (the flyer's control section)"
   }
  ],
+ "connections": [
+  {
+   "transport": "network",
+   "detail": "Ethernet: MTConnect agent on the NGC control (HTTP)",
+   "ottercnc": "read only",
+   "ottercnc_source": "tools/controllers/haas.py",
+   "ottercnc_says": "\"Read-only Haas adapter: MTConnect (HTTP GET /probe, /current) and MDC (Setting 143 Q-commands).\" \"There is no write path.\"",
+   "source": "tools/controllers/fixtures/haas_mtc/ngc-umc500ss-100.22.000.1014/probe.xml",
+   "says": "\"a Haas UMC-500SS on NGC REL-100.22.000.1014 (2025-02-27), GET /probe\": a real NGC MTConnect reply, published by a third party, from another Haas model",
+   "note": "No Haas document read here names MTConnect; the evidence is a captured reply from an NGC control",
+   "tried_on_real_machine": "no"
+  },
+  {
+   "transport": "network",
+   "detail": "Ethernet or the Wireless Networking option: MDC (Machine Data Collection, Setting 143, TCP Q commands)",
+   "ottercnc": "read only",
+   "ottercnc_source": "tools/controllers/haas.py",
+   "ottercnc_says": "\"Read-only Haas adapter: MTConnect (HTTP GET /probe, /current) and MDC (Setting 143 Q-commands).\" \"There is no write path.\"",
+   "source": "https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf",
+   "says": "9.2.11: \"Machine Data Collection (MDC) lets you use Q and E commands to extract data from the control through the Ethernet port or the Wireless Networking option.\"",
+   "tried_on_real_machine": "no"
+  },
+  {
+   "transport": "other",
+   "detail": "USB memory device and Net Share (file transfer to and from the control)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/studio/js/flows/machine.js",
+   "ottercnc_says": "connectOptions offers USB (Grbl family), LinuxCNC through studio-bridge, a Haas by IP address, and the simulator; nothing else",
+   "source": "https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf",
+   "says": "9.2: \"You can use a computer network through a wired connection (Ethernet) or a wireless connection (WiFi) to transfer program files to and from your Haas machine\"; \"insert a USB memory device into the [USB] port on the right side of the control pendant\""
+  }
+ ],
+ "probing": [
+  {
+   "product": "WIPS spindle probe (Haas Wireless Intuitive Probing System)",
+   "kind": "3D probe",
+   "availability": "optional extra",
+   "source": "https://www.haas.co.uk/machines/vf-2/",
+   "says": "\"WIPS is a complete probing package that includes the spindle probe, tool setting probe, together with an optical machine interface.\"",
+   "availability_source": {
+    "source": "https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf",
+    "says": "\"These settings are not used with the Renishaw WIPS option.\"; \"If your machine is equipped with WIPS\""
+   }
+  },
+  {
+   "product": "WIPS tool setting probe",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://www.haas.co.uk/machines/vf-2/",
+   "says": "\"WIPS is a complete probing package that includes the spindle probe, tool setting probe, together with an optical machine interface.\"",
+   "availability_source": {
+    "source": "https://www.haascnc.com/content/dam/haascnc/en/service/manual/operator/english---mill-ngc---operator's-manual---2020.pdf",
+    "says": "\"These settings are not used with the Renishaw WIPS option.\"; \"If your machine is equipped with WIPS\""
+   }
+  }
+ ],
  "configure": {
   "model": "Haas VF",
   "sub": "Vertical mill",

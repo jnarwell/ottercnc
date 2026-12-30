@@ -391,6 +391,40 @@
    "says": "'16mm Ball Screws on X and Y axis'; '12mm Ball Screw on Z axis'"
   }
  ],
+ "connections": [
+  {
+   "transport": "network",
+   "detail": "Ethernet RJ-45 or Wi-Fi: the controller's own web server (HTTP API and websocket, port 80); no USB host link",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/controllers/sim_bbctrl.py",
+   "ottercnc_says": "\"A simulated Onefinity controller\": the repo simulates this control; no adapter drives a real one (checked 2026-12-28)",
+   "source": "https://www.easel.com/partners/machines/onefinity-original-x35",
+   "says": "\"Connectivity Standalone browser control via Ethernet RJ-45 or WiFi, no USB\"",
+   "also": {
+    "source": "https://github.com/OneFinityCNC/onefinity-firmware/blob/44b85bad/src/py/bbctrl/__init__.py",
+    "says": "parser.add_argument('-p', '--port', default = 80, type = int, help = 'HTTP port')"
+   },
+   "note": "Easel's page is by Easel Software, Inc., not Onefinity"
+  }
+ ],
+ "probing": [
+  {
+   "product": "Onefinity 3-axis touch probe",
+   "kind": "XYZ touch plate",
+   "availability": "not known",
+   "source": "https://github.com/OneFinityCNC/onefinity-firmware/blob/v1.6.6/src/resources/onefinity_defaults.json",
+   "says": "probe block defaults probe-xdim 53.975, probe-ydim 53.975, probe-zdim 15.4; tool-change macro \"M0 M6 (MSG, Change tool and attach probe)\" (recorded in docs/machines/onefinity-woodworker/SOURCES.md)",
+   "reason": "the controller ships set up for a 53.975 mm probe block, but whether the block comes with the machine is only on onefinitycnc.com, which refuses automated reads (403)"
+  },
+  {
+   "product": "EAZY-Z Tool Setter",
+   "kind": "tool length setter",
+   "availability": "not known",
+   "source": "https://forum.onefinitycnc.com/t/35899",
+   "says": "an owner, 2025-10-20, quoting the product name: \"Eazy-Z Tool Setter (Elite Series Only Masso/Redline)\"",
+   "reason": "only owners' forum posts were reachable: the product name says Elite only, while another owner fitted one to the original controller with an adapter (https://forum.onefinitycnc.com/t/37071); onefinitycnc.com refuses automated reads (403)"
+  }
+ ],
  "configure": {
   "model": "Onefinity",
   "sub": "Original and Pro",

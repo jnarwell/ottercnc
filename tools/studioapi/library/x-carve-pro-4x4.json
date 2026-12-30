@@ -391,6 +391,31 @@
    "says": "The firmware's factory defaults; replace the template values. Nothing here is measured."
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1h (Inventables build 1.1h-XCPd)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://inventables.com/pages/x-carve-tech-specs",
+   "says": "\"Control Connectivity :USB\"",
+   "also": {
+    "source": "https://github.com/inventables/grbl-xcp",
+    "says": "\"Grbl 1.1h fork for the X-Carve Pro machine\" (quoted in the preset's sources)"
+   },
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "Z-probe",
+   "kind": "Z touch plate",
+   "availability": "in the box",
+   "source": "https://inventables.com/pages/x-carve-tech-specs",
+   "says": "\"What's in the box\" ... \"Dust control system - Dust shoe, Hose, Arm Z-probe\""
+  }
+ ],
  "configure": {
   "model": "X-Carve Pro",
   "sub": "Inventables",

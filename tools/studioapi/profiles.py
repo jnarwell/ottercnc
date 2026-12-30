@@ -8,6 +8,9 @@ Profile file (.studio-machine.json):
      "probe": {kind none|bitsetter|touch-plate, ...}?, "history": [profile history rows]?,
      "configuration": {model, from_id, choice, facts, read}? (studioapi/configure.py)}
 A library file may also carry "configure": its model's sizes, spindles and add-ons (configure.py).
+A library file also carries "connections" (how the machine links to a computer, and whether OtterCNC
+can use each link) and "probing" (its maker's tool setters and touch probes), every entry sourced
+(test_library_connections.py; docs/machines/CONNECTIONS.md).
 Bundle file (.studio-bundle.json): {"format": "studio-machine-bundle", "version": 1, "exported",
      "machines": [profile files], "tools": [the shop's tool library]}
 Importing validates the profile with learn.profile.validate_profile and never overwrites a machine:

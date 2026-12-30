@@ -112,7 +112,7 @@ export function installPalette(app) {
       ...(recent.length ? [{ head: 'Recent' }, ...recent.map(r => ({ label: r.title || r.name, sub: r.name, icon: 'job', run: () => app.openJob(r.name, r.title) }))] : []),
       { head: 'Edit' }, { cmd: 'studio.edit.undo' }, { cmd: 'studio.edit.redo' }, { cmd: 'studio.view.palette' },
       { head: 'View' }, { cmd: 'studio.view.browser' }, { cmd: 'studio.view.inspector' }, { cmd: 'studio.view.dock' },
-      { head: 'Help' }, { cmd: 'studio.help.shortcuts' },
+      { head: 'Help' }, { cmd: 'studio.help.shortcuts' }, { cmd: 'studio.help.report' },
     ], anchor);
   };
 }

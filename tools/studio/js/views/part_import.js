@@ -1,6 +1,8 @@
 // Geometry in, 2.5D draft out (the format POST /api/jobs/<job>/draft takes, studioapi/draft.py).
 // Pure functions, no DOM: tested in node (test/logic.test.mjs).
 
+import { featuresFromMesh } from './mesh_import.js';
+
 export const MATTERS = [
   ['fit', 'Fit', 'mates with another part: ±0.02 mm'],
   ['tolerance', 'Tolerance', 'a size that matters: ±0.05 mm, or twice what this machine holds if that is wider'],
@@ -214,7 +216,8 @@ export function hull(pts) {
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
-/** a mesh has no features: Studio uses its top-view footprint (convex hull) and its thickness, and says so.
+/** a flat part's mesh gives its outline, holes and pockets (mesh_import.js). Any other mesh has no features to read:
+ *  Studio uses its top-view footprint (convex hull) and its thickness, and says so.
  *  step: whether this copy opens STEP files (GET /api/studio/capabilities), so the note never points
  *  at a door the same screen says is shut (UX inventory G8) */
 export function draftFromMesh(mesh, { step = false } = {}) {
@@ -226,9 +229,27 @@ export function draftFromMesh(mesh, { step = false } = {}) {
   const x0 = Math.min(...hl.map(p => p[0])), y0 = Math.min(...hl.map(p => p[1]));
   const th = r4(z1 - z0);
   if (!(th > 0)) throw new Error('the mesh is flat (no thickness)');
+  const got = featuresFromMesh(v);
+  if (got) return draftFromFeatures(got, th);
   return { draft: { thickness: th, outline: { polygon: hl.map(p => [r4(p[0] - x0), r4(p[1] - y0)]) } },
     notes: [stlNote(step)] };
 }
+function draftFromFeatures(got, th) {
+  const o = got.outline.pts, x0 = Math.min(...o.map(p => p[0])), y0 = Math.min(...o.map(p => p[1]));
+  const mv = ps => ps.map(p => [r4(p[0] - x0), r4(p[1] - y0)]);
+  const draft = { thickness: th, outline: { polygon: mv(o) }, holes: [], pockets: [] };
+  for (const f of got.feats) {
+    const c = f.islands.length ? null : asCircle(f.pts), depth = f.through ? th : r4(f.depth);
+    if (c) draft.holes.push({ x: r4(c.cx - x0), y: r4(c.cy - y0), dia: Math.round(c.dia * 1e3) / 1e3, ...(f.through ? {} : { depth }) });
+    else draft.pockets.push({ polygon: mv(f.pts), depth, ...(f.islands.length ? { islands: f.islands.map(i => mv(i.pts)) } : {}) });
+  }
+  const n = draft.holes.length, m = draft.pockets.length;
+  const notes = [`read from the mesh: the outline${n ? `, ${plural(n, 'hole', 'holes')}` : ''}${m ? `, ${plural(m, 'pocket', 'pockets')}` : ''}. Check the sizes: a mesh's curves are short flats`];
+  if (got.turned) notes.push('turned over, so its pockets face up');
+  if (!got.exact) notes.push(`${(got.off * 100).toFixed(1)} % of its shape did not come in (chamfers, rounded or sloped faces): those are not cut`);
+  return { draft, notes };
+}
+
 /** the name a job takes from the part imported into it, or null to keep its name: only a job still
  *  called by its default ("Job 3") is renamed, from the STEP product name the server read, else the
  *  file name without its extension ("haas_bracket.step" -> "haas bracket") */
@@ -240,8 +261,8 @@ export function jobNameFrom(current, partName, fileName) {
 }
 
 export function stlNote(step) {
-  return step ? 'an STL is a mesh, so only its outline and thickness came in: import the STEP file to get its holes and pockets'
-    : 'an STL is a mesh, so only its outline and thickness came in: import a DXF or SVG of the top face to get its holes and pockets';
+  return step ? 'this STL has sloped or curved faces, so only its outline (with any inward corners filled) and thickness came in: import the STEP file to get its holes and pockets'
+    : 'this STL has sloped or curved faces, so only its outline (with any inward corners filled) and thickness came in: import a DXF or SVG of the top face to get its holes and pockets';
 }
 
 /** what an imported hole was taken for ("M6 clearance, normal fit, ISO 273"), so the person can change it */

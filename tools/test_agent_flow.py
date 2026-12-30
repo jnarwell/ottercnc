@@ -17,6 +17,8 @@ PLATE = {"thickness": 6, "material": "6061", "outline": {"rect": [40, 30]},
 @pytest.fixture
 def srv(tmp_path):
     with sim_app_server(tmp_path) as (port, app):
+        from studioapi import settings as S   # the person has added their machine: without one nothing is planned
+        S.update(app, {"machines": [{"id": "shapeoko-4xl", "name": "Shapeoko", "connection": {"kind": "profile-only"}}]})
         yield port, app
 
 
@@ -480,3 +482,28 @@ def test_a_haas_job_is_saved_setup_by_setup_through_the_card(haas_srv):
     # the control's tool table is the library for a Haas job, as the page asks for it
     code, sp = req(port, "GET", "/api/jobs/hplate/spec", agent=AGENT)
     assert code == 200 and all(t.startswith("T") for t in sp["tools"]), sp["tools"]
+
+
+def test_an_imported_program_is_walked_to_its_cut(srv):
+    """Real-Claude gate, 2026-12-30: with a G-code file loaded this said there was no job, and nothing could mark it checked."""
+    port, app = srv
+    text = "G21 G90\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F600\nG1 X10 F1200\nG1 Y10\nG0 Z5\n"
+    code, saved = req(port, "POST", "/api/studio/gcode", {"name": "square", "text": text}, agent=AGENT)
+    assert code == 200, saved
+    assert req(port, "POST", "/api/job/load", {"id": saved["id"]}, agent=AGENT)[0] == 200
+    out = nxt(port)
+    assert out["step"] == "cut" and out["next"]["tool"] == "studio_connect" and out["imported_program"] == saved["id"]
+    app.svc.connect(); app.svc.unlock(); app.svc.home()
+    assert nxt(port)["next"]["tool"] == "studio_set_work_zero"
+    app.svc.work_zero = {"X": -40.0, "Y": -40.0, "Z": -20.0}
+    out = nxt(port)
+    assert out["next"]["args"]["params"] == {"mode": "air"}, out["summary"]
+    app.jobs.start("air")
+    wait_for(lambda: not app.jobs.running())
+    out = nxt(port)
+    assert "I checked this program" in out["summary"] and not out["next"]
+    assert req(port, "POST", "/api/job/checked", {"by": "me"}, agent=AGENT)[0] == 403, "never the assistant's word"
+    assert req(port, "POST", "/api/job/checked", {"by": "Sam"})[0] == 200
+    out = nxt(port)
+    assert out["next"]["args"]["params"]["mode"] == "real", out["summary"]
+    assert nxt(port, "other")["step"] == "part", "a job asked for by name is still that job"

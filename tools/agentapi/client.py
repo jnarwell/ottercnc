@@ -90,6 +90,11 @@ def target_note(url: str) -> str:
                                   "`gserve.py --sim --port 8796` and pass --url http://localhost:8796" if live else ""))
 
 
+def _escaped(path: str) -> str:
+    """An id with a space or an accent in it still makes a valid address (an already escaped one is left alone)."""
+    return urllib.parse.quote(path, safe="/%?=&:@,;+$!*'()~")
+
+
 def is_live(url: str) -> bool:
     return (urllib.parse.urlsplit(url).port or 0) == LIVE_PORT
 
@@ -154,7 +159,7 @@ class Client:
     def _req(self, method: str, path: str, body=None, query: dict | None = None, timeout: float | None = None,
              _retry: bool = True) -> Reply:
         q = {k: v for k, v in (query or {}).items() if v is not None}
-        url = self.url + path + (("?" + urllib.parse.urlencode(q)) if q else "")
+        url = self.url + _escaped(path) + (("?" + urllib.parse.urlencode(q)) if q else "")
         data = None
         headers = {AGENT_HEADER: self.agent, "Accept": "application/json", **self._tok()}
         if method in ("POST", "PUT"):
@@ -195,7 +200,7 @@ class Client:
         return self._req("DELETE", path, timeout=timeout)
 
     def get_bytes(self, path: str) -> tuple[int, bytes, str]:
-        req = urllib.request.Request(self.url + path, headers={AGENT_HEADER: self.agent, **self._tok()})
+        req = urllib.request.Request(self.url + _escaped(path), headers={AGENT_HEADER: self.agent, **self._tok()})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 return r.status, r.read(), r.headers.get("Content-Type", "")

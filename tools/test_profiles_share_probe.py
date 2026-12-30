@@ -35,7 +35,7 @@ def test_templates_are_named_honestly(server):  # noqa: F811
         assert not _named_community(p), p["key"]
 
 
-SOURCE_KEYS = {"source", "sources", "url", "urls", "ref", "refs"}
+SOURCE_KEYS = {"source", "sources", "url", "urls", "ref", "refs", "says"}  # "says": the source's own words, quoted
 
 
 def _named_community(d, key: str = "") -> list[str]:

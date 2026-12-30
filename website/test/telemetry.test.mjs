@@ -63,7 +63,7 @@ test("unknown event kinds, unknown fields and names refuse the whole batch", asy
     [ev("intake", { answers: { role: "astronaut" } })],
     [ev("intake", { answers: { address: "1 Main St" } })],
     [ev("outcome", { machine: M, features: [{ what: "bore", geometry: [1, 2, 3] }] })],
-    [{ ...ev("usage", { name: "tab" }), ts: NOW + 10 * 86400000 }],
+    [{ ...ev("usage", { name: "tab" }), ts: Date.now() + 10 * 86400000 }],  // the endpoint reads the real clock, so a fixed date expires
   ]) {
     const r = await post(db, batch([...good().slice(0, 1), ...bad]));
     assert.equal(r.status, 400, JSON.stringify(bad));

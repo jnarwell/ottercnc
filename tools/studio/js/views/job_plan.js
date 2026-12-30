@@ -33,6 +33,13 @@ export function planStep(app, job) {
   async function plan() {
     if (job.lock()) return;
     lastWhy = '';
+    job.clearCards('plan:nomachine');
+    if (!app.mock && !app.hasMachine()) {   // it would be planned on the shipped example's measurements, as if they were theirs
+      lastWhy = 'no machine is added yet';
+      job.card({ key: 'plan:nomachine', kind: 'warn', title: 'Add a machine first', text: 'A plan is made for one machine: its reach, speeds and what was measured on it.',
+        actions: [{ label: 'Add a machine', kind: 'primary', icon: 'plus', run: () => app.openAddMachine() }] });
+      return;
+    }
     // a setup after the first is held by a fixture designed from the part as it is now (its
     // tolerances, the machine): design it again first, so the plan is made against the fixture
     // the setups are made again on the server from the part as it is now: a fixture designed from

@@ -224,7 +224,8 @@ class DraftHole(_Strict):
     y: float
     dia: float = Field(gt=0, le=500)
     depth: float | None = Field(None, gt=0, le=300, description="omit for through")
-    matters: Matters = "fit"
+    matters: Matters | None = Field(None, description="omit unless the person said how much this hole matters: "
+                                    "OtterCNC then picks the tightest class this machine holds")
 
 
 class DraftPocket(_Strict):
@@ -242,8 +243,9 @@ class DraftSlot(_Strict):
 
 class DraftText(_Strict):
     text: str = Field(min_length=1, max_length=200)
-    x: float
+    x: float = Field(description="left end of the letters' baseline, or the middle of the text with center")
     y: float
+    center: bool = Field(False, description="x, y is where the middle of the text goes")
     height: float = Field(ge=0.5, le=500, description="cap height, mm")
     depth: float = Field(0.3, gt=0, le=50)
 

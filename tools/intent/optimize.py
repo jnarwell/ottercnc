@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cam.ops import LINK_CLEAR, SLOPE, tab_step_max
+from cam.ops import LINK_CLEAR, SLOPE, slot_step_max, tab_step_max
 from cam.tools import SAFE_Z, TOOLS
 from intent import model as M
 from intent.profile import Profile, learn_test
@@ -226,6 +226,7 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
             tabs = f.options["tabs"] if f.kind == "profile" else None
             tab_max = (tab_step_max(f.region(), tool, int(tabs["count"]), float(tabs["width"]), f.options["side"] == "inside")
                        if tabs else math.inf)
+            slot_max = slot_step_max(f.geometry["a"], f.geometry["b"]) if f.kind == "slot" else math.inf
             fails = [
                 (np.full(n, reach is not None), reach or ""),
                 (over_pin, "pin: feed over the ceiling the model allows here"),
@@ -238,6 +239,7 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
                 (np.full(n, budget <= 0.0), f"tolerance: under the machine floor (step grid + lost motion = "
                                             f"+/-{floor:.3f} mm)"),
                 (AP > tab_max + 1e-9, "tabs: the ramp into each pass does not fit between the tabs at this step-down"),
+                (AP > slot_max + 1e-9, "slot: too short for the ramp into a pass at this step-down"),
                 (AP > chat_lim + 1e-9, "chatter: step-down past the measured onset"),
                 ((A > 0) & (apw > sf * M.a_lim(on, xw) + 1e-9), "chatter: finish pass past onset"),
                 (f_clear < fmin_c, "min chip: the edge would rub at this rpm"),

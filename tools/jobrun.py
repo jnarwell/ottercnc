@@ -27,7 +27,7 @@ import math
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -478,7 +478,8 @@ def list_jobs(root: Path) -> list[dict]:
         ok, head = dfm_status(d)
         rel = d.relative_to(root).parts
         out.append({"id": "/".join(rel), "name": "/".join(rel[1:]), "date": rel[0],
-                    "dfm_ok": ok, "dfm": head, "preview": (d / "preview.svg.png").is_file()})
+                    "dfm_ok": ok, "dfm": head, **({} if ok else {"dfm_errors": dfm_errors(d)}),
+                    **({"dfm_warnings": w} if (w := dfm_warnings(d)) else {}), "preview": (d / "preview.svg.png").is_file()})
     return out
 
 
@@ -497,6 +498,36 @@ def dfm_status(d: Path) -> tuple[bool, str]:
         except ValueError:
             ok = False
     return ok, head
+
+
+def dfm_errors(d: Path, most: int = 8) -> list[str]:
+    """Why the check failed: dfm.txt's ERROR lines (the first `most`), else what is missing."""
+    try:
+        text = (d / "dfm.txt").read_text()
+    except OSError:
+        return ["no dfm.txt: this program was never checked"]
+    errs = [ln.strip()[5:].strip() for ln in text.splitlines() if ln.strip().startswith("ERROR")]
+    more = len(errs) - most
+    return errs[:most] + ([f"and {more} more"] if more > 0 else []) or [
+        "imported G-code nobody has checked: after its air cut, a person presses I checked this program in Control > G-code file"
+        if imported(d) else "dfm.txt and job.json do not both say OK"]
+
+
+def imported(d: Path) -> bool:
+    """A G-code file from elsewhere (studioapi/gcode.py), which a person may say they checked."""
+    try:
+        return json.loads((d / "job.json").read_text()).get("source") == "imported"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def dfm_warnings(d: Path, most: int = 6) -> list[str]:
+    """dfm.txt's WARN lines: the check passed, and a person should still know these before cutting."""
+    try:
+        text = (d / "dfm.txt").read_text()
+    except OSError:
+        return []
+    return [ln.strip()[4:].strip() for ln in text.splitlines() if ln.strip().startswith("WARN")][:most]
 
 
 def job_dir(root: Path, job_id: str) -> Path:
@@ -597,8 +628,12 @@ class JobRunner:
     def not_calibrated(self) -> str:
         return self.calibration_fn() if self.calibration_fn is not None else ""
 
+    on_done = before_load = None   # cutrecord.install: the run goes into its job document
+
     def load(self, job_id: str) -> dict:
         self._idle_only()
+        if self.before_load is not None:
+            self.before_load()
         d = job_dir(self.root, job_id)
         nc = d / "job.nc"
         if nc.stat().st_size > MAX_JOB_BYTES:
@@ -1249,6 +1284,8 @@ class JobRunner:
                     and self.prog.get("covers_start", True)):  # the whole air path was traced (a resume alone is not)
                 self.air_done_key = key
             svc.note(f"JOB {mode.upper()} done in {time.time() - self.prog['t0']:.0f} s")
+            if key is not None and self.on_done is not None:
+                self.on_done()
         except Exception as exc:
             msg = "aborted by operator" if self._abort.is_set() else str(exc)
             w = self._where()  # the last MPos before anything moves again: for "resume at line"
@@ -1444,8 +1481,9 @@ class JobRunner:
         zero = dict(self.svc.work_zero)
         chk = self.check_summary()
         return {"loaded": True, "id": j.id, "segments": len(j.segs), "pauses": len(j.pauses),
-                "not_calibrated": self.not_calibrated(), "dfm_ok": j.dfm_ok, "dfm_text": j.dfm_text, "work_zero": zero, "air_mm": self.air_mm,
-                "stock": j.stock, "tool": j.tool,
+                "not_calibrated": self.not_calibrated(), "dfm_ok": j.dfm_ok, "dfm_text": j.dfm_text,
+                **({} if j.dfm_ok else {"dfm_errors": dfm_errors(j.dir)}), "work_zero": zero, "air_mm": self.air_mm,
+                "stock": j.stock, "tool": j.tool, "imported": imported(j.dir),
                 "check": chk, "lint": self.lint(), "running": self.running(), "progress": p or None,
                 "feed_ovr": self._ovr(), "held": bool(link and link.status and link.status.state == "Hold"),
                 "air_done": self.air_done(),
@@ -1466,6 +1504,28 @@ class JobRunner:
             return False
         zero = self._zero_key()
         return self.air_done_key in {(j.id, zero, self.air_mm, c, self.svc.epoch) for c in ((), self._comp_key())}
+
+    def mark_checked(self, who: str) -> dict:
+        """A person watched an imported program's air cut and says it is right: it may then cut. Only
+        G-code from elsewhere: a program OtterCNC planned and refused is planned again, never signed off."""
+        self._idle_only()
+        j, who = self.job, " ".join(str(who or "").split())[:80] or "a person"
+        if j is None:
+            raise JobRefused("no job loaded")
+        if not imported(j.dir):
+            raise JobRefused("only G-code from another program is checked by a person: plan this one again")
+        if not self.air_done():
+            raise JobRefused("run its air cut and watch it first")
+        if not j.dfm_ok:
+            head = f"{j.dir.name}: OK"
+            meta = json.loads((j.dir / "job.json").read_text())
+            when = time.strftime("%Y-%m-%dT%H:%M:%S")
+            (j.dir / "dfm.txt").write_text(f"{head}\n  note   imported G-code, checked by {who} after its air cut, {when} "
+                                           f"(not planned by OtterCNC)\n  segments {len(j.segs)}\n")
+            (j.dir / "job.json").write_text(json.dumps({**meta, "dfm_ok": True, "reviewed_by": who, "reviewed_at": when}, indent=1))
+            self.job = replace(j, dfm_ok=True, dfm_text=(j.dir / "dfm.txt").read_text())
+            self.svc.note(f"imported program checked by {who}: {j.id}")
+        return self.status()
 
     def _preview_key(self) -> tuple | None:
         if self.job is None or any(v is None for v in self.svc.work_zero.values()):

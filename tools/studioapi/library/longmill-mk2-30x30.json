@@ -391,6 +391,68 @@
    "says": "Sienci's deflection test of a 30x30 MK2: 0.057 mm (X) and 0.076 mm (Y) at 10 N"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1h (LongBoard, MK2 shipped March 2022 to May 2024)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-mk2-specs.md",
+   "says": "\"The LongBoard uses an Arduino Uno running grbl v1.1h powering four 4A TB6600 motor drivers.\"",
+   "also": {
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-assembly/lmk2-checks-and-first-moves.md",
+    "says": "\"connect your computer to the LongMill control box via the provided USB cable\""
+   },
+   "tried_on_real_machine": "no"
+  },
+  {
+   "transport": "usb-serial",
+   "detail": "USB-C, grblHAL (SuperLongBoard, standard on the MK2.5 from May 2024)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/safety.py",
+   "ottercnc_says": "connect_gate refuses a real board that prints a GrblHAL start-up line; no real grblHAL board has been tried (checked 2026-12-28)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-assembly/lm-unboxing.md",
+   "says": "\"MK2.5: if your machine shipped after May 2024, then you have the MK2.5. This now comes standard with the upgraded SuperLongBoard CNC controller\"",
+   "also": {
+    "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/superlongboard/slb-manual.md",
+    "says": "The SLB/SLB-EXT offers USB-C as well as Ethernet as a way to connect your CNC to your computer."
+   }
+  },
+  {
+   "transport": "network",
+   "detail": "Ethernet, grblHAL (SuperLongBoard only)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/controllers/transports.py",
+   "ottercnc_says": "\"Network transports for Grbl-family controllers (FluidNC, grblHAL networking plugin).\" No connection path uses them: only controllers/simserver.py imports this module (checked 2026-12-28)",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/superlongboard/slb-manual.md",
+   "says": "The SLB/SLB-EXT offers USB-C as well as Ethernet as a way to connect your CNC to your computer."
+  }
+ ],
+ "probing": [
+  {
+   "product": "Sienci Labs Touch Plate",
+   "kind": "XYZ touch plate",
+   "availability": "not known",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/lmmk2/lmk2-the-basics/lmk2-touch-plates.md",
+   "says": "\"The Sienci Labs Touch Plate is an excellent example of a touch plate that lets you find the corner of your material in all three axes automatically.\" (links https://sienci.com/product/touch-plate/)",
+   "reason": "the repo's MK2 unboxing article lists its box contents only in photos, so whether a kit includes the plate is not in text; sienci.com refuses automated reads (403)"
+  },
+  {
+   "product": "AutoZero Touch Plate",
+   "kind": "XYZ touch plate",
+   "availability": "optional extra",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-autozero.md",
+   "says": "\"All Sienci Labs machines are compatible with the AutoZero Touch Plate.\" \"Each order for the AutoZero Touch Plate comes with: The touch plate itself\""
+  },
+  {
+   "product": "Tool Length Sensor (TLS)",
+   "kind": "tool length setter",
+   "availability": "optional extra",
+   "source": "https://github.com/Sienci-Labs/Resources/blob/fe4623bcdc3176e4764618179c1685836ec0a4b0/addons/addons-common/addons-tls.md",
+   "says": "\"### LongMill and other CNCs\" \"screw it into the wasteboard\"; \"you must have limit switches installed on your machine in order to use the TLS\""
+  }
+ ],
  "configure": {
   "model": "LongMill MK2",
   "sub": "Sienci",

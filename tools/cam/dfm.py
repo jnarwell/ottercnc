@@ -160,7 +160,9 @@ def check(job, progress=None, below_mm: float = 0.3, under: str = "the spoilboar
             if off:
                 r.err(f"{op.name}: {off} cutting samples reach past the stock edge")
         if kind == "profile" and not out.buffer(1e-6).contains(op.meta["part"].buffer(op.tool.dia)):
-            r.warnings.append(f"{op.name}: the cutter runs past the stock edge (clamps?)")
+            r.warnings.append(f"{op.name}: the cutter runs past the stock edge (clamps?)" + (
+                f"; tabs there hold on to nothing, so the part can come loose: use stock at least {op.tool.dia + 5:.0f} mm "
+                "bigger on every side" if op.meta.get("tabs") else ""))
         if -zmin > op.tool.flute_len:
             r.err(f"{op.name}: depth {-zmin:.2f} mm deeper than the flutes ({op.tool.flute_len} mm)")
         if -zmin > st.z + below_mm + 1e-6:

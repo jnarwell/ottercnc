@@ -170,6 +170,7 @@ def test_install_and_run_with_stand_ins(srv, tmp_path, monkeypatch):
     assert code == 200, out
     folder = tmp_path / "data" / "assistant"
     assert b"FAKE-CLAUDE in" in ws.read_until(b"FAKE-CLAUDE in")
+    assert b"trust this folder" in ws.buf   # said once, before Claude Code's own question
     assert str(folder).encode() in ws.buf
     mcp = json.loads((folder / ".mcp.json").read_text())["mcpServers"]["ottercnc"]
     assert mcp["env"]["STUDIO_AGENT"] == "Claude Code"

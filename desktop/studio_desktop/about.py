@@ -11,7 +11,11 @@ VERSION_FILE = "version.json"  # written by build.sh: {"version", "build", "comm
 THIRD_PARTY = ("Includes Python (PSF-2.0), PyObjC (MIT), NumPy (BSD-3-Clause), OpenCV (Apache-2.0), "
                "Shapely and GEOS (BSD-3-Clause, LGPL-2.1), pyserial (BSD-3-Clause), sounddevice and "
                "PortAudio (MIT), fontTools (MIT), svgelements (MIT), MCP SDK (MIT), pydantic (MIT), "
-               "three.js (MIT) and the PyInstaller bootloader (GPL-2.0 with its exception).")
+               "three.js (MIT) and the PyInstaller bootloader (GPL-2.0 with its exception).\n\n"
+               # CC BY-SA asks for the credit, the licence and that changes were made (release/legal/LICENSING.md)
+               "The 3D models of the LongMill MK2 and AltMill (Sienci Labs) and the original X-Carve "
+               "(Inventables) are adapted, with changes, from their makers' published designs, "
+               "CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0). The makers do not endorse OtterCNC.")
 COPYRIGHT = "Jamie Marwell and contributors. GPL-3.0-or-later (app), Apache-2.0 (formats, adapters, agent API)."
 
 

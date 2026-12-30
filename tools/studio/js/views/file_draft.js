@@ -21,11 +21,8 @@ export const looksInches = draft => Math.max(...meshSize(draft)) < 25.4;
 
 /** STL bytes -> {draft, notes}; inches: scale by 25.4 (the person said it was drawn in inches) */
 export function draftFromSTL(buf, { step = false, inches = false } = {}) {
-  let { draft, notes } = draftFromMesh(parseSTL(buf), { step });
-  if (inches) {
-    const k = 25.4;
-    draft = { ...draft, thickness: +(draft.thickness * k).toFixed(4), outline: { polygon: draft.outline.polygon.map(([x, y]) => [+(x * k).toFixed(4), +(y * k).toFixed(4)]) } };
-    notes = [...notes, 'read in inches'];
-  }
-  return { draft, notes };
+  const mesh = parseSTL(buf);
+  if (!inches) return draftFromMesh(mesh, { step });
+  const { draft, notes } = draftFromMesh({ ...mesh, verts: mesh.verts.map(v => v * 25.4) }, { step });
+  return { draft, notes: [...notes, 'read in inches'] };
 }

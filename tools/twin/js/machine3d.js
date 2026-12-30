@@ -65,6 +65,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // Merge static hardware separately for each moving frame, for both renderers.
 export function batch(parent) {
+  // the assembly check (twin/qa/assembly.mjs) needs each part as its own mesh
+  if (globalThis.__otterNoBatch) return;
   const sets = new Map();
   for (const part of parent.children.slice()) {
     if (!part.isMesh || part.material.map || part.material.transparent || part.userData.solo) continue;

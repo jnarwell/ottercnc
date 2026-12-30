@@ -391,6 +391,37 @@
    "says": "lead screws (X and Y ACME T10, Z ACME T8, all 4 mm lead), motors, spindle: user manual V3.0 p.3; every sim value carries its own source (docs/machines/genmitsu-4040-pro/SOURCES.md)"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB (CH340 serial), Grbl 1.1h (SainSmart 32-bit board)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page",
+   "says": "\"Install the CH341SER driver so your computer can talk to the controller board\"; \"Connect over USB, power on, and check that every axis moves in the right direction.\"",
+   "tried_on_real_machine": "no"
+  },
+  {
+   "transport": "other",
+   "detail": "Offline controller (runs a job without a computer)",
+   "ottercnc": "not supported by OtterCNC",
+   "ottercnc_source": "tools/studio/js/flows/machine.js",
+   "ottercnc_says": "connectOptions offers USB (Grbl family), LinuxCNC through studio-bridge, a Haas by IP address, and the simulator; nothing else",
+   "source": "https://docs.sainsmart.com/article/oq9mdxodpe-genmitsu-4040-pro-resource-page",
+   "says": "\"You can also run jobs from the offline controller.\""
+  }
+ ],
+ "probing": [
+  {
+   "product": "Z-Probe (LED)",
+   "kind": "Z touch plate",
+   "availability": "in the box",
+   "source": "docs/machines/genmitsu-4040-pro/SOURCES.md",
+   "says": "\"Z-Probe (Led)\" in the product page's 4040-PRO column (https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting)",
+   "note": "a line in the product page's spec column, recorded in the repo when it was read; sainsmart.com now refuses automated reads (403) and the 4040-PRO manual PDF has no extractable text"
+  }
+ ],
  "configure": {
   "model": "Genmitsu 4040-PRO",
   "sub": "SainSmart",

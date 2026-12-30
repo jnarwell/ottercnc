@@ -26,6 +26,7 @@ import { loadTools, loadMaterials, setJobDefaults } from './ws/doc.js';
 import { controlWorkspace } from './ws/control.js';
 import { machinesView } from './views/machines.js';
 import { jobView } from './views/job.js';
+import { openReport } from './views/report.js';
 import { lockedView } from './views/locked.js';
 import { openFirstRun, openAddMachine, openConfigure } from './views/firstrun.js';
 import { openGetMore } from './views/getmore.js';
@@ -283,6 +284,7 @@ export async function start({ mock }) {
     { id: 'studio.help.firstrun', label: 'First-time setup…', icon: 'wizard', run: () => openFirstRun(app) },
     { id: 'studio.view.settings', label: 'Settings…', icon: 'gear', key: 'Ctrl+,', tip: 'Units, theme, assistant, setup answers, data sharing', run: () => openSettings(app) },
     { id: 'studio.view.terminal', label: 'Claude', icon: 'agent', key: 'Ctrl+`', tip: 'Your own Claude Code, connected to OtterCNC', run: () => app.openTerminal() },
+    { id: 'studio.help.report', label: 'Report a problem…', icon: 'warning', tip: 'What happened, as text you read before you send it', run: () => openReport(app) },
     { id: 'studio.help.assistant', label: 'AI assistant…', icon: 'agent', tip: 'Off / On, and how to connect your own assistant (MCP)', run: () => openAssistant(app) },
   );
 
@@ -467,6 +469,15 @@ export async function start({ mock }) {
   pollFixtures().catch(e => console.error('fixtures poll stopped', e));
   pollApprovals();
   setInterval(pollApprovals, APPROVALS_MS);
+  // an assistant that connects or plans on the simulator adds its machine on the server: until there is one, ask.
+  // Control is entered again only when this finds it: never under a held jog button.
+  if (!mock) {
+    const noMachine = setInterval(async () => {
+      if (app.hasMachine()) { clearInterval(noMachine); return; }
+      await app.reloadSettings();
+      if (app.hasMachine() && getState().tabs.active === 'control') app.reenter();
+    }, 2000);
+  }
   refreshPositions();
   get('/api/demos').then(r => { if (r.ok) set({ demos: normDemos(r.data) }); });
   app.track('app_open');

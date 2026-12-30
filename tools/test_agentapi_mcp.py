@@ -76,6 +76,11 @@ def test_mcp_lists_tools_and_reads(sim_server):
             r = await c.call_tool("studio_learn_state", {})
             ls = json.loads(_text(r))
             assert "params" in ls["profile"] and "homed" in ls["observations"]
+            assert len(_text(r)) < 60_000 and all("setup" not in t for t in ls["catalog"]["tests"])
+            r = await c.call_tool("studio_learn_state", {"test_id": "controller-settings"})
+            assert json.loads(_text(r))["test"]["setup"]
+            r = await c.call_tool("studio_intent_task", {"task_id": ""})
+            assert r.is_error and "which task" in _text(r)
             r = await c.call_tool("studio_learn_session", {"action": "start", "test_id": "controller-settings"})
             assert json.loads(_text(r))["test_id"] == "controller-settings"
             r = await c.call_tool("studio_learn_session", {"action": "abort", "reason": "test"})

@@ -484,3 +484,43 @@ def test_studio_nested_jobs_are_listed(tmp_path):
     ids = {j["id"] for j in list_jobs(tmp_path)}
     assert ids == {"2026-12-20/plate", "2026-12-20/bracket/t201"}
     assert job_dir(tmp_path, "2026-12-20/bracket/t201").name == "t201"
+
+
+# ------------------------------------------------------------ imported G-code: a person's word, after its air cut
+def test_imported_program_cuts_only_after_a_person_checked_its_air_cut(sim_svc, tmp_path):
+    jid = write_job(tmp_path / "jobs", "mine", job_text(zigzag(4)))
+    d = tmp_path / "jobs" / jid
+    (d / "dfm.txt").write_text("mine: NOT OK\n  note   imported\n")
+    (d / "job.json").write_text(json.dumps({"name": "mine", "source": "imported", "dfm_ok": False}))
+    r = JobRunner(sim_svc, tmp_path / "jobs")
+    sim_svc.connect()
+    sim_svc.unlock()
+    sim_svc.home()
+    sim_svc.work_zero = {"X": -20.0, "Y": -20.0, "Z": -20.0}
+    r.load(jid)
+    assert r.status()["imported"] is True and "I checked this program" in r.status()["dfm_errors"][0]
+    with pytest.raises(JobRefused, match="air cut"):
+        r.mark_checked("Sam")
+    r.start("air")
+    assert wait_for(lambda: finished(r)) and r.prog["state"] == "done"
+    with pytest.raises(JobRefused, match="DFM"):
+        r.start("real", confirm=True)
+    assert r.mark_checked("Sam")["dfm_ok"] is True
+    assert r.air_done(), "checking it does not undo its air cut"
+    assert json.loads((d / "job.json").read_text())["reviewed_by"] == "Sam"
+    r.load(jid)
+    assert r.status()["dfm_ok"] is True, "kept on disk"
+
+
+def test_a_program_otterCNC_planned_and_refused_is_never_signed_off(sim_svc, tmp_path):
+    jid = write_job(tmp_path / "jobs", "planned", job_text(zigzag(4)))
+    d = tmp_path / "jobs" / jid
+    (d / "dfm.txt").write_text("planned: NOT OK\n  ERROR  plunges straight down\n")
+    r = JobRunner(sim_svc, tmp_path / "jobs")
+    sim_svc.connect()
+    sim_svc.unlock()
+    sim_svc.home()
+    sim_svc.work_zero = {"X": -20.0, "Y": -20.0, "Z": -20.0}
+    r.load(jid)
+    with pytest.raises(JobRefused, match="plan this one again"):
+        r.mark_checked("Sam")

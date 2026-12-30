@@ -29,7 +29,7 @@ import copy
 import math
 import datetime as dt
 
-from .draft import DraftError, _num, _poly, _pt, feature, off_part, plannable
+from .draft import DraftError, _num, _poly, _pt, centred, feature, off_part, plannable
 
 KINDS = ("hole", "pocket", "slot", "profile", "text")
 MATTERS = {"fit": (0.02, "machined"), "tolerance": (0.05, "machined"), "cosmetic": (0.2, "smooth"),
@@ -128,6 +128,8 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         raise DraftError("text.style: engrave or vcarve")
     g = {"text": s, "cap_height": hh, "x": x, "y": y, "font": _font(b.get("font", "sans")),
          **({"angle": 90} if style == "vcarve" else {})}
+    if b.get("center"):
+        g = centred(g)
     dep = _depth(doc, b.get("depth", 0.3 if style == "engrave" else 2.0))
     return feature(style, name or f"Text {s[:20]}", g, dep, "cosmetic", by)
 
@@ -171,6 +173,10 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
             g["cap_height"] = _num(b["height"], "text height", 0.5, 500, True)
         if "font" in b:
             g["font"] = _font(b["font"])
+        if b.get("center"):
+            if "x" not in b or "y" not in b:
+                raise DraftError("center: give x and y, where the middle of the text goes")
+            g = centred(g)
     if "rect" in b:
         if "rect" not in g and "polygon" not in g:
             raise DraftError(f"{f['name']} has no rectangle to resize")

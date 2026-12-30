@@ -313,8 +313,9 @@ class SerialTransport:
         self.s.close()
 
 
-# What the Shapeoko 4 XL's controller reports for $$ (the 2026-12-13 dump: steps/mm, max rate
-# mm/min, acceleration mm/s^2, travel mm). FakeGrbl answers $$ with these unless told otherwise.
+# FakeGrbl's $$ answer unless told otherwise. Steps/mm, max rate (mm/min) and acceleration (mm/s^2) are
+# the Shapeoko 4 XL's own (the 2026-12-13 dump). Travel ($130-$132, mm) is NOT the controller's: it is
+# Carbide Motion's profile for that machine (865 / 456 / 95, 2026-12-17); the dump says 845 / 850 / 95.
 SHAPEOKO_SETTINGS = {100: 40.0, 101: 40.0, 102: 200.0, 110: 10000.0, 111: 10000.0, 112: 1000.0,
                      120: 500.0, 121: 500.0, 122: 270.0, 130: 865.0, 131: 456.0, 132: 95.0}
 

@@ -107,8 +107,13 @@ def run(job_dir: Path, mode: str = "air", speed: float = 1.0, zero: dict | None 
             t0, c0 = time.monotonic(), clock()
             r.start(mode, confirm=True, comp=comp)
             limit = timeout_s or max(120.0, 4 * est / speed)
+            pauses: list[str] = []
             while r.running() and time.monotonic() - t0 < limit and (
                     max_lines is None or (r.prog.get("n") or 0) < max_lines):
+                # an M0 (router dial, tool change) waits for a person's Continue; nobody is at a simulated machine
+                if r.prog.get("state") == "paused" and not r._continue.is_set():
+                    pauses.append(str(r.prog.get("pause")))
+                    r.continue_()
                 if on_tick:
                     on_tick(r, svc, sims[0])
                 time.sleep(0.05)
@@ -124,6 +129,7 @@ def run(job_dir: Path, mode: str = "air", speed: float = 1.0, zero: dict | None 
                 "state": r.prog.get("state"), "error": r.prog.get("error"),
                 "tripped": svc.wd.tripped if svc.wd else None,
                 "sent": r.prog.get("n"), "N": r.prog.get("N"),
+                "pauses": pauses,  # where a real run stops and waits for the person
                 "wall_s": round(wall, 1), "sim_s": round(sim_s, 1),
                 "lines_per_s_wall": round((r.prog.get("n") or 0) / wall, 1),
                 "est_s_runner": round(est), "cycle_min_job": meta.get("cycle_min"),

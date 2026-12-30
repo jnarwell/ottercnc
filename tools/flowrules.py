@@ -82,7 +82,7 @@ GATE_TEXT = {
     "unhomed": "The machine is not homed, so the travel limits and keep-out zones are not known and not enforced.",
     "air_check": "The air path does not pass the pre-check: {detail}.",
     "not_previewed": "Nobody has played this program's path preview through to its end at this work zero.",
-    "unchecked_program": "This program was not planned or checked in OtterCNC, so it may only air cut.",
+    "unchecked_program": "This program was not planned or checked in OtterCNC, so it may only air cut. If it is imported G-code, a person watches its air cut, then presses I checked this program in Control > G-code file.",
     "real_check": "The real path does not pass the pre-check: {detail}.",
     "no_air_cut": "There is no air cut of this program at this work zero yet (a STOP, re-arm, re-home or zero change resets it).",
     "router_tick": "A person must confirm that the router is on at speed and the stock is clamped.",
@@ -161,6 +161,25 @@ def cut_all_done(job: dict | None) -> bool:
     if len(lst) <= 1 and cut.get("done") and (not cut.get("job_id") or not lst or cut.get("job_id") == lst[0]):
         return True
     return bool(lst) and len(programs_cut(job)) == len(lst)
+
+
+def after_run(job: dict | None, js: dict | None, now: str) -> dict | None:
+    """The job with what the loaded program's run did recorded in it (job.js recordRun), or None when nothing
+    changes. The real cut of every program written since the last change is the cut: Setup and Cut are done then,
+    not "redo", unless the plan itself is stale (the programs are an older part's)."""
+    nxt = cut_from_run(job, js, now)
+    if nxt is None:
+        return None
+    prev, after = (job or {}).get("cut") or {}, {**(job or {}), "cut": nxt}
+    new_real = bool(nxt.get("real_done")) and not (prev.get("job_id") == nxt.get("job_id") and prev.get("real_done"))
+    stale = list(after.get("stale") or [])
+    if new_real and cut_all_done(after) and "plan" not in stale:
+        after["stale"] = [x for x in stale if x not in ("setup", "cut")]
+    lst = programs_of(after)
+    what = "air cut done" if not new_real else (
+        f"real cut done: program {lst.index(nxt['job_id']) + 1} of {len(lst)}" if len(lst) > 1 and nxt["job_id"] in lst else "real cut done")
+    after["log"] = [*(after.get("log") or []), {"step": "cut", "text": what, "at": now}][-200:]
+    return after
 
 
 def written_for_other_plan(j: dict | None) -> bool:

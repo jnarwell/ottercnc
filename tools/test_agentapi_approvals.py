@@ -29,7 +29,8 @@ NOT_FOR_AGENTS = [("/api/job/macro", {"name": "probe"}), ("/api/disconnect", {})
                   ("/api/job/heightmap", {"map": None}), ("/api/motion/feed", {"pct": 150}),
                   ("/api/dial/zero", {}), ("/api/some/route/added/later", {})]
 HUMAN_ONLY = [("/api/jog/hold", {"axis": "X", "dir": 1, "feed": 100}), ("/api/rearm", {}),
-              ("/api/suite/run", {"suite": "x", "setup": "Y-"}), ("/api/gauge/run", {}), ("/api/prompt", {"value": 1})]
+              ("/api/suite/run", {"suite": "x", "setup": "Y-"}), ("/api/gauge/run", {}), ("/api/prompt", {"value": 1}),
+              ("/api/job/checked", {"by": "me"})]
 
 
 def test_agent_motion_routes_refused_without_approval(server):

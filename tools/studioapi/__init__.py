@@ -14,6 +14,7 @@ gate() first (the AI assistant switch and pairing token for agent requests), the
   POST /api/assistant/install                  add OtterCNC to Claude Desktop's MCP servers (person only)
   POST /api/desktop/machine {machine}          ask the app to restart on the other machine (person only)
   POST /api/desktop/pick-folder {start?}       the app's native folder chooser (person only): {path}, null if cancelled
+  POST /api/report {said, job?, part?}         a problem report as text and a GitHub link (person only; sends nothing)
   GET  /api/desktop/updates                    this build's version and the update switch (person only)
   POST /api/desktop/updates/check              the app's "Check for Updates" (person only): {result, version?, text?}
   POST /api/desktop/updates/auto {on}          the "Check for Updates at Launch" switch (person only)
@@ -211,6 +212,8 @@ class Router:
                                         "copy the setup again")
                 h._json(401, {"error": f"{why} (in OtterCNC: Settings > AI assistant)", "assistant": "token"})
                 return True
+        if self.sim and (path.startswith("/api/learn/") or path == "/api/connect"):
+            self.no_machine()   # measuring or connecting a simulator nobody has added yet: as for a plan (else Control stays hidden)
         hint = None
         for pre in ("/api/cam/docs/", "/api/guide/", "/api/jobs/"):
             if path.startswith(pre):
@@ -392,6 +395,11 @@ class Router:
                     h._json(200, t.status())
             except TerminalError as exc:
                 h._json(409, {"error": str(exc)})
+        elif path == "/api/report":   # text only: nothing is sent (studioapi/report.py)
+            if agent:
+                return self._human(h, "a problem report is the person's to read and send")
+            from . import report
+            h._json(200, report.build(app, self.activity, str(b.get("said") or ""), b.get("job"), b.get("part") is True))
         elif path == "/api/assistant/token":
             if agent:
                 return self._human(h, "only a person makes a new pairing token")
@@ -942,9 +950,22 @@ class Router:
             P.apply_update(mid, new, {"event": "seeded from the server's machine model", "file": name},
                            "studio", self.mroot)
 
+    def no_machine(self) -> str | None:
+        """Why nothing can be planned yet, or None. With no machine added, a plan used the shipped example's
+        numbers, measured on its owner's machine, as if they were the person's. On a simulator the simulated
+        machine is added (Control's Use the simulator), which starts it from typical values; a real one is the
+        person's to add."""
+        if S.load(self.app).get("machines"):
+            return None
+        if self.sim:
+            self.add_machine({"from": "this-server"})
+            return None
+        return ("no machine is added in OtterCNC, so nothing can be planned: the person adds theirs first "
+                "(Machines > Add a machine)")
+
     def draft(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
         from intent import camdocs
-        from .draft import DraftError, apply
+        from .draft import DraftError, apply, layout
         root = camdocs.root_for(self.app)
         created = False
         try:
@@ -952,6 +973,9 @@ class Router:
         except KeyError as exc:
             if b.get("new") is not True:
                 return 404, {"error": f"no job document {job!r}: pass new: true to start one ({str(exc).strip(chr(39))})"}
+            why = self.no_machine()
+            if why:
+                return 409, {"error": why}
             from .draft import blank_doc
             env = {"rev": 0, "doc": blank_doc(str(b.get("title") or job), S.default_machine(self.app),
                                               S.load(self.app).get("material"))}
@@ -973,7 +997,8 @@ class Router:
         feats = doc["setups"][0]["features"]
         if agent:
             self.guide.post(job, {"text": f"Drafted the part: {', '.join(f['name'] for f in feats)[:600]}"}, agent)
-        return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats], "t": time.time()}
+        return 200, {**r, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in feats],
+                     "layout": layout(doc["setups"][0]), "t": time.time()}
 
 
     def machine_kind(self, doc: dict) -> str:
@@ -998,6 +1023,9 @@ class Router:
         held equal to it by test_agent_flow.py), with the shop's tools that suit the material (toollib.for_material, the
         page's forMaterial). {spec, skipped, tools} or 409 with why it must be planned on the page."""
         from intent import camdocs, fixture as FX, toollib as TL
+        why = self.no_machine()
+        if why:
+            return 409, {"error": why}
         root = camdocs.root_for(self.app)
         try:
             env = camdocs.get(root, job)
@@ -1075,6 +1103,7 @@ class Router:
     def edit_feature(self, job: str, b: dict, agent: str | None) -> tuple[int, dict]:
         """One feature edit (studioapi.features) on the server's job document."""
         from intent import camdocs
+        from .draft import layout
         from .features import FeatureError, apply
         root = camdocs.root_for(self.app)
         try:
@@ -1095,7 +1124,8 @@ class Router:
             self.guide.post(job, {"text": f"{edit.get('op', 'edit').capitalize()}: {what}"[:600]}, agent)
         key = "job" if edit.get("op") == "job" else "feature"
         return 200, {**r, key: changed, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]}
-                                                     for f in doc["setups"][0]["features"]]}
+                                                     for f in doc["setups"][0]["features"]],
+                     "layout": layout(doc["setups"][0])}
 
 
 def mcp_launch(url: str | None, token: str | None) -> dict:

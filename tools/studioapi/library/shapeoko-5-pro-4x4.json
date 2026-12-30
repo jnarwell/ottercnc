@@ -391,6 +391,43 @@
    "says": "'The current grbl that runs on the Shapeoko 5, collected directly from Carbide3d at request': Grbl 1.1h build 20190830, CPU_MAP_ATMEGA328P, DEFAULTS_SHAPEOKO, ENABLE_DUAL_AXIS on Y, USE_LINE_NUMBERS; on the wire a 5 Pro 4x4 answers 'Grbl 1.1h ['$' for help]', $I '[VER:1.1h.20190830:]' '[OPT:VN2,14,128]' (Carbide 3D forum topic 65512, 2023-07-09)"
   }
  ],
+ "connections": [
+  {
+   "transport": "usb-serial",
+   "detail": "USB, Grbl 1.1h (Carbide 3D build)",
+   "ottercnc": "supported",
+   "ottercnc_source": "tools/studioapi/discover.py",
+   "ottercnc_says": "parse_info: \"Firmware family and version from what a Grbl-family controller printed.\" (fluidnc, grblhal, grbl11)",
+   "source": "https://carbide3d.com/blog/introducing-shapeoko-5-pro/",
+   "says": "\"We've optically isolated the USB and all inputs and outputs to prevent ESD problems.\"",
+   "also": {
+    "source": "https://github.com/J-eremy/grbl-shapeoko-5",
+    "says": "\"The current grbl that runs on the Shapeoko 5, collected directly from Carbide3d at request\" (quoted in the preset's sources)"
+   },
+   "tried_on_real_machine": "no"
+  }
+ ],
+ "probing": [
+  {
+   "product": "Shapeoko 5 Pro BitSetter",
+   "kind": "tool length setter",
+   "availability": "in the box",
+   "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
+   "says": "\"What's included with Shapeoko 5 Pro: Shapeoko 5 Pro T-slot Hybrid Table Shapeoko 5 Pro BitSetter Carbide Motion control software\""
+  },
+  {
+   "product": "BitZero V2",
+   "kind": "XYZ touch plate",
+   "availability": "optional extra",
+   "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf",
+   "says": "\"BitZero V2 for Shapeoko Setup and User Guide\"; \"The BitZero V2 is the update to our original BitZero touch probe for setting zero location on your stock material. Use the BitZero V2 to find your X-, Y-, and Z-zero position\"",
+   "also": {
+    "source": "https://carbide3d.com/blog/introducing-shapeoko-5-pro/",
+    "says": "\"there's now a plug on the front of the machine for BitZero\""
+   },
+   "note": "not in the specs page's \"What's included\" list"
+  }
+ ],
  "configure": {
   "model": "Shapeoko 5 Pro",
   "sub": "Carbide 3D",
@@ -613,7 +650,7 @@
        {
         "what": "optional",
         "value": "BitZero V2",
-        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero is an optional accessory ... compatible with all Shapeoko machines'"
+        "source": "https://guides.carbide3d.com/files/pdf/BitZero_V2_Shapeoko.pdf 'BitZero V2 for Shapeoko'; 'The instructions in this document apply to the following versions of the Carbide Motion boards shipped with Shapeoko machines'"
        }
       ]
      },

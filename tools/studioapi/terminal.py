@@ -76,10 +76,40 @@ the app the person is looking at, and the app follows what you do on screen.
   never claim it for them. Air cut first, at this work zero, every time.
 - Coordinates are the machine's own (MPos from homing; on a Grbl router every axis is negative)
   unless a tool takes frame='work'.
+- When the person names a part file, pass its full path to the import tool (`studio_step_import`,
+  `studio_part_import`, `studio_gcode_import`). Never read or retype the file yourself.
+- To wait for a simulation, a run or an approval, use `studio_wait`. Never sleep or poll in a shell.
+- A program whose check says NOT OK will not cut. Read `check_errors`, change what they name, and tell
+  the person in plain words. Do not plan the same thing again and hope.
+- Leave a hole's `matters` out unless the person said how much it matters.
+- On a simulator (`studio_machines` or the machine's name says so), say once that nothing real moves, then
+  take the person through the whole job there, the simulated real cut included: it is how they learn it.
+- Before a real cut, tell the person which cutter goes in and the router speed or dial the plan uses.
 - Numbers you were not given (a measured size, a tool's real diameter) come from the person.
 - When the person is in a setup on screen, `studio_setup_status` says where and `studio_setup_act`
   helps them through it; they confirm every page before the machine moves or cuts.
 """
+
+
+# OtterCNC's tools Claude Code may use without asking each time, one by one (never a wildcard: a tool added later
+# asks until it is put on a list here). They read, plan, draft and simulate, or stop the machine (always the safe
+# direction). Nothing here can move it, reset it or change where it cuts.
+QUIET_TOOLS = """
+studio_approval_status studio_cam_doc_get studio_cam_doc_put studio_cam_docs studio_camera_snapshot
+studio_capabilities studio_demos studio_draft_part studio_edit_feature studio_fixtures studio_gcode_import
+studio_get_more studio_guide_post studio_guide_read studio_haas studio_hold studio_intent_emit
+studio_intent_optimize studio_intent_solve studio_intent_task studio_job_check studio_job_path studio_jobs
+studio_learn_session studio_learn_state studio_list_approvals studio_load_job studio_machine_model
+studio_machine_page studio_machines studio_materials studio_mdi studio_next_step studio_part_check
+studio_part_import studio_plan_demo studio_plan_details studio_plan_job studio_plan_move studio_positions
+studio_positions_edit studio_preview_action studio_recordings studio_session_events studio_sessions
+studio_set_air_offset studio_setup_act studio_setup_help_requests studio_setup_status studio_simulate_job
+studio_simulation studio_sound studio_status studio_step_import studio_stop studio_stops studio_tool_library
+studio_tools studio_unload_job studio_wait studio_write_program
+""".split()
+# These still ask in Claude Code: they ask for motion or a change of setup (the person's approval card in OtterCNC
+# comes after), or reset the controller.
+ASKING_TOOLS = "studio_connect studio_request_change studio_request_motion studio_set_work_zero".split()
 
 
 class TerminalError(RuntimeError):
@@ -181,7 +211,35 @@ def write_workdir(launch: dict, folder: Path | None = None) -> Path:
         pass
     tmp.replace(mcp)
     (d / "CLAUDE.md").write_text(BRIEF)
+    _write_permissions(d / ".claude" / "settings.json")
     return d
+
+
+def _write_permissions(f: Path) -> None:
+    """This folder's Claude Code settings: this server and its quiet tools need no question each. Claude Code applies
+    them only once the person has said they trust the folder. What the person added here themselves is kept."""
+    try:
+        have = json.loads(f.read_text())
+        have = have if isinstance(have, dict) else {}
+    except (OSError, ValueError):
+        have = {}
+    perm = have.get("permissions") if isinstance(have.get("permissions"), dict) else {}
+    mine = [f"mcp__ottercnc__{t}" for t in QUIET_TOOLS]
+    allow = [x for x in perm.get("allow") or [] if x not in mine]
+    servers = [x for x in have.get("enabledMcpjsonServers") or [] if x != "ottercnc"]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({**have, "enabledMcpjsonServers": ["ottercnc", *servers],
+                             "permissions": {**perm, "allow": mine + allow}}, indent=2) + "\n")
+
+
+# Claude Code's first question about a new folder has "No, exit" picked, so Enter alone quits it
+TRUST_HINT = ("Claude Code will ask if you trust this folder. OtterCNC made it for Claude: it holds only OtterCNC's own "
+              "connection and notes. To go on, press the down arrow to Yes, then Enter.")
+
+
+def say(text: str) -> str:
+    """The shell line that prints `text`."""
+    return "Write-Host '" + text.replace("'", "''") + "'" if WIN else f"echo {shlex.quote(text)}"
 
 
 def run_line(what: str, folder: Path) -> str:
@@ -406,11 +464,12 @@ class Terminals:
                 raise TerminalError("Claude Code is not installed yet: press Install Claude Code first")
             if self.launch_fn is None:
                 raise TerminalError("this server cannot say how Claude Code reaches it")
+            first = not (workdir() / ".claude" / "settings.json").exists()
             folder = write_workdir(self.launch_fn())
         else:
-            folder = workdir()
+            first, folder = False, workdir()
         line = run_line(what, folder)
-        s = self.start(restart=True, argv=job_argv(line))
+        s = self.start(restart=True, argv=job_argv(f"{say(TRUST_HINT)}\n{line}" if first else line))
         s.job_until = time.time() + JOB_START_S
         s.typed_claude = what == "claude"
         return {**self.status(), "typed": line}

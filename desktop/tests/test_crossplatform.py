@@ -149,3 +149,11 @@ def test_every_shell_has_a_folder_chooser():
     src = {n: (DESK / "studio_desktop" / f"{n}.py").read_text() for n in ("shell_mac", "shell_web")}
     assert "def pick_folder(self, start: str, done)" in src["shell_mac"] and "setCanChooseDirectories_(True)" in src["shell_mac"]
     assert "def pick_folder(self, start: str, done)" in src["shell_web"] and "FileDialog.FOLDER" in src["shell_web"]
+
+
+def test_the_packaged_python_reads_utf8_everywhere():
+    """Build 40's first Windows build died at the start on a curly quote in a machine file (cp1252).
+    The name is PyInstaller's own: "X utf8_mode=1" is ignored in silence. The smoke test checks the built app."""
+    from pathlib import Path
+    spec = (Path(__file__).resolve().parents[1] / "studio.spec").read_text(encoding="utf-8")
+    assert '("X utf8", None, "OPTION")' in spec

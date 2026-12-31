@@ -235,3 +235,22 @@ def test_connecting_a_simulator_nobody_added_opens_control(tmp_path, monkeypatch
         monkeypatch.setattr(type(app.studioapi), "sim", True)
         assert req(port, "POST", "/api/connect", {}, agent=AGENT)[0] == 200
         assert req(port, "GET", "/api/studio/settings", agent=AGENT)[1].get("machines")
+
+
+def test_plan_job_uses_only_the_cutters_the_person_has(tmp_path):
+    """"I only have a 1/4 inch": the plan could not be told, so it planned with cutters they do not own."""
+    from mcp.server.mcpserver.exceptions import ToolError
+    with sim_app_server(tmp_path) as (port, app):
+        from studioapi import settings as S
+        S.update(app, {"machines": [{"id": "shapeoko-4xl", "name": "Shapeoko", "connection": {"kind": "profile-only"}}]})
+        d = {"thickness": 6, "material": "mdf", "outline": {"rect": [60, 40]}}
+        assert req(port, "POST", "/api/jobs/c1/draft", {"draft": d, "new": True}, agent=AGENT)[0] == 200
+        m = build(Client(f"http://localhost:{port}"))
+        with pytest.raises(ToolError, match="not in the tool library: 9999"):
+            asyncio.run(m.call_tool("studio_plan_job", {"job": "c1", "cutters": ["9999"]}))
+        asyncio.run(m.call_tool("studio_plan_job", {"job": "c1", "cutters": ["102"]}))
+        doc = req(port, "GET", "/api/cam/docs/c1", agent=AGENT)[1]["doc"]
+        assert doc["job"]["plan"], "the plan is recorded"
+        from intent import api
+        used = {str(c["tool"]) for c in api.kept_plan(app, doc["job"]["plan"]["plan_id"])["choices"].values()}
+        assert used == {"102"}

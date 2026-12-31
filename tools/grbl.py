@@ -31,6 +31,7 @@ WCO = re.compile(r"\|WCO:(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)")
 CRITICAL_ALARMS = ("ALARM:1", "ALARM:2")  # hard/soft limit: Grbl 1.1 answers nothing until a reset
 CRITICAL_MSG = "[MSG:Reset to continue]"
 STOP_WAIT_S = 1.0  # stop_now: longest wait for the hold to finish decelerating before the reset
+RESET_ECHO_S = 3.0  # a banner this soon after our own reset is its answer
 STOP_QUERY_S = 0.3  # stop_now: a controller silent this long after a query is reset at once
 
 
@@ -64,6 +65,8 @@ class GrblLink:
         self.status: Status | None = None
         self.messages: list[str] = []
         self.alarm: str | None = None
+        self.restarted: str | None = None  # a banner nobody asked for: power blip, reset button, brownout
+        self._reset_t = 0.0  # when we last sent a reset (its banner is expected)
         self.critical: str | None = None  # ALARM:1/2: only a soft reset is answered (gnea/grbl#224)
         self._wco: tuple[float, float, float] | None = None  # $10=0: MPos = WPos + WCO
         self.hazards: list = []  # prior_art.modal.Hazard list from the connect gate ($G / $$)
@@ -119,10 +122,14 @@ class GrblLink:
                     self.critical = self.critical or line
                 if line.startswith("Grbl "):  # banner: the reset happened, the lock and offsets are gone
                     self.critical, self._wco = None, None
+                    if time.time() - self._reset_t > RESET_ECHO_S:
+                        self.restarted = line
                 self.messages.append(line)
 
     def realtime(self, key: str) -> None:
         self._record("tx_rt", key)
+        if key == "reset":
+            self._reset_t = time.time()
         self.t.write(REALTIME[key])
 
     def send(self, line: str, timeout: float = 15.0, track: bool = True, busy_ok: bool = False) -> str:
@@ -134,6 +141,8 @@ class GrblLink:
         if wd is not None and wd.tripped:
             from safety import SafetyAbort
             raise SafetyAbort(f"watchdog tripped ({wd.tripped}); nothing more is sent")
+        if wd is not None and self.restarted:  # the watchdog is about to trip on it
+            raise GrblError(f"the controller restarted; refusing {line!r}")
         before = dict(self.policy.offset)
         self.policy.check(line)
         delta = {k: self.policy.offset[k] - before[k] for k in before}
@@ -227,6 +236,7 @@ class GrblLink:
         self.realtime("!")
         end = time.time() + max_wait
         outcome, seen = ("critical" if self.critical else "timeout"), None
+        restarted, self.restarted = self.restarted, None
         while not self.critical and time.time() < end:
             asked = time.time()
             self.realtime("?")
@@ -246,6 +256,7 @@ class GrblLink:
                 break
             time.sleep(0.02)
         self.realtime("reset")
+        outcome = "restarted" if restarted else outcome  # its position means nothing now
         # bookkeeping only (the stop above is unchanged): how the wait ended, and the last position
         # the controller reported before the reset, for the stop record (stoprec.py)
         last = seen or before

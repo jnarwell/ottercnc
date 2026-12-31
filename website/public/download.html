@@ -9,7 +9,7 @@
 <meta property="og:title" content="Download OtterCNC">
 <meta property="og:description" content="Download OtterCNC for Mac, Windows or Linux. Free and open source.">
 <meta property="og:image" content="/img/mark.svg">
-<link rel="stylesheet" href="/site.css?v=7">
+<link rel="stylesheet" href="/site.css?v=8">
 </head>
 <body>
 <header class="nav">
@@ -34,6 +34,13 @@
         <li data-key="linux-x86_64"><a href="/download/linux">Linux x86-64</a><span>.AppImage</span></li>
       </ul>
       <p class="small">Release notes and older builds are on <a href="https://github.com/jnarwell/ottercnc/releases">GitHub</a>.</p>
+    </div>
+    <div class="dl-all" id="first-open">
+      <h3>Opening it the first time</h3>
+      <p><b>Mac.</b> OtterCNC isn't signed with Apple yet, so macOS blocks it at first. Open it once and close the warning. Then go to System Settings, Privacy &amp; Security, scroll down to Security and click Open Anyway. The button is there for about an hour after you try.</p>
+      <p><b>Windows.</b> If Windows shows a blue warning, click More info, then Run anyway.</p>
+      <h3>Before you cut on Windows</h3>
+      <p>Stay at the machine. If OtterCNC crashes or is closed by force during a cut, nothing stops the machine: it finishes the moves it already has, with the spindle still on. Use the machine's own emergency stop. On Mac and Linux, a separate process stops the machine.</p>
     </div>
   </div>
 </section>

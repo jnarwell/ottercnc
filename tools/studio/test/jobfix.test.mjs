@@ -74,6 +74,7 @@ test('Setup names the first tool the program runs, not the first feature\'s (beg
 test('the runner\'s travel refusal reads as words (beginner M11)', async () => {
   const { plainError } = await import('../js/core/humane.js');
   assert.equal(plainError('X/Y/Z outside the allowed region (homed box)'), 'the cut runs past the machine\'s X, Y, Z travel at this work zero');
+  assert.equal(plainError('X outside the allowed region (homed box): 35.0 mm past the left end of X: set work zero X at least that much further right'), 'the cut runs past the machine\'s X travel at this work zero: 35.0 mm past the left end of X: set work zero X at least that much further right');
   assert.equal(plainError('machine is outside the allowed region (homed box)'), 'machine is outside the allowed region (homed box)', 'not an axis list: unchanged');
 });
 

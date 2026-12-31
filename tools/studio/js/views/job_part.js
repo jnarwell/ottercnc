@@ -6,7 +6,7 @@ import { h, icon } from '../core/dom.js';
 import { button, field } from '../ui/components.js';
 import { toast, menu, modal } from '../ui/overlay.js';
 import { MATTERS, jobNameFrom } from './part_import.js';
-import { draftFromDrawing, draftFromSTL, looksInches, meshSize } from './file_draft.js';
+import { draftFromDrawing, draftFromSTL, looksInches, meshSize, notAPart } from './file_draft.js';
 import { MATERIALS, outline, fontOf } from '../ws/doc.js';
 import { addMenu, featureInspector, lenStepper } from './part_edit.js';
 import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
@@ -58,7 +58,14 @@ export function partStep(app, job) {
             field('Thickness', lenStepper(app, { value: t, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { t = v; } }))) });
         if (!ok) return;
         fm.thickness = t; fm.touched = true;
-        ({ draft, notes } = draftFromDrawing(ext, text, t));
+        let unitless;
+        ({ draft, notes, unitless } = draftFromDrawing(ext, text, t));
+        if (unitless) {
+          const xy = k => sizeText(meshSize(draft).slice(0, 2).map(v => v * k), 'mm', 1);
+          const inch = await modal({ title: `${f.name}: inches or mm?`, ok: 'Inches', cancel: 'Millimetres', icon: 'import',
+            body: h('p', {}, `This drawing does not say its units. In mm the part is ${xy(1)}; in inches it is ${xy(25.4)}.`) });
+          ({ draft, notes } = draftFromDrawing(ext, text, t, { units: inch ? 'in' : 'mm' }));
+        }
       } else if (ext === 'stl') {
         const buf = await f.arrayBuffer(), step = !!(app.getState().caps || {}).step_import;
         ({ draft, notes } = draftFromSTL(buf, { step }));
@@ -85,7 +92,7 @@ export function partStep(app, job) {
    *  A file dropped on a job that already has a part never replaces it (Jamie, build 38). */
   async function importFiles(files) {
     const parts = files.filter(f => /\.(step|stp|dxf|svg|stl)$/i.test(f.name));
-    if (!parts.length) { toast(`${files[0].name}: OtterCNC reads STEP, DXF, SVG and STL`, 'bad', { title: 'Import' }); return; }
+    if (!parts.length) { toast(notAPart(files[0].name), 'bad', { title: 'Import' }); return; }
     const empty = () => { const d = job.doc(); return !!d && !d.setups.some(s => (s.features || []).length); };
     for (const f of parts) {
       if (!app.getState().ws.startsWith('job:') || !empty()) {

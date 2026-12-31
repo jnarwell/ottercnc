@@ -113,9 +113,9 @@ def import_work(b: dict) -> dict:
         raise ValueError("thickness_mm: an STL has its own thickness; leave it out")
     units = b.get("units")
     if units not in (None, "mm", "in"):
-        raise ValueError("units: 'mm' or 'in' (an STL has no units; read as mm unless you say 'in')")
-    if units is not None and kind != "stl":
-        raise ValueError("units: only for an STL (an SVG or DXF says its own units)")
+        raise ValueError("units: 'mm' or 'in' (an STL, and some DXFs, have no units; read as mm unless you say 'in')")
+    if units is not None and kind == "svg":
+        raise ValueError("units: only for an STL or a DXF that does not say its own (an SVG has its size)")
     return {"kind": "import", "format": kind, "name": name, "data_b64": data,
             "thickness": float(th) if th is not None else None, "units": units}
 

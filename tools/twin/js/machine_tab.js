@@ -88,7 +88,7 @@ export function createMachineTab(ctx, jog, sequence) {
   function bedHTML() {
     const rows = bedRows(ctx.getState().fixtures);
     const body = rows.map(r => `<div class="bedRow ${r.empty ? 'unknown' : ''}" data-bed="${r.k}"><span>${esc(r.label)}</span>` +
-      `<div><b title="${esc(r.why || '')}">${esc(r.text)}</b>${r.warn ? `<small class="bedWarn">${svgIcon('warning')}${esc(r.warn)}</small>` : ''}` +
+      `<div><b title="${esc(r.why || r.tip || '')}">${esc(r.text)}</b>${r.warn ? `<small class="bedWarn">${svgIcon('warning')}${esc(r.warn)}</small>` : ''}` +
       (r.k === 'area' ? `<div class="chips">${[1, 2].map(n => `<button class="chip" data-corner="${n}" title="Save the current position as 'area corner ${n}' (the tool centre at one corner of the usable area)">${svgIcon('pin')}Corner ${n} here</button>`).join('')}</div>` : '') +
       (r.k === 'clamps' ? '<small class="muted">Estimated from the camera: check by eye before cutting.</small>' : '') +
       '</div></div>').join('');

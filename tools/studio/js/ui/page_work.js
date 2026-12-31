@@ -19,8 +19,13 @@ export function doWork(w, { step = false } = {}) {
   if (w.kind !== 'import') throw new Error(`the page has no work of kind ${w.kind}`);
   const raw = bytes(w.data_b64);
   if (w.format === 'svg' || w.format === 'dxf') {
-    const { draft, notes } = draftFromDrawing(w.format, new TextDecoder().decode(raw), w.thickness);
-    return { format: w.format, draft, notes };
+    const { draft, notes, unitless } = draftFromDrawing(w.format, new TextDecoder().decode(raw), w.thickness, { units: w.units });
+    const out = { format: w.format, draft, notes };
+    if (unitless) {
+      const [x, y] = meshSize(draft);
+      out.units_question = `This DXF does not say its units. Read as mm the part is ${+x.toFixed(2)} x ${+y.toFixed(2)} mm; in inches it would be ${+(x * 25.4).toFixed(1)} x ${+(y * 25.4).toFixed(1)} mm. Ask the person which, and import it again with units.`;
+    }
+    return out;
   }
   if (w.format === 'stl') {
     const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);

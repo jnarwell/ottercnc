@@ -420,6 +420,9 @@ class Controller:
     # ---- smoke test (CI: --smoke-test)
     def smoke(self) -> None:
         """Health and page checks on the running app, then the normal quit path."""
+        if getattr(sys, "frozen", False) and not sys.flags.utf8_mode:
+            self.smoke_result(False, "the packaged Python is not in UTF-8 mode (desktop/studio.spec)")
+            return
         emb, t0 = self.embedded, time.time()
         try:
             base = f"http://127.0.0.1:{emb.port}"

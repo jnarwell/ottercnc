@@ -21,7 +21,7 @@ ARC_CHORD = 0.005  # mm
 REFUSED = re.compile(r"\b(M0?[345678](?!\d)|M(?!30(?!\d))[1-9]\d|S\d|T\d|G10|G92|G28|G30|G38|G43|G5[4-9]|G20"
                      r"|G91\.1|G18|G19|G0?4(?![\d.]))")
 END = re.compile(r"\bM0*(2|30)(?![\d.])")  # program end: nothing after it is part of the program
-WORD = re.compile(r"([A-Z])\s*(-?\d*\.?\d+)")
+WORD = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")  # "Z15." and "X+5" too: Fusion and Mastercam write them
 
 
 def write(name: str, moves, header: list[str] = (), decimals: int = 3) -> str:
@@ -100,7 +100,7 @@ def parse(text: str, rapid_feed: float = 2000.0, phantom_origin: bool = False) -
             raise GcodeRefused(f"line {n}: {m.group(1)} is not allowed ({raw.strip()!r})")
         ends = END.search(s) is not None
         words = WORD.findall(s)
-        if "".join(a + b for a, b in words).replace(" ", "") != re.sub(r"\s+", "", s).replace("+", ""):
+        if "".join(a + b for a, b in words).replace(" ", "").replace("+", "") != re.sub(r"\s+", "", s).replace("+", ""):
             raise GcodeRefused(f"line {n}: cannot read {raw.strip()!r}")
         vals: dict[str, float] = {}
         g53 = False

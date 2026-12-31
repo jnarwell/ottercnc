@@ -6,8 +6,8 @@ const KNOWN = [
   [/comp(ensation)?[^.]*(\.json)?[^.]*(No such file|not found|missing|unavailable)|No such file[^']*'[^']*comp\.json'|no compensation file/i,
     'no lost-motion calibration yet: run the lost-motion test on Machines'],
   // the runner's travel check: which axes, in words (beginner M11)
-  [/\b([XYZ](?:\/[XYZ])*) outside the allowed region/,
-    m => `the cut runs past the machine's ${m[1].split('/').join(', ')} travel at this work zero`],
+  [/\b([XYZ](?:\/[XYZ])*) outside the allowed region(?: \([^)]*\))?(?:: (.+))?/,
+    m => `the cut runs past the machine's ${m[1].split('/').join(', ')} travel at this work zero${m[2] ? `: ${m[2]}` : ''}`],
   [/^already connected$/i, 'it is connected already'],
 ];
 

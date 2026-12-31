@@ -97,12 +97,14 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
     def studio_plan_job(job: Annotated[str, Field(pattern=S.DOC_NAME)],
                         priority: Literal["fastest", "balanced", "accurate"] = "balanced",
                         setup: Annotated[str | None, Field(max_length=80)] = None,
+                        cutters: Annotated[list[str] | None, Field(max_length=40)] = None,
                         wait_s: Annotated[float, Field(ge=0, le=600)] = 300.0) -> dict:
         """Use it at the Plan step (studio_next_step says when): plans the job's part as the Plan step does when the person presses Plan it with this priority
         (Fastest, Balanced or Safest): the setup as the planner's spec with the tools for the material (a Haas: the
         ones in its control's tool table), solved, and the chosen plan recorded in the job (its Plan step shows it;
         Setup and Cut become due again). setup: a later setup's id (the soft jaws, setup 2: studio_cam_doc_get lists
-        doc.setups), default the first. Needs the part drafted with a material. A part with what only the page
+        doc.setups), default the first. cutters: tool keys (studio_tools), when the person says what they have or
+        wants a certain cutter: the plan uses those and no other. Needs the part drafted with a material. A part with what only the page
         translates (keep-out areas, the stack under the stock, pinned choices, text) is refused with the reason:
         then the person presses Plan it. No motion. Returns the plan's verdict, time and errors."""
         from studioapi import setupview as SV
@@ -118,6 +120,12 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
                             "plan again"}
         q = {"priority": priority, **({"setup": setup} if setup else {})}
         sp = call(client.get, f"/api/jobs/{job}/spec", **q)
+        if cutters:
+            have = [str(t["key"]) for t in call(client.get, "/api/tools", **({"machine": doc0["machine"]} if doc0.get("machine") else {}))["tools"] if t.get("in_library")]
+            if missing := [c for c in cutters if c not in have]:
+                raise ToolError(f"not in the tool library: {', '.join(missing)} (it has {', '.join(have)}). Add a cutter "
+                                "the person has with studio_tool_library")
+            sp["spec"]["tools"] = sp["tools"] = list(cutters)
         res = task("solve", {"job_spec": sp["spec"]}, wait_s)
         if res.get("state") != "done":
             return {"planned": False, "task": res, "note": "still solving: poll studio_intent_task, then call again"}

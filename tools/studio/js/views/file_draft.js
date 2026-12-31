@@ -4,15 +4,16 @@
 import { parseSVG, parseDXF } from '../ws/importers.js';
 import { draftFromPolys, draftFromMesh, parseSTL } from './part_import.js';
 
-/** SVG or DXF text and the plate thickness -> {draft, notes} */
-export function draftFromDrawing(format, text, thickness) {
-  const polys = format === 'dxf' ? parseDXF(text) : parseSVG(text);
-  return draftFromPolys(polys, thickness);
+/** SVG or DXF text and the plate thickness -> {draft, notes, unitless}. unitless: a DXF that does not say
+ *  what it is drawn in; units ('mm' or 'in') is then the person's answer. */
+export function draftFromDrawing(format, text, thickness, { units = null } = {}) {
+  const polys = format === 'dxf' ? parseDXF(text, { units }) : parseSVG(text);
+  return { ...draftFromPolys(polys, thickness), unitless: !!polys.unitless };
 }
 
 /** the STL's size read as mm: [x, y, thickness] */
 export function meshSize(draft) {
-  const [bx, by] = draft.outline.polygon.reduce(([a, b], p) => [Math.max(a, p[0]), Math.max(b, p[1])], [0, 0]);
+  const [bx, by] = draft.outline.rect || draft.outline.polygon.reduce(([a, b], p) => [Math.max(a, p[0]), Math.max(b, p[1])], [0, 0]);
   return [bx, by, draft.thickness];
 }
 
@@ -25,4 +26,19 @@ export function draftFromSTL(buf, { step = false, inches = false } = {}) {
   if (!inches) return draftFromMesh(mesh, { step });
   const { draft, notes } = draftFromMesh({ ...mesh, verts: mesh.verts.map(v => v * 25.4) }, { step });
   return { draft, notes: [...notes, 'read in inches'] };
+}
+
+const DESIGN = {
+  c2d: ['a Carbide Create design', 'save its toolpath as G-code and open that in Control'], crv: ['a VCarve design', 'export its drawing as DXF, or save its toolpath and open that in Control'],
+  crv3d: ['an Aspire design', 'export its drawing as DXF, or save its toolpath and open that in Control'],
+  f3d: ['a Fusion design', 'export it as STEP'], f3z: ['a Fusion design', 'export it as STEP'], sldprt: ['a SolidWorks part', 'save it as STEP'], sldasm: ['a SolidWorks assembly', 'save the part as STEP'],
+  ipt: ['an Inventor part', 'export it as STEP'], fcstd: ['a FreeCAD file', 'export it as STEP'], skp: ['a SketchUp model', 'export it as STL'], dwg: ['an AutoCAD drawing', 'save it as DXF'],
+  ai: ['an Illustrator drawing', 'save it as SVG'], eps: ['a drawing for print', 'save it as SVG or DXF'], pdf: ['a PDF', 'export the drawing as SVG or DXF'], png: ['a picture', 'trace it into an SVG'], jpg: ['a picture', 'trace it into an SVG'], jpeg: ['a picture', 'trace it into an SVG'],
+  '3mf': ['a 3D printing file', 'export the part as STEP or STL'], obj: ['a mesh', 'export the part as STEP or STL'],
+};
+for (const k of ['nc', 'gcode', 'tap', 'ngc', 'cnc', 'gc', 'txt', 'eia', 'mpf']) DESIGN[k] = ['a program, not a part', 'open it in Control, G-code file'];
+/** why a dropped file is not a part, and what to do with it */
+export function notAPart(name) {
+  const d = DESIGN[(/\.([^.]+)$/.exec(name) || [])[1]?.toLowerCase()];
+  return d ? `${name} is ${d[0]}: ${d[1]}` : `${name}: OtterCNC reads STEP, DXF, SVG and STL`;
 }

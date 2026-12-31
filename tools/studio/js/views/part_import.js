@@ -125,15 +125,19 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export function draftFromPolys(parsed, thickness) {
   const ents = parsed.entities || [];
   const joined = joinOpen(ents);
-  const shapes = closedShapes(ents, joined.loops);
+  // a closed shape with no width (a line drawn there and back) is not a part
+  const closed = closedShapes(ents, joined.loops);
+  const shapes = closed.filter(sh => [0, 1].every(i => Math.max(...sh.pts.map(p => p[i])) - Math.min(...sh.pts.map(p => p[i])) > 0.01));
   const notes = [];
+  if (closed.length > shapes.length) notes.push(`${plural(closed.length - shapes.length, 'line', 'lines')} with no width left out (a slit for a laser, thinner than any cutter)`);
   if (joined.loops.length) notes.push(`${plural(joined.loops.length, 'outline', 'outlines')} joined from lines and arcs`);
-  const gapWords = g => (g && g.d < 5 ? `: the nearest ends are ${+g.d.toFixed(3)} mm apart at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)}` : '');
+  const gapWords = g => (g && g.d < 5 && g.d >= 0.005 ? `: the nearest ends are ${+g.d.toFixed(3)} mm apart at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)}` : '');
   if (joined.open) notes.push(`${plural(joined.open, 'open line', 'open lines')} left out (the ends do not meet${gapWords(joined.gap)})`);
   const skipped = Object.entries(parsed.skipped || {});
   if (skipped.length) notes.push(`left out: ${skipped.map(([k, n]) => `${n} ${k}`).join(', ')}`);
   if (!shapes.length) {
     const g = joined.gap;
+    if (g && g.d < 0.005) throw new Error(`the lines meet at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)} but never close into a shape: OtterCNC needs a closed outline`);
     throw new Error(g && g.d < 5
       ? `the outline does not close: two ends are ${+g.d.toFixed(3)} mm apart at X ${+g.at[0].toFixed(2)}, Y ${+g.at[1].toFixed(2)}. Join them in the drawing and import it again`
       : 'no closed shapes in the drawing: OtterCNC needs an outline');
@@ -190,6 +194,8 @@ export function draftFromPolys(parsed, thickness) {
 }
 
 /** binary or ASCII STL -> {verts: Float32Array, 9 numbers (three xyz corners) per triangle} */
+/** a point that is not a number (a cut-off or edited file) would make the part's size NaN: refused */
+const goodVerts = v => { if (!v.every(Number.isFinite)) throw new Error('this STL is damaged: a corner of a triangle is not a number. Export it again'); return { verts: v }; };
 export function parseSTL(buf) {
   const u8 = new Uint8Array(buf);
   const head = new TextDecoder().decode(u8.subarray(0, Math.min(256, u8.length)));
@@ -198,12 +204,12 @@ export function parseSTL(buf) {
   if (u8.length === 84 + n * 50 && n > 0) {
     const v = new Float32Array(n * 9);
     for (let i = 0; i < n; i++) for (let k = 0; k < 9; k++) v[i * 9 + k] = dv.getFloat32(84 + i * 50 + 12 + k * 4, true);
-    return { verts: v };
+    return goodVerts(v);
   }
   if (!/^\s*solid/.test(head)) throw new Error('not an STL file');
   const nums = [...new TextDecoder().decode(u8).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m => [+m[1], +m[2], +m[3]]);
   if (!nums.length) throw new Error('no triangles in this STL');
-  return { verts: Float32Array.from(nums) };
+  return goodVerts(Float32Array.from(nums));
 }
 
 /** convex hull (monotone chain) of 2D points */

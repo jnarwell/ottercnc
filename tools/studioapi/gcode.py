@@ -21,7 +21,7 @@ from agentapi import simjobs
 from cam import gcode
 from studioapi import gcode_transform as T
 
-MAX_BYTES = 4_000_000
+MAX_BYTES = 20_000_000   # what the runner loads (jobrun.MAX_JOB_BYTES); a carved relief is often over 4 MB
 
 
 class ImportRefused(ValueError):
@@ -32,6 +32,8 @@ class ImportRefused(ValueError):
 
 def slug(name: str) -> str:
     s = re.sub(r"[^a-z0-9-]+", "-", str(name or "").lower().rsplit(".", 1)[0]).strip("-")[:56]
+    if re.fullmatch(r"con|prn|aux|nul|(com|lpt)\d", s):   # Windows keeps these names for itself: no folder can have them
+        s += "-file"
     return s or "imported"
 
 

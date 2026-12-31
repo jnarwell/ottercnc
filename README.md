@@ -10,8 +10,15 @@ Grbl, grblHAL, FluidNC or LinuxCNC, and watches the cut.
 `main` is published as the latest [release](https://github.com/jnarwell/ottercnc/releases), and the app
 tells you when a newer one is out.
 
-**Status:** early. Builds are unsigned: on a Mac, right-click → Open the first time; on Windows,
-More info → Run anyway.
+**Status:** early. Builds are unsigned, so the first launch takes an extra step:
+
+- **Mac:** open OtterCNC once and close the warning. Then go to System Settings → Privacy & Security,
+  scroll down to Security and click Open Anyway. The button is there for about an hour after you try.
+- **Windows:** More info → Run anyway.
+
+**On Windows, stay at the machine while it cuts.** If OtterCNC crashes or is closed by force during a
+cut, nothing stops the machine: it finishes the moves it already has, with the spindle still on. Use
+the machine's own emergency stop. On Mac and Linux, a separate process stops the machine.
 
 ## Run from source
 

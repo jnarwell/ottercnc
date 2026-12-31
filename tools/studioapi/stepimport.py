@@ -107,6 +107,9 @@ def _read(data_b64, name: str):
                         "Export a simpler version (no threads or text modelled) or one setup at a time")
     if not shape.faces():
         raise StepError(f"{name} has no solid in it: export the part as a solid (not only sketches or curves)")
+    solids = shape.solids()
+    if solids and (len(solids) > 1 or getattr(shape, "_dim", 3) != 3 or len(shape.faces()) != sum(len(s.faces()) for s in solids)):
+        shape = bd.Part(children=list(solids))   # the solids only: loose surfaces and curves beside them are not the part
     return bd, shape
 
 
@@ -194,6 +197,11 @@ def _silhouette(bd, solid, z0: float, z1: float):
     return unary_union(polys).simplify(1e-4) if polys else None
 
 
+def _mirrored(sil, a: Frame, b: Frame):
+    import shapely
+    return shapely.transform(sil, lambda xy: [b.from_model(a.to_model((x, y, 0.0)))[:2] for x, y in xy])
+
+
 # ---------------------------------------------------------------- what one direction reaches
 
 def _holes(bd, fr: Frame) -> list[dict]:
@@ -216,7 +224,7 @@ def _holes(bd, fr: Frame) -> list[dict]:
         groups.setdefault(key, []).append((bb.min.Z, bb.max.Z, f.area, bb))
     out = []
     for (cx, cy, r), segs in groups.items():
-        segs.sort()
+        segs.sort(key=lambda s: s[:3])   # SolidWorks writes a hole as two equal halves: a tie must not compare the boxes
         runs = []
         for z0, z1, area, bb in segs:
             if runs and z0 <= runs[-1][1] + TOL:
@@ -365,7 +373,9 @@ def read_setups(bd, shape) -> dict:
     for u in usable:
         fr = frames[u]
         hs = _holes(bd, fr)
-        sils[u] = _silhouette(bd, fr.solid, 0.0, fr.th)
+        over = ("-" if u[0] == "+" else "+") + u[1]
+        # the other side's silhouette is this one's mirror image: slicing the solid is the slow part of an import
+        sils[u] = _mirrored(sils[over], frames[over], fr) if sils.get(over) is not None else _silhouette(bd, fr.solid, 0.0, fr.th)
         cands[u] = hs + _pockets(bd, fr, hs) + _cutouts(bd, fr, sils[u], hs)
     foot = {u: frames[u].size[0] * frames[u].size[1] for u in usable}
     order = {u: i for i, u in enumerate(DIRS)}
@@ -486,6 +496,8 @@ def step_to_draft(data_b64, name: str) -> dict:
     skipped = sorted({f"{_gt(f).lower()} face" for f in shape.faces() if _gt(f) not in ("PLANE", "CYLINDER")} |
                      {"sloped face" for f in shape.faces() if _gt(f) == "PLANE" and
                       max(abs(f.normal_at().X), abs(f.normal_at().Y), abs(f.normal_at().Z)) < 1 - TOL})
+    if (n := len(shape.solids())) > 1:
+        skipped.append(f"{n} separate solids in this file, read as one piece: export one part at a time if they are different parts")
     if r["unreached"]:
         skipped.append(f"not reached from any side: {len(r['unreached'])} place{'s' if len(r['unreached']) > 1 else ''} "
                        "(a 3-axis machine cuts only along its Z)")

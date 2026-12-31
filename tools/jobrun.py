@@ -455,6 +455,26 @@ class JobPolicy:
         self.prev, self.i = tgt, self.i + 1
 
 
+EDGE = {("X", 0): "left", ("X", 1): "right", ("Y", 0): "front", ("Y", 1): "back", ("Z", 0): "bottom", ("Z", 1): "top"}
+
+
+def past_edge(lo, hi, region: Region) -> str:
+    """Which edge a job passes and by how much, and whether it could fit at all (the first question on every forum)."""
+    out = []
+    for i, a in enumerate("XYZ"):
+        under, over = region.lo[i] - lo[i], hi[i] - region.hi[i]
+        room, need = region.hi[i] - region.lo[i], hi[i] - lo[i]
+        if max(under, over) <= 1e-6:
+            continue
+        if need > room + 1e-6:
+            out.append(f"{a} needs {need:.1f} mm and the machine has {room:.1f}")
+        elif under > 1e-6:
+            out.append(f"{under:.1f} mm past the {EDGE[a, 0]} end of {a}: set work zero {a} at least that much {'higher' if a == 'Z' else 'further ' + EDGE[a, 1]}")
+        else:
+            out.append(f"{over:.1f} mm past the {EDGE[a, 1]} end of {a}: set work zero {a} at least that much {'lower' if a == 'Z' else 'further ' + EDGE[a, 0]}")
+    return "; ".join(out)
+
+
 def precheck(plan: Plan, region: Region, rates: speeds.Rates) -> None:
     """The whole program through a fresh policy before anything moves; fails closed."""
     if plan.start is None:
@@ -976,7 +996,7 @@ class JobRunner:
                               dict(cmm) if mode == "real_comp" else None, rates)
                 bad = [a for i, a in enumerate("XYZ")
                        if p.lo[i] < region.lo[i] - 1e-6 or p.hi[i] > region.hi[i] + 1e-6]
-                err = None if not bad else f"{'/'.join(bad)} outside the allowed region ({region.why})"
+                err = None if not bad else f"{'/'.join(bad)} outside the allowed region ({region.why}): {past_edge(p.lo, p.hi, region)}"
                 if (mode != "air" or any(s.machine for s in segs)) and self.svc.box is None:
                     err = err or "needs homing"
                 out[mode] = {"ok": err is None, "error": err, "lo": p.lo, "hi": p.hi,

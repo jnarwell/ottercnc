@@ -133,7 +133,8 @@ def test_on_the_bed_lists_stock_area_and_estimated_clamps(browser, site):
                          " && window.__twin.getState().fixtures.clamps.clamps.length === 2")
     pg.wait_for_selector('[data-bed=clamps] b:has-text("2 estimated")')
     assert "mm" in pg.inner_text('[data-bed=stock] b')
-    assert "area corner 1" in pg.inner_text('[data-bed=area] b')  # empty state says what to do
+    assert pg.inner_text('[data-bed=area] b') == "Not set"
+    assert "area corner 1" in (pg.get_attribute('[data-bed=area] b', 'title') or "")  # empty state says what to do
     assert pg.is_visible('[data-corner="1"]')
     pg.evaluate("window.__twinMock.S.mpos = [-650, -140, -70]")
     pg.wait_for_timeout(400)

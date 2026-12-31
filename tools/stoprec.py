@@ -38,6 +38,7 @@ OUTCOME_WHY = {
     "silent": "the controller did not answer, so it was reset at once",
     "critical": "a limit alarm had already stopped it",
     "alarm": "the controller was already in alarm",
+    "restarted": "the controller had restarted by itself, so its position means nothing",
 }
 _LOCK = threading.Lock()
 

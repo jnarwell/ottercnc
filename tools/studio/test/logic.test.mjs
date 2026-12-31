@@ -78,7 +78,10 @@ test('SVG path data flattens lines, curves and closes', () => {
   assert.equal(p.closed, true);
   assert.deepEqual(p.pts, [[0, 0], [10, 0], [10, 10]]);
   const [q] = pathToPolys('M0 0 Q5 10 10 0');
-  assert.equal(q.pts.length, 13);
+  for (let i = 0; i + 1 < q.pts.length; i++) { // the curve is y = 2x - x*x/5: no piece strays 0.01 from it
+    const [a, b] = [q.pts[i], q.pts[i + 1]], x = (a[0] + b[0]) / 2;
+    assert.ok(Math.abs((a[1] + b[1]) / 2 - (2 * x - (x * x) / 5)) < 0.0101);
+  }
   assert.deepEqual(q.pts.at(-1), [10, 0]);
   const [r] = pathToPolys('m1 1 h4 v4 h-4 z');
   assert.deepEqual(r.pts, [[1, 1], [5, 1], [5, 5], [1, 5]]);

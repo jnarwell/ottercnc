@@ -88,7 +88,8 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 icon = str(DESK / "build" / (f"{APP}.icns" if MAC else f"{APP}.ico" if WIN else f"{APP}.png"))
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=APP, console=False,
+# UTF-8 whatever the computer's own encoding is: on Windows a machine file with a curly quote stopped the start
+exe = EXE(pyz, a.scripts, [("X utf8", None, "OPTION")], exclude_binaries=True, name=APP, console=False,
           argv_emulation=False, target_arch=None, codesign_identity=None, icon=icon,
           entitlements_file=str(DESK / "entitlements.plist") if MAC else None)
 coll = COLLECT(exe, a.binaries, a.datas, name=APP)

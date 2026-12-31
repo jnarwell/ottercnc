@@ -412,6 +412,16 @@ class SimGrbl(FakeGrbl):
         return (f"<{state}|MPos:{x:.3f},{y:.3f},{z:.3f}{self._extra_axes()}|Bf:{self.planner_blocks - self.planned()},{self.rx_bytes}"
                 f"|FS:0,0{pins}|Ov:{self.feed_ovr},100,100>\r\n").encode()
 
+    def power_cycle(self, state: str = "Idle") -> None:
+        """The board loses power and comes back: motion and planner gone, MPos zero, the banner. Idle with
+        homing lock off ($22=0), Alarm with it on."""
+        if self.blocks:
+            self._stop_here()
+        self.hold_since, self.pending, self.feed_ovr, self.probe_waiting = None, [], 100, None
+        self.pos[:] = [0.0, 0.0, 0.0]
+        self.state = state
+        self.out.put(b"\r\nGrbl 1.1f ['$' for help]\r\n")
+
     def write(self, data: bytes) -> None:
         with self.lock:
             self._write(data)

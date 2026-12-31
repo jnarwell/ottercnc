@@ -53,7 +53,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, ToolError) -> No
         extension says the format) and data_b64 (base64). A drawing has no thickness, so
         give thickness_mm (the plate it is cut from), as the Part step asks. An STL has no units: it is read as mm,
         and when every side is under an inch the answer has units_question; import it again with units='in' if it
-        was drawn in inches. The open OtterCNC window reads the file with the Part step's own readers. With job,
+        was drawn in inches. A DXF that does not say its units has units_question too: ask the person. The open OtterCNC window reads the file with the Part step's own readers. With job,
         the result becomes that job's part through the route the Part step uses (new=true starts that job, as +
         does; material sets the stock), replacing the part: a planned part's plan goes stale. Without job, returns
         the draft and notes for studio_draft_part. No motion. STEP files: studio_step_import."""

@@ -944,6 +944,7 @@ def _layout_ok(p: Page, where: str):
 
 def test_control_and_machines_fit_without_overlap(live, tmp_path):
     """Owner's taste: every visible button's text fits, and no two controls overlap, at both sizes."""
+    live.pg.wait_for_function("!document.querySelector('.agenttag:not([hidden])')", timeout=60000)  # an earlier test's agent: its one line is cut short on purpose
     for w, h in ((1280, 760), (1600, 1000)):
         live.pg.set_viewport_size({"width": w, "height": h})
         live.ev("__studio.app.setTab('control')")

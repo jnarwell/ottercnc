@@ -172,6 +172,7 @@ class Watchdog(threading.Thread):
         # A report shows where the machine was when Grbl wrote it, and the window may have
         # slid on by the time it is checked; anything in force since the query is fair.
         self._span: tuple[tuple[float, ...], tuple[float, ...]] | None = None
+        link.restarted = None  # banners from before the watch are not news
         link.watchdog = self
 
     def _check_box(self, pts) -> None:
@@ -263,6 +264,9 @@ class Watchdog(threading.Thread):
 
     def run(self) -> None:
         while not self._halt.is_set() and not self.tripped:
+            if getattr(self.link, "restarted", None):  # it may come back Idle at a position that looks right: never trust it
+                self.trip("the CONTROLLER RESTARTED by itself (power blip, reset button or cable): position is lost, home again")
+                return
             if self.homing == "silent":  # Grbl answers no status during $H; the operator
                 time.sleep(self.period)  # and Grbl's own homing alarms guard it, as in CM
                 continue

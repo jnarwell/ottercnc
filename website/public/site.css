@@ -101,6 +101,7 @@ p { margin: 0; }
 .dl-all li.dl-this a::after { content: "  (this computer)"; color: var(--muted); }
 .dl-all li.dl-missing a { color: var(--muted); pointer-events: none; }
 .dl-all .small a { color: var(--cream); }
+.dl-all p + h3 { margin-top: 32px; }
 
 /* data notice */
 .notice h2 { font-size: 22px; margin: 36px 0 10px; }

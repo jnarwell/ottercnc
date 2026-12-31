@@ -150,8 +150,15 @@ def next_step(app, job: str | None = None, approvals=None) -> dict:
                                 draft="<DraftPart>")
         else:
             block("the job has no stock material")
-            out["next"] = _tool("studio_draft_part", "set the stock material (draft.material) with the part as it is; "
-                                "studio_materials lists the keys", job=name, draft="<the same draft with material>")
+            out["next"] = _tool("studio_edit_feature", "ask the person what the stock is, then set it; "
+                                "studio_materials lists the keys", job=name, op="job", params={"material": "<what they said>"})
+        return _finish(app, out, job)
+    wrong = None if oneoff or step == "check" or m["running"] else wrong_machine(app, doc)
+    if wrong:
+        out["job_machine"] = wrong["job_machine"]
+        block(wrong["why"])
+        out["next"] = _tool("studio_edit_feature", "ask the person which machine they mean. This moves the job to the one in "
+                            "use, to be planned again; to keep the job's machine they pick it at the top of the page instead", job=name, op="machine")
         return _finish(app, out, job)
     if step == "plan":
         if states["plan"] == "stale":
@@ -309,6 +316,20 @@ def _stop_next(app, out: dict, offer: dict, job: str | None) -> dict:
                             f"cut at line {offer['line']}", action="job.resume", params={},
                             reason=f"resume the {offer.get('mode')} cut at line {offer['line']} after the stop")
     return _finish(app, out, job)
+
+
+def wrong_machine(app, doc: dict) -> dict | None:
+    """The job was made for another machine than the one in use, so its speeds, cutters and holding are wrong
+    here: {job_machine, machine, why}, else None."""
+    from studioapi import settings as SS
+    ms = {m["id"]: m.get("name") or m["id"] for m in (SS.load(app) or {}).get("machines") or []}
+    use = SS.default_machine(app)
+    mine = ((doc.get("setups") or [{}])[0]).get("machine") or doc.get("machine")
+    if not mine or use not in ms or mine == use:
+        return None
+    return {"job_machine": mine, "machine": use,
+            "why": f"this job is for {ms.get(mine, mine)}, but the machine in use is {ms[use]}: its speeds, cutters and "
+                   "holding would be for the wrong machine"}
 
 
 def _haas_of(app, doc: dict) -> str | None:

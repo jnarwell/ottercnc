@@ -378,6 +378,7 @@ export function createRun(app) {
     const el = h('div', { class: `runbar${running ? ' active' : ''}` },
       h('div', { class: 'prog' }, live.bar), live.txt, live.hold,
       h('div', { class: 'pg' }, h('div', { class: 'l', 'data-tip': `Up to ${Math.max(100, foMax)}% for this run, never past an axis's speed limit` }, 'Feed override'), h('div', { class: 'v' }, live.ch)),
+      running && max < 200 && j.feed_max_why ? h('small', { class: 'muted' }, j.feed_max_why) : null,
       paused && pause ? h('div', { class: 'card warn' }, h('div', { class: 'note' }, pr.pause || 'Paused at M0/M1'), button('Continue (M0)', { icon: 'play', kind: 'primary', onClick: () => app.act('/api/job/continue', {}, { what: 'continue after M0' }) })) : null,
       h('div', { class: 'row' },
         button(held ? 'Resume' : 'Hold', { icon: held ? 'play' : 'pause', kind: held ? 'primary' : '', tip: 'Feed hold / resume (Space)', disabled: none, onClick: () => app.act(held ? '/api/motion/resume' : '/api/motion/hold', {}, { what: held ? 'resume' : 'feed hold' }) }),

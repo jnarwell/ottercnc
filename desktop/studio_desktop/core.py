@@ -526,6 +526,14 @@ class Controller:
             }
             mark('homed');
             await post('/api/disconnect'); mark('disconnected');
+            // every machine the grid offers must build here: up to build 41 the Tormach's controller was not in the app
+            const list = await (await fetch('/api/sim/machines')).json(), bad = [];
+            for (const m of list.machines) {
+                const r = m.simulatable ? await post('/api/sim/machine', {id: m.id}) : [0, m];
+                if (r[0] !== 200) bad.push(m.id + ': ' + JSON.stringify(r[1]));
+            }
+            mark(list.machines.length + ' machines built');
+            if (bad.length || list.machines.length < 10) return JSON.stringify({error: 'machines: ' + (bad.join('; ') || list.machines.length)});
             return JSON.stringify({at, controller: sw[1].controller_sim, mpos: s.mpos, box: s.box});
         """
         # longer than the web shell's 5 s default: build 31 got no answer in that time on Windows

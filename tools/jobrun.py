@@ -1457,6 +1457,13 @@ class JobRunner:
             return 100
         return max(100, speeds.peak_override_pct(self.run_peak, self.run_rates, MAX_FEED_OVR))
 
+    def override_limit(self) -> str | None:
+        """Why this run cannot go to Grbl's 200 %, for the page to say beside the presets (None: it can)."""
+        if self.run_rates is None or self.max_override() >= MAX_FEED_OVR:
+            return None
+        a, p, r = max(zip("XYZ", self.run_peak, self.run_rates), key=lambda t: t[1] / t[2])
+        return f"Up to {self.max_override()}%: this program already moves {a} at {p:.0f} mm/min, and its limit is {r:g}."
+
     def override_refusal(self, want: int) -> str | None:
         """Why `want` % is refused, or None. Over 100 % only while a run is in progress."""
         if want <= 100:
@@ -1513,6 +1520,7 @@ class JobRunner:
                 "epoch": {"n": self.svc.epoch, "why": self.svc.epoch_why},
                 "comp": self._comp_status(), "feed_operator": self.feed_operator,
                 "feed_max": self.max_override() if self.running() else MAX_FEED_OVR,
+                "feed_max_why": self.override_limit() if self.running() else None,
                 "governor": self.governor.status() if self.governor is not None else None,
                 "mpos": list(link.status.mpos) if link and link.status else None}
 

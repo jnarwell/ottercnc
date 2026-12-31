@@ -68,9 +68,8 @@ export function stockModel() {
       group.add(e);
     }
   }
-  /** An edge clamp or a screw, inside the box the plan keeps clear of (b, stock mm from its top front-left).
-   *  A clamp pushes on the stock's side: nothing is drawn over the stock, because the plan only
-   *  avoids the box beside it. */
+  /** A clamp or a screw, inside the box the plan keeps clear of (b, stock mm from its top front-left). A clamp is a
+   *  slotted bar bolted to the bed beside the stock, its nose on top of the stock's edge and its heel on the bed. */
   function holdDown(b, stock, zero) {
     const g = new THREE.Group();
     g.name = b.name;
@@ -85,13 +84,23 @@ export function stockModel() {
       disc(r, 2.4, dark, bed + 2.4);
       return;
     }
-    const alongX = w >= d, side = alongX ? (cx < stock.x / 2 ? 1 : -1) : (cy < stock.y / 2 ? 1 : -1);   // toward the stock
-    const tall = Math.max(6, Math.min(stock.z * 0.8, 18)), L = Math.max(w, d), W = Math.min(w, d);
-    const put = (len, wide, high, along, z, m) => addMesh(g, new THREE.BoxGeometry(alongX ? len : wide, alongX ? wide : len, high), m, cx + (alongX ? side * along : 0), cy + (alongX ? 0 : side * along), z);
-    put(L * 0.74, W, tall, -L * 0.13, bed + tall / 2, steel);            // the body, on the bed
-    put(L * 0.3, W * 0.96, tall * 0.62, L * 0.38 + 1, bed + tall * 0.44, dark);   // the jaw, against the stock's side
-    disc(W * 0.42, 1.6, steel, bed + tall + 0.8);                        // washer
-    disc(W * 0.3, 5, dark, bed + tall + 4, 6);                           // bolt head
+    // which way its nose points, and how much of it lies on the stock
+    const alongX = w >= d, toward = alongX ? (cx < stock.x / 2 ? 1 : -1) : (cy < stock.y / 2 ? 1 : -1);
+    const L = Math.max(w, d), W = Math.min(w, d), T = Math.min(W, 20) * 0.6, on = Math.max(2, alongX ? (toward > 0 ? b.x1 : stock.x - b.x0) : (toward > 0 ? b.y1 : stock.y - b.y0));
+    const body = b.look === 'essential' ? mat(0x2f8f46, 0.02, 0.55) : steel;
+    const put = (len, wide, high, along, across, z, m) => addMesh(g, new THREE.BoxGeometry(alongX ? len : wide, alongX ? wide : len, high), m, cx + (alongX ? toward * along : across), cy + (alongX ? across : toward * along), z);
+    const nose = L / 2, rail = W * 0.3, z = 4 + T / 2, slot0 = nose - on - 4, slot1 = -L / 2 + 9;
+    for (const s of [-1, 1]) put(L, rail, T, 0, s * (W - rail) / 2, z, body);          // the bar, a slot down its middle
+    put(nose - slot0, W, T, (nose + slot0) / 2, 0, z, body);
+    put(9, W, T, -L / 2 + 4.5, 0, z, body);
+    put(Math.min(on, 8), W, 4, nose - Math.min(on, 8) / 2, 0, 2, body);                 // the nose, on the stock
+    put(8, W, 4 - bed, -L / 2 + 4, 0, (4 + bed) / 2, body);                             // the heel, on the bed
+    const bolt = slot0 - Math.min(14, (slot0 - slot1) / 3), bx = cx + (alongX ? toward * bolt : 0), by = cy + (alongX ? 0 : toward * bolt);
+    const pin = (r, len, m, zz, n = 24) => { const c = addMesh(g, new THREE.CylinderGeometry(r, r, len, n), m, bx, by, zz); c.rotation.x = Math.PI / 2; };
+    pin(3, 4 + T - bed + 10, steel, (4 + T + bed - 10) / 2);                            // M6 into the slot under it
+    pin(W * 0.36, 1.4, steel, 4 + T + 0.7);
+    pin(5, 6, dark, 4 + T + 4.4);
+    pin(2.5, 0.4, steel, 4 + T + 7.5, 6);
   }
   return { group, set };
 }

@@ -84,6 +84,7 @@ export function dims(travel = {}, info = {}) {
     front: baseFront - plate, baseFront, baseRear, plate, deck: DECK_Z, foot: FOOT_Z, cx: -tx / 2, rail,
     travel: { X: tx, Y: ty, Z: tz },
     crossY, slats, pitch: baseWidth / slats,
+    slots: { pitch: baseWidth / slats, x: Array.from({ length: slats - 1 }, (_, i) => -tx / 2 + (i + 1 - slats / 2) * (baseWidth / slats)) },
     chainLinks: Math.ceil((arc + ty / 2 + 40) / 18),
   };
 }

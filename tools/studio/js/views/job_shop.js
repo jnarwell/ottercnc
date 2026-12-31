@@ -8,7 +8,7 @@ import { button } from '../ui/components.js';
 import { toast } from '../ui/overlay.js';
 import * as C from '../core/commands.js';
 import { runTask } from '../ws/tasks.js';
-import { stockFrame } from '../ws/doc.js';
+import { stockFrame, modelBox, outline, blankMargins } from '../ws/doc.js';
 import { fmtTol, sizeText, lenText, inchText } from '../ws/units.js';
 import { SETUP_ITEMS, HAAS_SETUP_ITEMS, setupProgress, checkRows, ownProgram, reachProblems, checkBlocked, toolsInOrder, toolUses, toolWords, haasToolWords, cutPlan, programStale, pauseWords, stepStates } from './flow_logic.js';
 import { lenStepper } from './part_edit.js';
@@ -56,7 +56,8 @@ export function setupStep(app, job) {
     }
     return kindInfo.machine_kind || 'router';
   }
-  const frame0 = () => stockFrame(job.doc().setups[0]);
+  const withBlank = blank => { const s = job.doc().setups[0]; return blank ? { ...s, stock: { ...s.stock, blank } } : s; };
+  const frame0 = blank => stockFrame(withBlank(blank));
   const curStack = () => stackOf(job.doc().setups[0], machineKind(), frame0());
   let postErr = '';
   /** write the job (and load it, on a machine OtterCNC drives): true when it is written and ticked */
@@ -103,9 +104,17 @@ export function setupStep(app, job) {
       if (job.doc().job.plan) job.stale('part');   // the plan was made for the stack it had
       placeStock();
     },
-    at: st => { const a = onTable() ? tableStockAt(st) : stockAt(st); return a ? { ...a, color: stockLook(job.doc().job.material) } : a; },
-    // the finished part's own size: the blank less its margin on each side
-    part: () => { const f = frame0(), m = S.margin(); return { x: Math.max(1, f.x - 2 * m), y: Math.max(1, f.y - 2 * m) }; },
+    at: (st, blank) => { const a = onTable() ? tableStockAt(st) : stockAt(st, blank); return a ? { ...a, color: stockLook(job.doc().job.material) } : a; },
+    // the finished part as drawn: its size and its outlines, from its own front-left corner
+    part: () => {
+      const s = job.doc().setups[0], b = modelBox(s) || [0, 0, 1, 1];
+      return { x: Math.max(1, b[2] - b[0]), y: Math.max(1, b[3] - b[1]), rings: s.features.filter(f => f.kind !== 'face' && !f.suppressed && f.geometry && f.geometry.text == null).flatMap(f => outline(f)).map(pl => pl.map(([x, y]) => [x - b[0], y - b[1]])) };
+    },
+    // the blank: as the person measured it, else what the plan assumed around the part
+    blank: () => { const k = (job.doc().setups[0].stock || {}).blank, f = frame0(); return k ? { ...k } : { x: +f.x.toFixed(3), y: +f.y.toFixed(3), at: 'middle' }; },
+    margins: blank => { const s = withBlank(blank), b = modelBox(s) || [0, 0, 1, 1]; return blankMargins(s.stock, b[2] - b[0], b[3] - b[1]); },
+    // a hybrid table's T-slots run front to back this far apart (mm), else 0: clamps bolt into those and nowhere else
+    slotPitch: () => (app.scene && app.scene.dims && app.scene.dims.slots ? app.scene.dims.slots.pitch : 0),
     result, tools: toolList, post, postWhy: () => postErr,
     // a Haas: what each control tool cuts, in plan order ("T6: Outline"), for the load-the-tools page
     toolUses: () => {
@@ -118,12 +127,12 @@ export function setupStep(app, job) {
     setPocket: (tool, n) => job.setJob(`setup: ${tool} in pocket ${n}`, j => ({ ...j, setup: { ...(j.setup || {}), pockets: { ...((j.setup || {}).pockets || {}), [tool]: n } } })),
     tick: k => tick(k), reach: () => reach0(), haasOffset: () => haasOffset(),
     replan: () => job.replan(), planWhy: () => job.planWhy(),
-    margin: () => (job.doc().setups[0].stock || {}).sides || 0,
-    setMargin: v => { job.edit('stock margin', d => Object.freeze({ ...d, setups: d.setups.map((s, i) => (i ? s : { ...s, stock: { ...s.stock, sides: v } })) })); job.stale('part'); },
+    setBlank: blank => { job.edit('blank size', d => Object.freeze({ ...d, setups: d.setups.map((s, i) => (i ? s : { ...s, stock: { ...s.stock, blank } })) })); job.stale('part'); },
     clampWarn: () => ((app.getState().fixtures || {}).warnings || []).length,
     clampWords: () => {
       const st = curStack().stack, n = (st.around || []).length;
-      if (st.hold === 'clamps' && n) return `${n} clamp${n > 1 ? 's' : ''} where the 3D view shows them, outside the cut.`;
+      if (st.hold === 'clamps' && n) return S.slotPitch() ? `Slide the blank until a T-slot runs under each pair of clamps. Bolt ${n > 1 ? `the ${n} clamps` : 'the clamp'} into the slots, the nose${n > 1 ? 's' : ''} on top of the blank.`
+        : `${n} clamp${n > 1 ? 's' : ''} where the 3D view shows them, the nose${n > 1 ? 's' : ''} on top of the blank and clear of the cut.`;
       if (st.hold === 'screws' && n) return `${n} screw${n > 1 ? 's' : ''} at the corners the 3D view shows, outside the cut.`;
       return '';
     },
@@ -153,7 +162,7 @@ export function setupStep(app, job) {
     const fx = doc.setups[0].fixture;
     const tools = toolList();
     const rows = [
-      ['Blank', `at least ${sizeText([frame0().x, frame0().y, frame0().z], app.units(), 1)}`, it.material],
+      ['Blank', `${doc.setups[0].stock.blank ? '' : 'at least '}${sizeText([frame0().x, frame0().y, frame0().z], app.units(), 1)}`, it.material],
       ['Under and around', fx && !fx.refused ? `the ${fx.kind === 'plate' ? 'fixture plate' : 'soft jaws'} OtterCNC designed` : stackWords(st), it.stack],
       [onHaas() ? 'Tools' : 'First tool', tools.length ? (onHaas() ? tools.map(k => haasToolWords(k, (doc.job.setup || {}).pockets)).join(', ') : toolWords(tools[0])) : '-', it.tool],
       [onHaas() ? 'Work offset' : 'Work zero', it.zero ? 'set' : 'not set', it.zero],
@@ -170,6 +179,7 @@ export function setupStep(app, job) {
 
   return {
     view: 'split',
+    placeStock,
     render() { placeStock(); return overview(); },
     open,
     enter() {},
@@ -232,24 +242,35 @@ export function setupStep(app, job) {
     const cx = fr.x / 2, cy = (Math.min(...jaws.map(b => b.y0)) + Math.max(...jaws.map(b => b.y1))) / 2;
     return { name: 'vise (Haas 05-0404)', x0: cx - 187.73 / 2, y0: cy - 426.97 / 2, x1: cx + 187.73 / 2, y1: cy + 426.97 / 2, z0: seat - 66.67, z1: seat, color: '#3d5a80' };
   }
-  function stockAt(over = null) {
+  function stockAt(over = null, blank = null) {
     if (!job.doc()) return null;
-    const fr = stockFrame(job.doc().setups[0]);
+    const fr = frame0(blank);
     const wz = tw().work_zero;
     const s0 = job.doc().setups[0];
     const stack = over || stackOf(s0, machineKind(), fr).stack;
     // the soft jaws or fixture plate OtterCNC designed for this setup (tools/intent/fixture.py)
     // the spoilboard is the machine's own bed, already drawn: a second slab of it under the stock read as a block
     const boxes = [...stackBoxes(stack, fr).filter(b => b.name !== 'spoilboard'), ...(((s0.fixture || {}).boxes) || [])];
-    // no work zero yet: the stock top 20 mm up, or higher when the stock and what stands under it are taller
+    // no work zero yet: it stands on the bed as drawn (a machine with no bed height drawn: its top 20 mm up, or higher when it is taller)
+    const deck = app.scene && app.scene.dims && Number.isFinite(app.scene.dims.deck) ? app.scene.dims.deck : null;
     const below = Math.max(fr.z, ...boxes.map(b => -b.z0));
-    const z = wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2 - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, -app.travel.Z + Math.max(20, below)];
+    const slots = (app.scene && app.scene.dims && app.scene.dims.slots) || null;
+    // before there is a work zero the blank stands mid-bed, shifted so the clamps meet the table's T-slots
+    let mid = -app.travel.X / 2;
+    const bar = (stack.around || []).find(a => a.kind === 'clamp');
+    if (slots && bar && bar.rect[3] - bar.rect[1] > bar.rect[2] - bar.rect[0]) {
+      const at = (bar.rect[0] + bar.rect[2]) / 2 - fr.x / 2;
+      mid = slots.x.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a)) - at;
+    }
+    if (/^shapeoko/.test(((app.scene || {}).dims || {}).model || ((app.scene || {}).dims || {}).id || '')) for (const b of boxes) if (b.name === 'clamp') b.look = 'essential';
+    const z = wz && wz.every(v => v != null) ? wz : [mid - fr.x / 2, -app.travel.Y / 2 - fr.y / 2, deck != null ? deck + below : -app.travel.Z + Math.max(20, below)];
     return { fr, z, boxes };
   }
   function placeStock() {
     const at = onTable() ? tableStockAt() : stockAt();
-    if (!at) return;
-    app.scene.setStock({ x: at.fr.x, y: at.fr.y, z: at.fr.z, layers: at.boxes }, at.z);
+    if (!at) return null;
+    app.scene.setStock({ x: at.fr.x, y: at.fr.y, z: at.fr.z, layers: at.boxes, color: at.color || stockLook(job.doc().job.material || job.doc().setups[0].stock.material) }, at.z);
+    return at;
   }
 }
 
@@ -257,6 +278,7 @@ export function cutStep(app, job) {
   const run = () => app.views.control.run;
   const hc = haasCut(app, job);
   const sc = createStopCard(app, job, run);
+  let framed = '';
   let showPlayer = false;   // after the path is watched the player folds away (Watch the path again opens it)
   const onHaas = () => isHaas(app, job.doc().machine);   // a Haas: save the program for the machine
   let sig = '', pv = null;
@@ -338,9 +360,18 @@ export function cutStep(app, job) {
   }
   return {
     view: 'split',
+    pose: () => (onHaas() || sc.active() ? null : app.views.control.pose()),
     render() {
       if (onHaas()) return hc.render();
       const j = js(), o = own();
+      // the stock where it will be cut, and the view turned to it: once per zero, never over the person's own view
+      const at = job.placeStock();
+      const key = at ? JSON.stringify([job.name(), at.z, at.fr.x, at.fr.y]) : '';
+      if (at && key !== framed) {
+        framed = key;
+        const room = Math.max(0, 130 - Math.max(at.fr.x, at.fr.y)) / 2 + 10;   // a small part keeps the cutter in the picture
+        setTimeout(() => app.scene.frameBox([at.z[0] - room, at.z[1] - room, at.z[2] - at.fr.z], [at.z[0] + at.fr.x + room, at.z[1] + at.fr.y + room, at.z[2] + 45]), 60);
+      }
       const head = [h('h3', {}, 'Cut'), h('p', { class: 'lead narr' }, narration())];
       if (!o.id) return h('div', { class: 'cutview' }, ...head, h('div', { class: 'row' }, button('Go to Setup', { icon: 'setup', kind: 'primary', onClick: () => job.go('setup') })));
       if (!o.mine) return h('div', { class: 'cutview' }, ...head,
@@ -411,7 +442,7 @@ export function cutStep(app, job) {
       if (d.job && jp && jp.line_index_map && m.line) { const map = jp.line_index_map; let k = 0; while (k < map.length && map[k] < m.line) k++; upTo = k; }
       return { ...d, ...(d.job ? { job: { ...d.job, upTo, at: null } } : {}), stopMark: { at: m.at, label: m.line ? `STOP · line ${m.line}` : 'STOP' } };
     },
-    leave() { if (app.player.track && app.player.track.kind === 'job') app.player.clear(); },
+    leave() { framed = ''; app.scene.setStock(null, null); if (app.player.track && app.player.track.kind === 'job') app.player.clear(); },
   };
 }
 

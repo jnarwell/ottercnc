@@ -378,7 +378,7 @@ def build(client: Client) -> MCPServer:
     def studio_draft_part(job: Annotated[str, Field(pattern=S.DOC_NAME)], draft: S.DraftPart,
                           base_rev: Annotated[int | None, Field(ge=0)] = None, new: bool = False) -> dict:
         """Use it to make or replace the job's part from a description or a STEP import: 2.5D outline, holes,
-        pockets, slots and text with depths, and the stock material. new=true starts a new job of that
+        pockets, slots and text with depths, and the stock material (ask when the person has not said it). new=true starts a new job of that
         name (as + in the tab row does; it opens as a tab for the person). It becomes the job's design and features, marks the plan stale and is noted in the
         guide pane. A hole with no `matters` gets the tightest class this machine holds; the person decides what matters per feature. No motion, but
         replacing a planned part discards what was planned for it."""
@@ -400,9 +400,9 @@ def build(client: Client) -> MCPServer:
         font sans|serif|typewriter|condensed|handwritten}. op=update {id,
         depth|name|x|y|center|dia|rect|polygon|a|b|text|height|side}. The answer's layout says where everything is. op=mark {id, matters
         fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?, ra_um?}. op=remove {id}. op=job
-        {quantity?, deadline YYYY-MM-DD?, priority?}. op=outline {hold softjaws|vise|mine|blank} answers how
+        {quantity?, deadline YYYY-MM-DD?, priority?, material?}. op=outline {hold softjaws|vise|mine|blank} answers how
         a part cut out through is held (the Plan step asks it). op=hold {setup, pick} picks how a later
-        setup is held. Marks the plan stale (it must be planned again)
+        setup is held. op=machine {machine? id} moves the whole job to the machine in use (or that one). Marks the plan stale (it must be planned again)
         and notes the edit in the guide pane. No motion."""
         body: dict = {"op": op, **(params or {})}
         if base_rev is not None:

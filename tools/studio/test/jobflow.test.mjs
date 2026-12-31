@@ -40,7 +40,7 @@ function rig({ haas = false, twin = {}, reach = [], stack = { under: 'spoilboard
     result: () => ({ ok: true }), tools: () => ['102'], post: async () => { calls.push('post'); ticked.push('post'); return true; }, postWhy: () => '',
     tick: k => ticked.push(k), reach: () => reach, haasOffset: () => null,
     replan: async () => { calls.push('replan'); return true; }, planWhy: () => '',
-    margin: () => 0, setMargin() {}, clampWarn: () => 0, clampWords: () => '',
+    slotPitch: () => 0, margins: () => [0, 0, 0, 0], blank: () => null, setBlank() {}, clampWarn: () => 0, clampWords: () => '',
   };
   return { doc, S, app, ticked, calls, state };
 }
@@ -129,7 +129,7 @@ test('job setup: a changed stack is saved and planned again before the clamps pa
   assert.deepEqual(calls.filter(c => c === 'apply' || c === 'replan'), ['apply']);   // no plan yet in this job: saved only
 });
 
-test('stackFromAnswers: a sheet carries its thickness; clamps and screws go where the old editor put them', () => {
+test('stackFromAnswers: a sheet carries its thickness; clamps hold the stock, screws stand at its corners', () => {
   const fr = { x: 80, y: 50, z: 6 };
   const s = stackFromAnswers({ under: 'spoilboard', hold: 'clamps' }, { under: 'sheet', layer: 6, sheet: 'mdf', hold: 'clamps', count: 2 }, fr);
   assert.equal(s.under, 'sheet');
@@ -137,8 +137,12 @@ test('stackFromAnswers: a sheet carries its thickness; clamps and screws go wher
   assert.equal(s.layer.material, 'mdf');
   assert.equal(s.around.length, 2);
   assert.deepEqual(s.around.map(a => a.kind), ['clamp', 'clamp']);
-  // clamps beside the stock, never over it
-  for (const a of s.around) assert.ok(a.rect[2] <= 0 || a.rect[0] >= fr.x || a.rect[3] <= 0 || a.rect[1] >= fr.y);
+  // a clamp holds by its nose on the stock (up to 10 mm) with its heel on the bed: beside the stock it held nothing (Jamie, build 41)
+  for (const { rect: [x0, y0, x1, y1] } of s.around) {
+    const on = [Math.min(x1, fr.x) - Math.max(x0, 0), Math.min(y1, fr.y) - Math.max(y0, 0)];
+    assert.ok(Math.min(...on) >= 4 && Math.min(on[0], on[1]) <= 10, `on the stock by ${on}`);
+    assert.ok(x0 < 0 || y0 < 0 || x1 > fr.x || y1 > fr.y, 'the heel is off the stock');
+  }
   const sc = stackFromAnswers(s, { ...answersFrom(s), hold: 'screws', count: 4 }, fr);
   assert.equal(sc.around.filter(a => a.kind === 'screw').length, 4);
   assert.equal(sc.around.filter(a => a.kind === 'clamp').length, 0);

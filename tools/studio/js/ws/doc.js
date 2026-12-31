@@ -195,8 +195,19 @@ export function stockFrame(setup) {
   const st = setup.stock;
   if (st.mode !== 'model') return { x0: 0, y0: 0, x: st.x, y: st.y, z: st.z, top: 0 };
   const b = modelBox(setup) || [0, 0, st.x, st.y];
-  const sd = +st.sides || 0;
-  return { x0: b[0] - sd, y0: b[1] - sd, x: b[2] - b[0] + 2 * sd, y: b[3] - b[1] + 2 * sd, z: st.z + (+st.top || 0) + (+st.bottom || 0), top: +st.top || 0 };
+  const [l, f, r, k] = blankMargins(st, b[2] - b[0], b[3] - b[1]);
+  return { x0: b[0] - l, y0: b[1] - f, x: b[2] - b[0] + l + r, y: b[3] - b[1] + f + k, z: st.z + (+st.top || 0) + (+st.bottom || 0), top: +st.top || 0 };
+}
+/** spare stock past the part on each side [left, front, right, back], mm. stock.blank {x, y, at} is the blank as
+ *  the person measured it, the part in its middle or by its front-left corner; without one, stock.sides all round.
+ *  tools/intent/fixture.py blank_margins is the same rule (test_blank.py holds the two equal). */
+export const CORNER_MM = 15;   // room for the cutter and a tab outside the part (studioapi/draft.py OUTLINE_SIDES_MM)
+export function blankMargins(st, w, d) {
+  const k = st.blank;
+  if (!k || !(+k.x > 0) || !(+k.y > 0)) { const s = +st.sides || 0; return [s, s, s, s]; }
+  const sx = Math.max(0, k.x - w), sy = Math.max(0, k.y - d);
+  const l = k.at === 'corner' ? Math.min(CORNER_MM, sx / 2) : sx / 2, f = k.at === 'corner' ? Math.min(CORNER_MM, sy / 2) : sy / 2;
+  return [l, f, sx - l, sy - f];
 }
 export const ORIGIN_WORDS = { x: { left: 'left', mid: 'centre', right: 'right' }, y: { front: 'front', mid: 'centre', back: 'back' }, z: { top: 'top', mid: 'middle', bottom: 'bottom' } };
 export function originLabel(wcs) {

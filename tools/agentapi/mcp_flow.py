@@ -112,11 +112,15 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         # setups), and on a mill a part cut out through first asks how it is held (the plan waits for the answer)
         fx = call(client.post, f"/api/jobs/{job}/fixtures", {})
         ask = fx.get("ask")
+        if fx.get("wrong_machine"):
+            return {"planned": False, "wrong_machine": fx["wrong_machine"],
+                    "note": "ask the person which machine they mean. studio_edit_feature(op='machine') moves the job to the "
+                            "one in use; then plan again"}
         doc0 = call(client.get, f"/api/cam/docs/{job}")["doc"]
         if ask and not ask.get("answer") and ask.get("setup") == ((doc0.get("setups") or [{}])[0]).get("id"):
             return {"planned": False, "ask": ask,
                     "note": "the outline goes through the part: say how it is held first, as the Plan step asks. Ask the "
-                            "person, then studio_edit_feature(op='outline', params={'hold': <one of ask.options>}) and "
+                            "person in the words of ask.meaning, then studio_edit_feature(op='outline', params={'hold': <one of ask.options>}) and "
                             "plan again"}
         q = {"priority": priority, **({"setup": setup} if setup else {})}
         sp = call(client.get, f"/api/jobs/{job}/spec", **q)

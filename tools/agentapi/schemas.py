@@ -250,7 +250,7 @@ class DraftText(_Strict):
     depth: float = Field(0.3, gt=0, le=50)
 
 
-FeatureOp = Literal["add", "update", "mark", "remove", "job", "outline", "hold"]
+FeatureOp = Literal["add", "update", "mark", "remove", "job", "outline", "hold", "machine"]
 ToolAction = Literal["list", "add", "edit", "measure", "remove", "check", "shelf"]
 
 
@@ -258,7 +258,8 @@ class DraftPart(_Strict):
     """2.5D part: outline cut from stock of this thickness, plus holes, pockets, slots and text (mm, Z down
     from the top face, front-left corner at 0,0)."""
     thickness: float = Field(gt=0, le=300)
-    material: DraftMaterial = "6061"
+    material: DraftMaterial | None = Field(None, description="what the stock is: what the person said. Leave it out when they have not "
+                                           "said: the job keeps its own, or starts on the one they usually cut; with neither, ask them")
     outline: DraftOutline | None = None
     holes: list[DraftHole] = Field(default_factory=list, max_length=200)
     pockets: list[DraftPocket] = Field(default_factory=list, max_length=200)

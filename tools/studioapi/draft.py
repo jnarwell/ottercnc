@@ -369,6 +369,8 @@ def apply(doc: dict, spec: dict, floor_mm: float | None = None) -> dict:
     replace = spec.get("replace", True) is not False
     s0["features"] = fs if replace else list(s0.get("features") or []) + fs
     s0["stock"] = {**(s0.get("stock") or {}), **stock}
+    if replace:   # another part: the blank measured for the one before is asked for again
+        s0["stock"].pop("blank", None)
     later = spec.get("setups") or []
     if not isinstance(later, list) or len(later) > 5:
         raise DraftError("setups: a list of at most 5 later setups (each a draft with up and held)")

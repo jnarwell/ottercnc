@@ -95,3 +95,14 @@ def test_without_require_gates_the_old_paths_are_unchanged(ready):
     r.start("real", confirm=True)
     assert wait_for(lambda: finished(r))
     assert r.prog["state"] == "done"
+
+
+def test_the_page_can_say_why_200_percent_is_off(fake_svc, tmp_path):
+    """The presets past a run's limit were greyed with the reason only in a hover (Jamie, build 41)."""
+    r = JobRunner(fake_svc, tmp_path / "jobs")
+    r.run_rates, r.run_peak = (10000.0, 10000.0, 1000.0), (1200.0, 1200.0, 700.0)
+    assert r.max_override() < 200
+    why = r.override_limit()
+    assert f"{r.max_override()}%" in why and "Z at 700" in why and "1000" in why
+    r.run_peak = (1200.0, 1200.0, 400.0)
+    assert r.max_override() == 200 and r.override_limit() is None

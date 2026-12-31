@@ -983,6 +983,10 @@ class Router:
         except (FileNotFoundError, camdocs.DocError) as exc:
             return 404, {"error": f"no job document {job!r} ({exc})"}
         base = b.get("base_rev", env["rev"])
+        use = S.default_machine(self.app)   # an empty job made for an earlier machine is for the one in use now
+        if use and env["doc"].get("machine") != use and not any(s.get("features") for s in env["doc"].get("setups") or []):
+            env = {**env, "doc": {**env["doc"], "machine": use,
+                                  "setups": [{**s, "machine": use} for s in env["doc"].get("setups") or []]}}
         try:
             doc = self.with_fixtures(apply(env["doc"], b.get("draft"), self.machine_floor(env["doc"])))
             r = camdocs.put(root, job, doc, base_rev=base, by=agent or "studio")
@@ -1040,9 +1044,11 @@ class Router:
         view = SV.job_state(doc, setup.get("id"))
         if (setup.get("fixture") or {}).get("refused"):
             return 409, {"error": f"this setup cannot be held: {setup['fixture']['refused']}"}
-        material = view.get("material") or setup.get("stock", {}).get("material")
+        job_doc = doc.get("job") or {}
+        material = view.get("material") or (None if "material" in job_doc and job_doc["material"] is None
+                                            else setup.get("stock", {}).get("material"))   # not chosen yet is not aluminium
         if not material:
-            return 409, {"error": "the job has no stock material yet: set it first (draft.material)"}
+            return 409, {"error": "the job has no stock material yet: ask the person what the stock is, then set it (edit op=job, material)"}
         mid = setup.get("machine") or S.default_machine(self.app)
         from intent import toolsapi as TA
         lib = TA.library_for(self.app, setup.get("machine"))  # a Haas: its control's tools (the page asks /api/tools?machine=)
@@ -1075,19 +1081,22 @@ class Router:
             return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
         kind = self.machine_kind(env["doc"])
         doc, notes = FX.design(env["doc"], kind, self.machine_floor(env["doc"]))
+        from agentapi.flow import wrong_machine
+        wrong = wrong_machine(self.app, env["doc"])
         ask = FX.hold_question(doc, kind)   # a mill part cut out through: how it is held (the plan waits)
         # designed again to the same document: nothing is saved, so the page keeps its plan (a new
         # revision for every Plan press made the page take the job again and drop the plans running)
         if doc is env["doc"] or json.dumps(doc, sort_keys=True) == json.dumps(env["doc"], sort_keys=True):
             return 200, {"name": job, "rev": env["rev"], "changed": False, "refused": notes, "setups": len(doc["setups"]),
-                         "ask": ask}
+                         "ask": ask, "wrong_machine": wrong}
         try:
             r = camdocs.put(root, job, doc, base_rev=b.get("base_rev", env["rev"]), by=agent or "studio")
         except camdocs.Conflict as exc:
             return 409, {"error": str(exc)}
         except camdocs.DocError as exc:
             return 400, {"error": str(exc)}
-        return 200, {**r, "changed": True, "refused": notes, "setups": len(doc["setups"]), "ask": ask}
+        return 200, {**r, "changed": True, "refused": notes, "setups": len(doc["setups"]), "ask": ask,
+                     "wrong_machine": wrong}
 
     def machine_floor(self, doc: dict) -> float | None:
         """The job machine's floor in mm (None when its profile cannot be read)."""
@@ -1111,6 +1120,11 @@ class Router:
         except (KeyError, FileNotFoundError, camdocs.DocError) as exc:
             return 404, {"error": f"no job document {job!r} ({str(exc).strip(chr(39))})"}
         edit = {k: v for k, v in b.items() if k != "base_rev"}
+        if edit.get("op") == "machine":
+            have = [m["id"] for m in S.load(self.app).get("machines") or []]
+            edit["machine"] = edit.get("machine") or S.default_machine(self.app)
+            if edit["machine"] not in have:
+                return 400, {"error": f"no machine {edit['machine']!r} in OtterCNC (it has {', '.join(have) or 'none'})"}
         try:
             doc, changed = apply(env["doc"], edit, "agent" if agent else "studio", self.machine_floor(env["doc"]))
             doc = self.with_fixtures(doc)
@@ -1120,7 +1134,7 @@ class Router:
         except (FeatureError, camdocs.DocError) as exc:
             return 400, {"error": str(exc)}
         if agent:
-            what = changed.get("name") or "the job"
+            what = changed.get("name") or changed.get("machine") or "the job"
             self.guide.post(job, {"text": f"{edit.get('op', 'edit').capitalize()}: {what}"[:600]}, agent)
         key = "job" if edit.get("op") == "job" else "feature"
         return 200, {**r, key: changed, "features": [{"id": f["id"], "name": f["name"], "kind": f["kind"]}

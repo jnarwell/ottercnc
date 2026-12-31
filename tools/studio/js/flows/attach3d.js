@@ -24,7 +24,7 @@ export function attachView({ tip = null, mark, along = null }) {
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0xdbcabc, 1.6));
       const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-600, -900, 1400); scene.add(sun);
-      const m = buildFor(kind, app.travel);
+      const m = buildFor(...(app.scene && app.scene.drawn ? app.scene.drawn : [kind, app.travel]));
       if (tip && m.setTip) m.setTip(tip);
       scene.add(m.root);
       const off = m.workOffset ? m.workOffset() : [0, 0, 0];

@@ -7,10 +7,13 @@
 #viewport.center-mode #scene, #viewport.center-mode #overlay, #viewport.center-mode #labels, #viewport.center-mode #viewcube,
 #viewport.center-mode #readout, #viewport.center-mode #legend { display: none; }
 #center { position: absolute; inset: 0; background: var(--bg-1); overflow: auto; }
-#viewport.split-mode #center { right: 42%; border-right: 1px solid var(--line); }
-#viewport.split-mode #scene, #viewport.split-mode #overlay, #viewport.split-mode #labels { left: 58%; }
+#viewport.split-mode #center { right: calc(100% - var(--center-w, 42%)); border-right: 1px solid var(--line); }
+#viewport.split-mode #scene, #viewport.split-mode #overlay, #viewport.split-mode #labels { left: var(--center-w, 42%); }
 /* the overlay is a canvas: inset alone does not size it, so its width follows the split too */
-#viewport.split-mode #overlay { width: 42%; }
+#viewport.split-mode #overlay { width: calc(100% - var(--center-w, 42%)); }
+#centerSplit { display: none; }
+#viewport.split-mode #centerSplit { display: block; position: absolute; top: 0; bottom: 0; left: var(--center-w, 42%); width: 0; }
+#previewTag { position: absolute; right: var(--sp-3); bottom: var(--sp-3); z-index: 12; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: #fff; font-size: var(--fs-label); font-weight: 600; pointer-events: none; }
 #viewport.split-mode #viewcube { right: 8px; }
 
 .pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; background: var(--accent);

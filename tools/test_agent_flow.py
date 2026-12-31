@@ -507,3 +507,76 @@ def test_an_imported_program_is_walked_to_its_cut(srv):
     out = nxt(port)
     assert out["next"]["args"]["params"]["mode"] == "real", out["summary"]
     assert nxt(port, "other")["step"] == "part", "a job asked for by name is still that job"
+
+
+# ---- a job left on the machine that was in use before (build 41, first outside-the-gate session, 2026-12-31)
+THROUGH = {"thickness": 3, "material": "6061", "outline": {"rect": [34, 34]}, "holes": [{"x": 17, "y": 17, "dia": 18, "depth": 3}]}
+
+
+@pytest.fixture
+def two(tmp_path):
+    from learn import profile as P
+    with sim_app_server(tmp_path) as (port, app):
+        from studioapi import settings as S
+        app.machines_root = tmp_path / "machines"
+        for lib in ("haas-vf-2", "shapeoko-3"):
+            code, out = req(port, "POST", "/api/studio/machines", {"from": "library", "key": lib, "name": lib})
+            assert code == 200, out
+        ids = [m["id"] for m in S.load(app)["machines"]]
+        yield port, app, next(i for i in ids if "haas" in i), next(i for i in ids if "shapeoko" in i), S
+
+
+def _doc_of(port, name):
+    return req(port, "GET", f"/api/cam/docs/{name}", agent=AGENT)[1]["doc"]
+
+
+def test_an_empty_job_takes_the_machine_in_use_when_its_part_arrives(two):
+    from studioapi.draft import blank_doc
+    port, app, haas, router, S = two
+    put_doc(port, "job-1", blank_doc("Job 1", haas))
+    S.update(app, {"active_machine": router})
+    code, out = req(port, "POST", "/api/jobs/job-1/draft", {"draft": THROUGH}, agent=AGENT)
+    assert code == 200, out
+    d = _doc_of(port, "job-1")
+    assert d["machine"] == router and {s["machine"] for s in d["setups"]} == {router}
+    assert nxt(port, "job-1")["next"]["tool"] == "studio_plan_job"
+    assert req(port, "POST", "/api/jobs/job-1/fixtures", {}, agent=AGENT)[1]["ask"] is None   # no vise on a router
+
+
+def test_a_job_for_another_machine_is_named_before_anything_is_planned_and_can_move(two):
+    port, app, haas, router, S = two
+    S.update(app, {"active_machine": haas})
+    assert req(port, "POST", "/api/jobs/j/draft", {"draft": THROUGH, "new": True}, agent=AGENT)[0] == 200
+    fx = req(port, "POST", "/api/jobs/j/fixtures", {}, agent=AGENT)[1]
+    assert fx["wrong_machine"] is None and set(fx["ask"]["meaning"]) == set(fx["ask"]["options"])
+    assert "removes the 6.35 mm themselves" in fx["ask"]["meaning"]["mine"] and "No extra stock" in fx["ask"]["meaning"]["blank"]
+    assert req(port, "POST", "/api/jobs/j/features", {"op": "outline", "hold": "vise"}, agent=AGENT)[0] == 200
+    assert len(_doc_of(port, "j")["setups"]) == 2
+    S.update(app, {"active_machine": router})
+    out = nxt(port, "j")
+    assert out["job_machine"] == haas and "wrong machine" in out["blocked_by"][0]
+    assert out["next"]["tool"] == "studio_edit_feature" and out["next"]["args"]["op"] == "machine"
+    assert req(port, "POST", "/api/jobs/j/fixtures", {}, agent=AGENT)[1]["wrong_machine"]["machine"] == router
+    code, r = req(port, "POST", "/api/jobs/j/features", {"op": "machine"}, agent=AGENT)
+    assert code == 200, r
+    d = _doc_of(port, "j")
+    s0 = d["setups"][0]
+    assert d["machine"] == router and len(d["setups"]) == 1 and s0["stock"]["bottom"] == 0
+    assert s0["stack"]["under"] == "auto" and "outline_hold" not in s0
+    assert nxt(port, "j")["next"]["tool"] == "studio_plan_job"
+    assert req(port, "GET", "/api/jobs/j/spec?priority=balanced", agent=AGENT)[0] == 200
+
+
+def test_a_job_moves_only_to_a_machine_that_is_there(two):
+    port, app, haas, router, S = two
+    req(port, "POST", "/api/jobs/k/draft", {"draft": THROUGH, "new": True}, agent=AGENT)
+    code, out = req(port, "POST", "/api/jobs/k/features", {"op": "machine", "machine": "nope"}, agent=AGENT)
+    assert code == 400 and "nope" in out["error"]
+
+
+def test_a_job_for_a_machine_since_removed_is_named_too(two):
+    port, app, haas, router, S = two
+    S.update(app, {"active_machine": haas})
+    req(port, "POST", "/api/jobs/g/draft", {"draft": THROUGH, "new": True}, agent=AGENT)
+    S.update(app, {"machines": [m for m in S.load(app)["machines"] if m["id"] == router], "active_machine": router})
+    assert nxt(port, "g")["job_machine"] == haas

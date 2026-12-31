@@ -418,6 +418,8 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
       applyPose(st.pose === 'follow' ? 'follow' : 'iso', true);
     },
     get kind() { return dims.kind; },
+    /** what is drawn now, for a page that draws the same machine again: buildFor(...scene.drawn) */
+    get drawn() { return st.machineKey ? JSON.parse(st.machineKey) : [kind, travel, info]; },
     /** the axis whose jog moves the table, not the tool ('Y' on a 3018 or Nomad 3), else null: the jog
      *  pad can draw that arrow the way the table goes (G-code signs never change) */
     get movingTable() { return dims.movingTable || null; },

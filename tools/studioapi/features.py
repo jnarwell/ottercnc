@@ -17,6 +17,7 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
                      setup after the first is held (intent/fixture.py designs the fixture again)
     {"op": "outline", "hold": softjaws|vise|mine|blank}: on a mill, how a part whose outline goes through
                      it is held (intent/fixture.py hold_question; the setups are made from the answer)
+    {"op": "machine", "machine"?}: plan the job for another machine (over HTTP and MCP: the one in use by default)
 
 Any edit may name "setup" (a setup id): it then applies to that setup (default: setup 1). A
 fixture setup (intent/fixture.py) takes only "job": it is designed from the part, marks included. All on the setup's top face, in mm from the part's front-left corner, Z down from the top.
@@ -260,6 +261,18 @@ def _job(doc: dict, b: dict) -> dict:
         if b["priority"] not in PRIORITIES:
             raise DraftError(f"priority: one of {', '.join(PRIORITIES)}")
         j["priority"] = b["priority"]
+    if "material" in b:
+        from .draft import MATERIALS
+        if b["material"] not in MATERIALS:
+            raise DraftError(f"material: one of {', '.join(MATERIALS)}")
+        j["material"] = b["material"]
+        for s in doc.get("setups") or []:   # the fixture setups keep the material of their own blank
+            if s.get("role") != "fixture":
+                s["stock"] = {**(s.get("stock") or {}), "material": b["material"]}
+        j["stale"] = sorted(set((j.get("stale") or []) + LATER))
+        j["per_setup"] = {k: {**v, "stale": sorted(set((v.get("stale") or []) + LATER))} for k, v in (j.get("per_setup") or {}).items()}
+        if not j["per_setup"]:
+            del j["per_setup"]
     return j
 
 
@@ -289,6 +302,18 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
         if op == "job":
             out["job"] = _job(out, b)
             return out, out["job"]
+        if op == "machine":
+            # the whole job moves: every setup is planned again for that machine
+            mid = b.get("machine")
+            if not isinstance(mid, str) or not mid:
+                raise DraftError("machine: a machine's id")
+            out["machine"] = mid
+            for s in out["setups"]:
+                s["machine"] = mid
+            job = out.get("job") or {}
+            per = {k: {**v, "stale": sorted(set((v.get("stale") or []) + LATER))} for k, v in (job.get("per_setup") or {}).items()}
+            out["job"] = {**job, "stale": sorted(set((job.get("stale") or []) + LATER)), **({"per_setup": per} if per else {})}
+            return out, {"machine": mid}
         if op == "hold":
             # how a setup after the first is held (intent.fixture.options): the fixture is designed again
             pick = b.get("pick")
@@ -334,7 +359,7 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
                         raise DraftError(why)
                 s0["features"] = [f if x is cur else x for x in fs]
         else:
-            raise DraftError("op: add | update | mark | remove | job | hold | outline")
+            raise DraftError("op: add | update | mark | remove | job | hold | outline | machine")
     except DraftError as exc:
         raise FeatureError(str(exc)) from None
     job = out.get("job") or {}

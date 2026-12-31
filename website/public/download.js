@@ -95,5 +95,14 @@
     }
   }
 
+  // A Mac download goes to the first-launch guide, which starts the file itself. Without this script
+  // (or with Cmd/Ctrl/middle click) the link still downloads directly.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href="/download/mac"], a[href="/download/mac-intel"]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    location.href = `/open-on-mac?get=${a.getAttribute("href").split("/").pop()}`;
+  });
+
   main();
 })();

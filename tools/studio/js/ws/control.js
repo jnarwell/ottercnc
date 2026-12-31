@@ -322,7 +322,7 @@ export function controlWorkspace(app) {
     if (plan && plan.path.length > 1) {
       if (plan.running && t.motion && t.motion.plan_id === plan.plan_id && t.mpos) { liveIdx = planIndexNear(plan.path, t.mpos, liveIdx); return { plan: { pts: plan.path, upTo: liveIdx, at: t.mpos } }; }
       const sm = pl.track && pl.track.kind === 'plan' ? pl.sample() : null;
-      return { plan: { pts: plan.path, upTo: sm ? sm.idx : 0, at: sm && pl.t > 0 ? sm.p : null } };
+      return { plan: { pts: plan.path, upTo: sm ? sm.idx : 0, at: null } };   // the drawn tool is the marker
     }
     const jp = run.jobPath;
     if (jp) {
@@ -333,7 +333,7 @@ export function controlWorkspace(app) {
         let lo = 0, hi = map.length - 1;
         while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (map[mid] <= m.at_src) lo = mid; else hi = mid - 1; }
         upTo = lo + 1; at = t.mpos;
-      } else if (pl.track && pl.track.kind === 'job') { const sm = pl.sample(); upTo = sm ? sm.idx : 0; at = sm && pl.t > 0 ? sm.p : null; }
+      } else if (pl.track && pl.track.kind === 'job') { const sm = pl.sample(); upTo = sm ? sm.idx : 0; }
       const zCut = t.work_zero && t.work_zero[2] != null ? t.work_zero[2] + (run.pathMode === 'air' ? (jp.air_mm || 0) : 0) : null;
       return { job: { pts: jp.path, upTo, at, zCut } };
     }
@@ -343,7 +343,20 @@ export function controlWorkspace(app) {
     const t = getState().twin || {};
     const pl = app.player;
     const live = t.motion && t.motion.kind !== 'jog';
-    app.scene.setGhost(!live && pl.track && (pl.t > 0 || pl.playing) ? pl.sample().p : null);
+    app.scene.setGhost(null);
+    const on = !live && !!(pl.track && (pl.t > 0 || pl.playing));
+    let tag = $('previewTag');
+    if (!on) { if (tag) tag.remove(); return; }
+    if (!tag) { tag = h('div', { id: 'previewTag' }); $('viewport').append(tag); }
+    const words = (getState().caps || {}).sim ? 'Preview' : 'Preview: the real machine is not moving';
+    if (tag.textContent !== words) tag.textContent = words;
+  }
+  /** where the drawn machine stands while a path is played: on the path. null: where it really is */
+  function pose() {
+    const t = getState().twin || {}, pl = app.player;
+    if ((t.motion && t.motion.kind !== 'jog') || !(pl.track && (pl.t > 0 || pl.playing))) return null;
+    const sm = pl.sample();
+    return sm ? sm.p : null;
   }
 
   // ---------------------------------------------------------------- updates
@@ -439,9 +452,9 @@ export function controlWorkspace(app) {
       if (getState().plan) run.requestPlan; // keep the plan card
       app.scene.setFocus(null);
     },
-    leave() { lcnc.stop(); haas.stop(); jog.stop(); app.scene.setPins([], null); app.scene.setGhost(null); },
+    leave() { lcnc.stop(); haas.stop(); jog.stop(); app.scene.setPins([], null); app.scene.setGhost(null); const tag = $('previewTag'); if (tag) tag.remove(); },
     dockTabs: panes.dockTabs,
-    refresh, drawing, frame, update, key,
+    refresh, drawing, frame, pose, update, key,
     jogStop: () => jog.stop(),
     loadJob: id => run.loadJob(id),
     demo: id => demo(getState().demos.find(d => d.id === id)),

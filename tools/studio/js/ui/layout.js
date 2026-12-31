@@ -2,8 +2,8 @@
 // bottom dock's tab strip (double-click a tab maximises; collapsed shows only the strip).
 import { h, icon, $, clamp } from '../core/dom.js';
 
-const LIMITS = { browser: [200, 520], inspector: [280, 900], dock: [120, 560] };
-const DEFAULTS = { browser: 264, inspector: 320, dock: 200 };
+const LIMITS = { browser: [200, 520], inspector: [280, 900], dock: [90, 560], center: [26, 80] };   // center: a job step beside the 3D view, % of the width
+const DEFAULTS = { browser: 264, inspector: 320, dock: 200, center: 42 };
 
 export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced = {}, floatDock = () => false, onApply = null }) {
   const root = document.documentElement;
@@ -22,6 +22,7 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
     root.style.setProperty('--browser-now', `${flags.browser ? sizes.browser : 0}px`); // the toast lane starts past it
     root.style.setProperty('--inspector-w', `${sizes.inspector}px`);
     root.style.setProperty('--dock-h', `${sizes.dock}px`);
+    root.style.setProperty('--center-w', `${sizes.center}%`);
     $('body').classList.toggle('no-browser', !flags.browser);
     $('body').classList.toggle('no-inspector', !flags.inspector);
     $('app').classList.toggle('dock-collapsed', !flags.dock);
@@ -38,9 +39,9 @@ export function createLayout({ getWs, defaults = {}, sizeDefaults = {}, forced =
       e.preventDefault();
       sp.setPointerCapture(e.pointerId);
       sp.classList.add('drag');
-      const x0 = e.clientX, y0 = e.clientY, s0 = sizes[which];
+      const x0 = e.clientX, y0 = e.clientY, s0 = sizes[which], full = $('viewport').clientWidth || 1;
       const move = ev => {
-        const d = which === 'browser' ? ev.clientX - x0 : which === 'inspector' ? x0 - ev.clientX : y0 - ev.clientY;
+        const d = which === 'center' ? ((ev.clientX - x0) / full) * 100 : which === 'browser' ? ev.clientX - x0 : which === 'inspector' ? x0 - ev.clientX : y0 - ev.clientY;
         sizes = { ...sizes, [which]: clamp(s0 + d, ...LIMITS[which]) };
         if (which === 'dock' && !flags.dock) flags = { ...flags, dock: true };
         apply();

@@ -561,6 +561,17 @@ def _outline_ring(f: dict) -> list[list[float]]:
 OUTLINE_HOLD = ("softjaws", "vise", "mine", "blank")
 
 
+def hold_words(option: str, part_mm: float) -> str:
+    """What an answer does, for an assistant to tell the person (the page's own words: HOLD_WORDS in
+    studio/js/views/flow_logic.js). An assistant given only the keys guessed two of them wrong."""
+    t = f"{FACEOFF_MM:g} mm"
+    return {"softjaws": f"Leave {t} of extra stock under the part. Setup 2 flips it into soft jaws OtterCNC designs and faces the {t} off.",
+            "vise": f"Leave {t} of extra stock under the part. Setup 2 flips it onto parallels in the vise, held by its square sides, and faces the {t} off.",
+            "mine": f"Leave {t} of extra stock under the part. One setup: the outline stops at the part's bottom ({part_mm:g} mm) and the person removes the {t} themselves.",
+            "blank": "No extra stock under the part. The outline is still cut, through the blank's full depth, and the person holds it their own way "
+                     "(they say on Setup what is under and around it)."}[option]
+
+
 def _case(doc: dict, kind: str) -> dict | None:
     """The first setup when it is the face-off case (a mill, one part setup, an outside profile through
     the part, held in a vise or not said yet), else None."""
@@ -608,6 +619,7 @@ def hold_question(doc: dict, kind: str) -> dict | None:
         return None
     opts = [o for o in OUTLINE_HOLD if o != "vise" or _rect(_outline_ring(c["ol"]))]
     return {"key": "outline_hold", "setup": c["s0"].get("id"), "answer": c["choice"], "options": opts,
+            "meaning": {o: hold_words(o, c["part_z"]) for o in opts},
             "faceoff_mm": FACEOFF_MM, "part_mm": c["part_z"], "outline": c["ol"].get("name") or c["ol"].get("id")}
 
 
@@ -622,7 +634,7 @@ def faceoff(doc: dict, kind: str) -> dict:
     c = _case(doc, kind)
     if c is None:
         if kind != "mill":
-            return doc
+            return _off_the_mill(doc)
         parts = [s for s in (doc.get("setups") or []) if s.get("role") != "fixture"]
         return _drop_faceoff(doc) if any(s.get("faceoff") for s in parts) else doc
     s0, st0, ol, part_z, mine, choice = c["s0"], c["st0"], c["ol"], c["part_z"], c["mine"], c["choice"]
@@ -653,9 +665,9 @@ def faceoff(doc: dict, kind: str) -> dict:
     # turned over about X: the part's front stays at the front, its bottom comes up
     prof = [[_r(x - min(xs)), _r(max(ys) - y)] for x, y in reversed(ring)]
     zt = part_z + FACEOFF_MM
-    sd = float(stock.get("sides") or 0) if stock.get("mode") == "model" else max(0.0, (fr["x"] - L) / 2)
+    m = blank_margins(stock, L, W) if stock.get("mode") == "model" else (max(0.0, (fr["x"] - L) / 2),) * 4
     from studioapi.draft import feature
-    face = feature("face", "Face to thickness", {"rect": [_r(-sd), _r(-sd), _r(L + sd), _r(W + sd)]}, FACEOFF_MM,
+    face = feature("face", "Face to thickness", {"rect": [_r(-m[0]), _r(-m[3]), _r(L + m[2]), _r(W + m[1])]}, FACEOFF_MM,
                    "tolerance", "fixture")
     face["intent"] = {**face["intent"], "position_mm": position_default(L, W)}
     old = mine[0] if mine else None
@@ -689,6 +701,19 @@ def faceoff(doc: dict, kind: str) -> dict:
             out["setups"] = [s for s in out["setups"] if s.get("serves") != sid]
     else:
         out["setups"].append(new)
+    return out
+
+
+def _off_the_mill(doc: dict) -> dict:
+    """A job answered on a mill and moved to a router: the vise, its parallels, the stock under the part and
+    the flip go; a router holds the part on its bed with tabs. Any other job comes back unchanged."""
+    if not any(s.get("outline_hold") or s.get("faceoff") for s in doc.get("setups") or []):
+        return doc
+    out = _drop_faceoff(doc)
+    for s in out["setups"]:
+        s.pop("outline_hold", None)
+        if (s.get("stack") or {}).get("hold") == "vise":
+            s["stack"] = {"version": 1, "under": "auto"}
     return out
 
 
@@ -786,6 +811,19 @@ def _shift(g: dict, dx: float, dy: float) -> dict:
     return o
 
 
+def blank_margins(st: dict, w: float, d: float) -> tuple[float, float, float, float]:
+    """Spare stock past the part: left, front, right, back (mm). studio/js/ws/doc.js blankMargins is the same rule."""
+    k = st.get("blank") or {}
+    if not (float(k.get("x") or 0) > 0 and float(k.get("y") or 0) > 0):
+        s = float(st.get("sides") or 0)
+        return s, s, s, s
+    from studioapi.draft import OUTLINE_SIDES_MM
+    sx, sy = max(0.0, float(k["x"]) - w), max(0.0, float(k["y"]) - d)
+    corner = k.get("at") == "corner"
+    left, front = (min(OUTLINE_SIDES_MM, sx / 2), min(OUTLINE_SIDES_MM, sy / 2)) if corner else (sx / 2, sy / 2)
+    return left, front, sx - left, sy - front
+
+
 def stock_frame(setup: dict) -> dict:
     st = setup["stock"]
     if st.get("mode") != "model":
@@ -793,9 +831,9 @@ def stock_frame(setup: dict) -> dict:
     from studioapi.draft import bounds
     bs = [b for b in (bounds(f) for f in setup["features"] if not f.get("suppressed")) if b]
     b = (min(v[0] for v in bs), min(v[1] for v in bs), max(v[2] for v in bs), max(v[3] for v in bs)) if bs else (0, 0, st["x"], st["y"])
-    sd = float(st.get("sides") or 0)
+    left, front, right, back = blank_margins(st, b[2] - b[0], b[3] - b[1])
     top = float(st.get("top") or 0)
-    return {"x0": b[0] - sd, "y0": b[1] - sd, "x": b[2] - b[0] + 2 * sd, "y": b[3] - b[1] + 2 * sd,
+    return {"x0": b[0] - left, "y0": b[1] - front, "x": b[2] - b[0] + left + right, "y": b[3] - b[1] + front + back,
             "z": float(st["z"]) + top + float(st.get("bottom") or 0), "top": top}
 
 

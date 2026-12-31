@@ -83,3 +83,13 @@ def test_a_simulator_entry_for_another_machine_is_drawn_as_that_machine(sim):
                    "connection": {"kind": "this-server", "label": "simulator in this Studio", "sim": "sim-shapeoko-4-xxl"}}]})
     code, m = req(port, "GET", "/api/studio/machines/sim-shapeoko-4-xxl/model")
     assert code == 200 and m["model3d"] == "shapeoko-4-xl" and m["preset"] == "shapeoko-4-xxl" and m["from"] == "profile", m
+
+
+def test_a_fault_while_switching_machines_is_answered(sim, monkeypatch, capsys):
+    """Builds up to 41 lacked a module the Tormach's controller needs: the connection dropped and the button did nothing."""
+    port, _ = sim
+    def missing(*a, **k):
+        raise ModuleNotFoundError("No module named 'studio_bridge'")
+    monkeypatch.setattr(simapi, "switch", missing)
+    code, out = req(port, "POST", "/api/sim/machine", {"id": "nomad-3"})
+    assert code == 500 and "studio_bridge" in out["error"]

@@ -899,6 +899,17 @@ def make_handler(app: App):
                 self._json(404, {"error": "not found"})
 
         def do_POST(self):
+            try:
+                self._post()
+            except (ConnectionError, TimeoutError):
+                raise   # the page went away: nobody to answer
+            except Exception as exc:   # an answer the page can show; without one the button looks dead
+                traceback.print_exc()
+                self.close_connection = True
+                self._json(500, {"error": f"OtterCNC hit an internal error ({type(exc).__name__}: {exc}). "
+                                          "Help > Report a problem sends the details."})
+
+        def _post(self):
             if not self._host_ok():
                 return
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):

@@ -49,6 +49,7 @@ export function dims(travel = {}, info = {}) {
     kind: 'router', model: info.model || 'Shapeoko 5 Pro', id,
     travel: { X: tx, Y: ty, Z: tz }, width, depth, front, rear, deck, floor, top, cx,
     beamY: BEAM_Y, railX: width / 2 - 96, strips, bedLen, bedRear: -5,
+    slots: { pitch: S5.slot, x: Array.from({ length: strips - 1 }, (_, i) => cx + (i + 1 - strips / 2) * S5.slot) },
     // the whole machine in view (the scene fits this sphere)
     frame: { c: [cx, front + depth / 2 + 40, deck + 110], r: 0.46 * Math.hypot(width, depth, top - floor) },
     span: Math.max(width, depth, top - floor),

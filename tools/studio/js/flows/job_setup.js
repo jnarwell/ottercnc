@@ -26,7 +26,7 @@ import { createJog } from '../ws/control_jog.js';
 import { UNDER, HOLD, THROUGH, SHEETS, PARALLEL_W, PARALLEL_H, STACK_VERSION, stackWords, stackBoxes } from '../ws/stack.js';
 import { MATERIALS } from '../ws/doc.js';
 import { sizeText, lenText } from '../ws/units.js';
-import { holdArt, hasHoldArt, marginArt } from '../ui/hold_art.js';
+import { holdArt, hasHoldArt, blankArt } from '../ui/hold_art.js';
 import { cutterArt } from '../ui/cutter_art.js';
 import { cutterName, cutterSub } from '../ws/toollib.js';
 import { toolWords, haasToolWords as haasWords } from '../views/flow_logic.js';
@@ -48,7 +48,7 @@ const toMm = (v, u) => (v == null ? null : u === 'in' ? +(v * 25.4).toFixed(4) :
 const fromMm = (mm, u) => (mm == null ? null : u === 'in' ? +(mm / 25.4).toFixed(4) : +mm);
 
 /** the stack the answers describe, from the one the setup has now (ws/stack.js format) */
-export function stackFromAnswers(base, a, fr, unit = 'mm') {
+export function stackFromAnswers(base, a, fr, unit = 'mm', { margins = null, pitch = 0, moved = false } = {}) {
   const s = JSON.parse(JSON.stringify(base || {}));
   delete s.legacy;
   s.version = STACK_VERSION;
@@ -73,17 +73,31 @@ export function stackFromAnswers(base, a, fr, unit = 'mm') {
   const others = (s.around || []).filter(x => x.kind !== 'clamp' && x.kind !== 'screw');
   if (kind) {
     const mine = (s.around || []).filter(x => x.kind === kind);
-    const n = Math.max(0, Math.min(4, Math.round(a.count ?? mine.length)));
-    const out = mine.slice(0, n);
-    for (let i = out.length; i < n; i++) out.push({ kind, rect: aroundAt(kind, i, fr) });
+    let n = Math.max(0, Math.min(4, Math.round(a.count ?? mine.length)));
+    if (kind === 'clamp' && pitch && n > 2 && fr.x < pitch + 24) n = 2;   // only one T-slot runs under it
+    // another count or another blank: every clamp has a new place, and the ones it had are wrong
+    const out = moved || n !== mine.length ? [] : mine;
+    for (let i = out.length; i < n; i++) out.push({ kind, rect: aroundAt(kind, i, fr, { margins, pitch, n }) });
     s.around = [...others, ...out];
   } else s.around = others;
   return s;
 }
-export function aroundAt(k, n, fr) {
-  const r = k === 'screw'
-    ? [[-8, -8, -2, -2], [fr.x + 2, -8, fr.x + 8, -2], [-8, fr.y + 2, -2, fr.y + 8], [fr.x + 2, fr.y + 2, fr.x + 8, fr.y + 8]][n % 4]
-    : [[-30, fr.y / 2 - 10, -2, fr.y / 2 + 10], [fr.x + 2, fr.y / 2 - 10, fr.x + 30, fr.y / 2 + 10], [fr.x / 2 - 10, -30, fr.x / 2 + 10, -2], [fr.x / 2 - 10, fr.y + 2, fr.x / 2 + 10, fr.y + 30]][n % 4];
+/** a clamp's bar (Carbide's Essential Clamp, estimated from its photo: no drawing is published) and how much
+ *  of its nose rests on the stock */
+export const CLAMP = { length: 80, width: 20, height: 20, nose: 10 };
+/** what the n-th clamp or screw covers, stock mm: the plan keeps every move off it. A clamp lies on top of the
+ *  stock's edge, so the box reaches onto the stock; on a table with T-slots it lies along the slot it bolts into. */
+export function aroundAt(k, n, fr, { margins = null, pitch = 0, n: count = 2 } = {}) {
+  if (k === 'clamp') {
+    const m = margins || [0, 0, 0, 0], w = CLAMP.width / 2;
+    const nose = side => Math.max(4, Math.min(CLAMP.nose, m[side] - 6.6));   // a 1/4 in cutter still passes between it and the part
+    const two = pitch && count > 2 ? pitch / 2 : !pitch && fr.x > 160 && count > 2 ? fr.x / 4 : 0;
+    const front = x => [x - w, nose(1) - CLAMP.length, x + w, nose(1)], back = x => [x - w, fr.y - nose(3), x + w, fr.y - nose(3) + CLAMP.length];
+    const left = [nose(0) - CLAMP.length, fr.y / 2 - w, nose(0), fr.y / 2 + w], right = [fr.x - nose(2), fr.y / 2 - w, fr.x - nose(2) + CLAMP.length, fr.y / 2 + w];
+    const at = pitch || two ? [front(fr.x / 2 - two), back(fr.x / 2 + two), back(fr.x / 2 - two), front(fr.x / 2 + two)] : [left, right, front(fr.x / 2), back(fr.x / 2)];
+    return at[n % 4].map(v => +v.toFixed(1));
+  }
+  const r = [[-8, -8, -2, -2], [fr.x + 2, -8, fr.x + 8, -2], [-8, fr.y + 2, -2, fr.y + 8], [fr.x + 2, fr.y + 2, fr.x + 8, fr.y + 8]][n % 4];
   return r.map(v => +v.toFixed(1));
 }
 /** the answers the pages start from: what the setup says now */
@@ -106,7 +120,7 @@ const stackKey = s => JSON.stringify([s.under, s.hold, s.through, s.layer && [s.
  * S.haas(), S.kind(), S.frame(), S.stack(), S.applyStack(stack), S.at(stack) -> {fr, z, boxes},
  * S.result() (the chosen plan's result), S.tools() (tools in cutting order), S.post(res, load),
  * S.tick(key), S.reach() (why the cut does not fit at this zero), S.haasOffset(), S.replan(),
- * S.items() (what is ticked), S.margin() / S.setMargin(mm) (model stock only).
+ * S.items() (what is ticked), S.blank() / S.setBlank({x, y, at}) and S.margins(blank) (model stock only).
  */
 export function jobSetupFlow(app, S) {
   const u = app.units();
@@ -117,32 +131,41 @@ export function jobSetupFlow(app, S) {
   const base = S.stack();
   let startKey = stackKey(base);   // what the plan was made for; a save moves it
   const tw = () => app.getState().twin || {};
-  const fr = () => S.frame();
-  const blankWords = () => sizeText([fr().x, fr().y, fr().z], u, 1);
+  const sized = !!(s0.stock && s0.stock.mode === 'model' && !haas);   // the person says how big their blank is
+  const blank0 = sized ? S.blank() : null;
+  const blankOf = st => (sized && st && st.bw != null && st.bd != null && blankChanged(st) ? { x: toMm(st.bw, u), y: toMm(st.bd, u), at: st.bat } : null);
+  const fr = st => S.frame(blankOf(st));
+  const blankWords = st => sizeText([fr(st).x, fr(st).y, fr(st).z], u, 1);
   const res = S.result();
   const tools = S.tools();
   // a metric margin shown in an inch shop as a round inch value (5 mm reads 0.2, not 0.1969); it is only
   // written back when the person changes it, so the plan keeps the exact value until then
   const niceIn = v => { if (v == null || u !== 'in') return v; const r2 = Math.round(v * 100) / 100; return Math.abs(r2 - v) < 0.004 ? r2 : Math.round(v * 1000) / 1000; };
-  const state = { ...answersFrom(base, u), margin: niceIn(fromMm(S.margin(), u)), fxpick: fx ? fx.pick : null };
-  const current = st => stackFromAnswers(base, st, fr(), u);
+  const state = { ...answersFrom(base, u), ...(sized ? { bw: niceIn(fromMm(blank0.x, u)), bd: niceIn(fromMm(blank0.y, u)), bat: blank0.at || 'middle' } : {}), fxpick: fx ? fx.pick : null };
+  let had = sized ? { bw: state.bw, bd: state.bd, bat: state.bat } : {};
+  function blankChanged(st) { return sized && ['bw', 'bd', 'bat'].some(k => st[k] !== had[k]); }
+  const current = st => stackFromAnswers(base, st, fr(st), u, { margins: sized ? S.margins(blankOf(st)) : null, pitch: haas ? 0 : S.slotPitch(), moved: blankChanged(st) });
   const changed = st => !fx && stackKey(current(st)) !== startKey;
-  const view3d = (opts = {}) => ({ view: (el, ctx) => stockView(el, app, () => S.at(fx ? null : current(ctx.state)), opts) });
+  const view3d = (opts = {}) => ({ view: (el, ctx) => stockView(el, app, () => S.at(fx ? null : current(ctx.state), blankOf(ctx.state)), opts) });
   const tick = (...ks) => () => ks.forEach(k => S.tick(k));
-  let margin0 = state.margin;
-  const marginChanged = st => st.margin != null && st.margin !== margin0;
 
   const drawn = ([value, title, sub]) => ({ value, title, sub, ...(hasHoldArt(value) ? { art: () => holdArt(value) } : {}) });
   const steps = [];
   // ---------------------------------------------------------------- the blank
-  if (s0.stock && s0.stock.mode === 'model' && !haas) {
-    steps.push({ id: 'margin', title: 'How much bigger is your blank than the part?', line: 'The spare material past each edge of the part: it gets cut away.',
-      visual: { view: (el, ctx) => marginView(el, S.part(), ctx, u) },
-      body: { type: 'field', key: 'margin', unit: u, number: true, min: 0, max: u === 'in' ? 4 : 100, placeholder: u === 'in' ? '0.1' : '2' } });
+  if (sized) {
+    const pt = S.part(), up = mm => (u === 'in' ? Math.ceil(mm / 25.4 * 1000) / 1000 : Math.ceil(mm * 10) / 10), max = u === 'in' ? 120 : 3000;
+    const visual = mark => ({ view: (el, ctx) => blankView(el, pt, ctx, u, mark, S.margins) });
+    steps.push({ id: 'blankw', title: 'How wide is your blank?', line: `Measure the piece you will clamp down, left to right. The part is ${lenText(pt.x, u, 1)} wide.`,
+      visual: visual('x'), body: { type: 'field', key: 'bw', unit: u, number: true, min: up(pt.x), max } });
+    steps.push({ id: 'blankd', title: 'How deep is it, front to back?', line: `The part is ${lenText(pt.y, u, 1)} front to back.`,
+      visual: visual('y'), body: { type: 'field', key: 'bd', unit: u, number: true, min: up(pt.y), max } });
+    // only a blank with room to choose is asked where on it the part goes
+    steps.push({ id: 'blankat', when: st => toMm(st.bw, u) - pt.x > 45 || toMm(st.bd, u) - pt.y > 45, title: 'Where on the blank should it be cut?', line: 'By the corner leaves the rest in one piece for another part.',
+      visual: visual(null), body: { type: 'choice', key: 'bat', options: [{ value: 'middle', title: 'In the middle' }, { value: 'corner', title: 'By the front-left corner' }] } });
   }
   steps.push({ id: 'blank', title: haas ? 'Put the blank in the vise' : 'Put the blank on the bed',
     line: `It needs to be at least ${blankWords()}: the part plus what the plan cuts around it.`,
-    visual: view3d(), action: { kind: 'confirm', ok: 'My blank is at least this' }, onNext: tick('material') });
+    visual: view3d(), action: { kind: 'confirm', ok: sized ? 'It is on the bed' : 'My blank is at least this' }, onNext: tick('material') });
 
   // ---------------------------------------------------------------- what holds it
   if (fx) {
@@ -176,16 +199,17 @@ export function jobSetupFlow(app, S) {
       body: { type: 'choice', grid: true, pics: true, key: 'hold', options: HOLD.filter(([v]) => !haas || HAAS_HOLD.includes(v)).map(([value, title]) => drawn([value, title, (haas && HAAS_HOLD_SUB[value]) || HOLD_SUB[value]])) } });
     steps.push({ id: 'jaws', when: st => st.hold === 'vise', title: 'How much stands above the jaws?', line: 'From the jaw tops to the stock top. 0 means nothing may cut past the front and back faces.',
       body: { type: 'field', key: 'jaws', unit: u, number: true, min: 0, max: fromMm(Math.max(1, fr().z), u), placeholder: '0' } });
-    steps.push({ id: 'count', when: st => st.hold === 'clamps' || st.hold === 'screws', title: 'How many clamps hold it?', line: 'OtterCNC puts them at the sides of the stock and keeps every move off them.',
+    steps.push({ id: 'count', when: st => st.hold === 'clamps' || st.hold === 'screws', title: 'How many clamps hold it?', line: S.slotPitch() && !haas ? 'They bolt into the T-slots, in front of the blank and behind it. The plan keeps every move off them.' : 'OtterCNC puts them at the edges of the stock and keeps every move off them.',
       body: { type: 'field', key: 'count', number: true, min: 1, max: 4, placeholder: '2' } });
   }
-  steps.push({ id: 'save', when: st => changed(st) || marginChanged(st),
+  steps.push({ id: 'save', when: st => changed(st) || blankChanged(st),
     title: S.job.doc().job.plan ? 'Planning again for this setup' : 'Saving the setup', line: 'The plan follows what is under and around the stock.',
     action: { kind: 'run', working: S.job.doc().job.plan ? 'Planning it three ways for this setup…' : 'Saving…', done: 'Done: the plan keeps clear of it.',
       stoppedText: 'Stopped. The setup is saved; plan again on the Plan step.',
       async run(ctx) {
-        if (changed(ctx.state)) { const nx = current(ctx.state); S.applyStack(nx); startKey = stackKey(nx); }
-        if (marginChanged(ctx.state)) { S.setMargin(toMm(ctx.state.margin, u)); margin0 = ctx.state.margin; }
+        const nx = current(ctx.state), was = changed(ctx.state);   // both read before either is written
+        if (blankChanged(ctx.state)) { S.setBlank(blankOf(ctx.state)); had = { bw: ctx.state.bw, bd: ctx.state.bd, bat: ctx.state.bat }; }
+        if (was) { S.applyStack(nx); startKey = stackKey(nx); }
         if (S.job.doc().job.plan) {
           const ok = await S.replan(ctx.signal);
           if (!ok) throw new Error(S.planWhy() || 'the plan cannot hold everything with this setup: open the Plan step to see why');
@@ -293,7 +317,7 @@ export function jobSetupFlow(app, S) {
 
   steps.push({ id: 'review', title: 'Ready to cut', line: 'Change anything that is wrong, then go to Cut.', next: 'Go to Cut',
     body: { type: 'review', rows: st => [
-      { label: 'Blank', value: `at least ${blankWords()}`, step: 'blank' },
+      { label: 'Blank', value: `${sized ? '' : 'at least '}${blankWords(st)}`, step: 'blank' },
       fx ? { label: 'Held in', value: fx.kind === 'plate' ? 'the fixture plate OtterCNC designed' : 'the soft jaws OtterCNC designed' }
         : { label: 'Under and around', value: stackWords(current(st)), step: 'under' },
       { label: haas ? 'Tools' : 'First tool', value: tools.length ? (haas ? tools.map(haasToolWords).join(', ') : toolWords(tools[0])) : null, step: 'tool' },
@@ -305,6 +329,7 @@ export function jobSetupFlow(app, S) {
   // a page's title is read as it opens: two pages name what the answer before them chose
   const titled = (id, fn, prop = 'title') => { const x = steps.find(y => y.id === id); if (x) Object.defineProperty(x, prop, { get: () => fn(flowState() || {}), enumerable: true }); };
   titled('clamp', () => S.clampWords() || 'Put what holds it where the 3D view shows it: the plan keeps every move off it.', 'line');
+  titled('blank', st => (sized ? `${blankWords(st)}, turned the way you measured it: left to right, then front to back.` : `It needs to be at least ${blankWords(st)}: the part plus what the plan cuts around it.`), 'line');
   if (haas) titled('blank', st => (st.hold && st.hold !== 'vise' ? 'Put the blank on the table' : 'Put the blank in the vise'));
   titled('count', st => (st.hold === 'screws' ? 'How many screws hold it?' : 'How many clamps hold it?'));
   titled('layer2', st => (st.under === 'plate' ? 'How thick is the fixture plate?' : 'How thick is the spoilboard?'));
@@ -355,14 +380,17 @@ export function toolView(el, app, key, u) {
   return () => { on = false; };
 }
 /** the blank around the part, redrawn as the number is typed */
-function marginView(el, part, ctx, u) {
-  const m = marginArt(part);
+function blankView(el, part, ctx, u, mark, margins) {
+  const m = blankArt(part);
   el.append(m.el);
   let on = true, was = null;
   const tick = () => {
     if (!on) return;
-    const v = ctx.state.margin;
-    if (v !== was) { was = v; m.draw(toMm(v, u), v == null ? '' : `${v} ${u}`); }
+    const s = ctx.state, typed = el.closest('.sa-page, .sa, body').querySelector('.sa-input'), key = mark === 'x' ? 'bw' : mark === 'y' ? 'bd' : null;
+    const live = key && typed ? parseFloat(typed.value) : NaN;   // drawn as it is typed, before Continue
+    const b = { x: toMm(s.bw, u), y: toMm(s.bd, u), at: s.bat }, now = [s.bw, s.bd, s.bat, live].join();
+    if (Number.isFinite(live) && live > 0) b[mark] = toMm(live, u);
+    if (now !== was) { was = now; m.draw(b, margins(b), mark, mark ? `${+(+fromMm(b[mark], u)).toFixed(u === 'in' ? 3 : 1)} ${u}` : ''); }
     requestAnimationFrame(tick);
   };
   tick();
@@ -389,7 +417,7 @@ export function stockView(el, app, at, opts = {}) {
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xdbcabc, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-600, -900, 1400); scene.add(sun);
-    const m = buildFor(kind, app.travel);
+    const m = buildFor(...(app.scene && app.scene.drawn ? app.scene.drawn : [kind, app.travel]));   // the machine in the main view, with its own bed
     scene.add(m.root);
     const work = new THREE.Group();
     scene.add(work);
@@ -415,7 +443,7 @@ export function stockView(el, app, at, opts = {}) {
       }
       // close on the stock, the machine around it for context; with the tool drawn, on the tool
       // and the stock together (the tool alone before work zero puts the stock anywhere)
-      const size = a ? Math.max(a.fr.x, a.fr.y, 60) : 60;
+      const size = a ? Math.max(a.fr.x, a.fr.y, 60, ...(a.boxes || []).filter(b => b.name === 'clamp').flatMap(b => [b.x1 - Math.min(0, b.x0), b.y1 - Math.min(0, b.y0)])) : 60;
       const sc = a ? [o[0] + a.z[0] + a.fr.x / 2, o[1] + a.z[1] + a.fr.y / 2, o[2] + a.z[2] - a.fr.z / 2] : null;
       const tip = opts.tool && t.mpos ? [o[0] + t.mpos[0], o[1] + t.mpos[1], o[2] + t.mpos[2]] : null;
       const tgt = tip && sc ? sc.map((v, i) => (v + tip[i]) / 2) : tip || sc;

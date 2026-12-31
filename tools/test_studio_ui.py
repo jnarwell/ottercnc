@@ -543,6 +543,25 @@ def test_job_part_plan_setup_cut_check(live):
     assert "Air cut" in live.text("#center") or "air cut" in live.text("#center")
     # the Cut step owns preview -> air: a player in the step, the same server gates as before
     assert live.pg.locator(".cutview .cutplayer .player").count() == 1
+    # the preview moves the drawn machine along the path, not a dot beside a still one (Jamie, build 41), and says it is one
+    was = live.ev("__studio.app.scene.live.slice()")
+    live.ev("(() => { const p = __studio.app.player; p.pause(); p.seek(p.total() * 0.5); })()")
+    live.pg.wait_for_timeout(400)
+    at = live.ev("({ tool: __studio.app.scene.live, path: __studio.app.player.sample().p, dot: __studio.app.workspace(__studio.getState().ws).drawing().job.at })")
+    assert max(abs(a - b) for a, b in zip(at["tool"], at["path"])) < 0.01 and at["dot"] is None, at
+    assert live.text("#previewTag").startswith("Preview")
+    assert max(abs(a - b) for a, b in zip(live.ev("__studio.getState().twin.mpos"), was)) < 0.5, "the machine itself did not move"
+    live.ev("__studio.app.player.seek(0)")
+    live.pg.wait_for_function("!document.getElementById('previewTag')", timeout=5000)
+    assert max(abs(a - b) for a, b in zip(live.ev("__studio.app.scene.live"), was)) < 0.5, "drawn where it stands again"
+    # the 3D view takes the width the person drags to it, and keeps it
+    grip, wide = live.pg.locator("#centerSplit").bounding_box(), live.pg.locator("#scene").bounding_box()["width"]
+    live.pg.mouse.move(grip["x"], grip["y"] + 120)
+    live.pg.mouse.down()
+    live.pg.mouse.move(grip["x"] - 90, grip["y"] + 120, steps=4)
+    live.pg.mouse.up()
+    assert live.pg.locator("#scene").bounding_box()["width"] > wide + 60
+    assert any('"center"' in v for v in live.ev("Object.values(localStorage)"))
     live.ev("__studio.player.setSpeed(64); __studio.player.play()")
     live.pg.wait_for_function("(__studio.getState().jobStatus || {}).previewed", timeout=90000)
     hold = live.pg.locator(".cutview button.hold.go").first

@@ -21,6 +21,8 @@
 .pg > .v { flex-wrap: wrap; }
 
 /* gate chain: Simulated → Air → Real */
+.cutview { container-type: inline-size; }
+@container (max-width: 330px) { .gates { flex-direction: column; } }
 .gates { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .gate { flex: 1; display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-1) var(--sp-2); background: var(--bg-1); min-width: 0; position: relative; }
 .gate + .gate { border-left: 1px solid var(--line); }

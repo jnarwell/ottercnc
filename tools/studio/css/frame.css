@@ -107,8 +107,12 @@ table td.mono, .pg > .v.mono { font-family: var(--font); }
 #browserBody { flex: 1; min-height: 0; }
 #browserLower { flex: 0 0 180px; border-top: 1px solid var(--line); }
 .vsplit, .hsplit { position: relative; z-index: 15; }
-.vsplit::before { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
-.hsplit::before { content: ""; position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; }
+.vsplit::before { content: ""; position: absolute; top: 0; bottom: 0; left: -5px; width: 10px; cursor: col-resize; }
+/* a grip in sight: a panel that can be dragged looks it */
+.vsplit::after { content: ""; position: absolute; top: calc(50% - 18px); left: -2px; width: 4px; height: 36px; border-radius: 2px; background: var(--text-3); opacity: .55; pointer-events: none; }
+.hsplit::after { content: ""; position: absolute; left: calc(50% - 18px); top: -2px; height: 4px; width: 36px; border-radius: 2px; background: var(--text-3); opacity: .55; pointer-events: none; }
+#body.no-browser [data-split="browser"]::after, #body.no-inspector [data-split="inspector"]::after, #app.dock-collapsed [data-split="dock"]::after { display: none; }
+.hsplit::before { content: ""; position: absolute; left: 0; right: 0; top: -5px; height: 10px; cursor: row-resize; }
 .vsplit:hover::before, .vsplit.drag::before, .hsplit:hover::before, .hsplit.drag::before { background: #0b6bd855; }
 
 /* ---------------------------------------------------------------- dock */

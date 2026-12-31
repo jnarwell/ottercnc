@@ -8,6 +8,7 @@ import { h, icon, $ } from '../core/dom.js';
 import { iconButton } from '../ui/components.js';
 import { toast, menu } from '../ui/overlay.js';
 import { newDoc, normalizeDoc, MATERIALS } from '../ws/doc.js';
+import { mergeDocs } from '../ws/docmerge.js';
 import { runSetup } from '../ui/setup.js';
 import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
@@ -55,6 +56,7 @@ export function jobView(app) {
       planNow: () => { select('plan'); const d = view(app.getState().doc); if ((d.job.stale || []).includes('plan') && Object.keys(steps.plan.results()).length) steps.plan.run(); },
       paint: () => paint(),
       draft: (d, label) => (locked(label) ? Promise.resolve(false) : serverDraft(d, label)),
+      placeStock: () => steps.setup.placeStock(),   // the stock and its clamps in the 3D view, for the Cut step too
       feature: (edit, label, opts) => (locked(label) ? Promise.resolve(false) : serverFeature(typeof edit === 'function' ? d => withSetup(edit(view(d))) : withSetup(edit), label, opts)),
       save: () => save(cur),
       // why the part and plan cannot change now ('' = they can): this job's program is being cut
@@ -113,7 +115,7 @@ export function jobView(app) {
   }
   const localDoc = name => (name === cur ? app.getState().doc : (cache.get(name) || {}).doc);
   const save = name => serial(name, () => saveNow(name));
-  async function saveNow(name) {
+  async function saveNow(name, tries = 0) {
     const c = cache.get(name);
     if (!c) return true;
     const doc = localDoc(name);
@@ -121,7 +123,8 @@ export function jobView(app) {
     if (doc === c.saved && c.rev != null) { app.markDirty(name, false); return true; }
     if (app.mock) { c.saved = doc; app.markDirty(name, false); return true; }
     const r = await app.put(`/api/cam/docs/${name}`, c.rev != null ? { doc, base_rev: c.rev } : { doc });
-    if (!r.ok) { if (r.status === 409) pull(name); else toast(r.error, 'bad', { title: `Save · ${doc.name}` }); return false; }
+    if (r.status === 409 && tries < 3) return (await rebase(name)) ? saveNow(name, tries + 1) : false;
+    if (!r.ok) { toast(r.error, 'bad', { title: `Save · ${doc.name}` }); return false; }
     c.rev = r.data.rev; c.saved = doc; c.doc = doc; c.missing = null;
     app.markDirty(name, doc !== localDoc(name));
     return true;
@@ -220,21 +223,28 @@ export function jobView(app) {
     if (!r.ok || r.data.rev === c.rev) return;
     const local = name === cur ? app.getState().doc : c.doc;
     if (local === c.saved) { take(name, r.data); return; }
-    // the server copy moved (the assistant drafted, or another window saved) while this tab has
-    // unsaved edits: one decision card per server revision, never a silent overwrite either way
-    if (c.conflictRev === r.data.rev) return;
-    c.conflictRev = r.data.rev;
-    guide.card({ key: 'job:conflict', kind: 'warn', title: 'This job changed elsewhere',
-      text: 'Your assistant (or another window) saved a new version while you had unsaved edits here.',
-      actions: [
-        { label: 'Take the new version', kind: 'primary', run: async () => { const g = await app.get(`/api/cam/docs/${name}`); if (g.ok) take(name, g.data); guide.clearCards('job:conflict'); } },
-        { label: 'Keep mine', run: async () => { c.rev = c.conflictRev; guide.clearCards('job:conflict'); await save(name); } },
-      ] });
+    rebaseOn(name, r.data);   // both changed it: keep both, and save the result
+    await saveNow(name);
+  }
+  /** the server's copy moved while this tab had unsaved edits: they are put on top of it (ws/docmerge.js) */
+  async function rebase(name) {
+    const g = await app.get(`/api/cam/docs/${name}`);
+    if (!g.ok) { toast(g.error, 'bad', { title: 'Save' }); return false; }
+    rebaseOn(name, g.data);
+    return true;
+  }
+  function rebaseOn(name, data) {
+    const c = cache.get(name), server = normalizeDoc(data.doc);
+    const { doc, clash } = mergeDocs(c.saved || server, localDoc(name), server);
+    const merged = Object.freeze(normalizeDoc(doc) || doc);
+    Object.assign(c, { rev: data.rev, saved: server, doc: merged });
+    if (name === cur) { app.undo.reset(); app.set({ doc: merged }); paint(); }
+    if (clash.length) toast(`You and your assistant both changed ${clash.slice(0, 3).join(', ')}. Yours was kept.`, 'info', { title: merged.name });
   }
   function take(name, data) {
     const c = cache.get(name);
     const doc = normalizeDoc(data.doc);
-    Object.assign(c, { rev: data.rev, saved: doc, doc, conflictRev: null });
+    Object.assign(c, { rev: data.rev, saved: doc, doc });
     app.markDirty(name, false);
     if (name === cur) { app.undo.reset(); app.set({ doc }); paint(); }
   }
@@ -341,6 +351,13 @@ export function jobView(app) {
     const ms = app.settings().machines || [];
     const a = ms.find(x => x.id === active), mine = ms.find(x => x.id === doc.machine);
     const key = 'job:machine';
+    if (a && doc.machine !== active && !doc.setups.some(s => (s.features || []).length)) {   // nothing drawn: it is for the machine in use
+      setTimeout(() => {
+        const d0 = app.getState().doc;
+        if (d0 && d0.machine === doc.machine && !d0.setups.some(s => (s.features || []).length)) app.editDoc('machine', d => Object.freeze({ ...d, machine: active, setups: d.setups.map(s => ({ ...s, machine: active })) }));
+      }, 0);
+      guide.clearCards(key); return;
+    }
     if (!a || doc.machine === active || cutLock(doc.job, app.getState().jobStatus)) { guide.clearCards(key); return; }
     guide.card({ key, kind: 'warn', title: `This job is for ${mine ? mine.name : 'another machine'}`,
       text: `The machine in use is ${a.name}. Plan the job for it to cut it there.`,
@@ -441,6 +458,8 @@ export function jobView(app) {
       }
       guide.leave();
       app.scene.setGhost && app.scene.setGhost(null);
+      const tag = $('previewTag');
+      if (tag) tag.remove();
       app.player.clear();
     },
     dockTabs: () => [{ id: 'steps', label: 'Steps', icon: 'list', render: host => { host.append(h('div', { class: 'steps' })); const d = app.getState().doc; const c = cache.get(cur); if (d && c) paintSteps(view(d), c.step); } }],
@@ -463,6 +482,10 @@ export function jobView(app) {
       if (ch.includes('approvals') || ch.includes('settings')) guide.paint();
     },
     pose() { const c = cache.get(cur); return c && steps[c.step].pose ? steps[c.step].pose() : null; },
+    frame() {
+      const c = cache.get(cur), tag = $('previewTag');
+      if (c && c.step === 'cut') app.views.control.frame(); else if (tag) tag.remove();
+    },
     drawing() { const c = cache.get(cur); return c && steps[c.step].drawing ? steps[c.step].drawing() : {}; },
     refresh: () => paint(),
     create, save, openDialog, untouched,

@@ -35,6 +35,11 @@ for p in sorted(x for x in TOOLS.rglob("*") if x.is_file()):
     elif p.suffix.lower() not in (".md", ".lock", ".toml") or rel.startswith(("studio/", "twin/")):
         datas.append((str(p), str(Path(rel).parent)))  # beside the code, where the modules look
 
+# The simulated LinuxCNC control (the Tormach) runs the bridge's own code, which lives outside tools/:
+# without it, picking that machine in builds up to 41 failed with no message.
+BRIDGE = REPO / "studio-bridge"
+modules += [f"studio_bridge.{p.stem}" for p in sorted((BRIDGE / "studio_bridge").glob("*.py")) if p.stem != "__main__"]
+
 # Finder-opened files go in through the delegate; docs for the Help menu. No seed data: a new
 # install starts with no machine profile, positions, calibration, jobs or recordings.
 datas += [(str(DESK / "studio_desktop" / "bridge.js"), "studio_desktop")]
@@ -79,7 +84,7 @@ excludes += ["PyQt6", "qtpy"] if (MAC or WIN) else ["webview.platforms.gtk", "we
 
 a = Analysis(
     [str(DESK / "studio_main.py")],
-    pathex=[str(TOOLS), str(DESK)],
+    pathex=[str(TOOLS), str(DESK), str(BRIDGE)],
     hiddenimports=sorted(set(modules)) + shell + ["serial.tools.list_ports"] + step_hidden + term_hidden,
     binaries=step_bins + term_bins,
     datas=datas,

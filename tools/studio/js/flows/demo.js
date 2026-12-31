@@ -119,7 +119,7 @@ function machineView(el, { app }) {
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xdbcabc, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-600, -900, 1400); scene.add(sun);
-    const m = buildFor(kind, app.travel);
+    const m = buildFor(...(app.scene && app.scene.drawn ? app.scene.drawn : [kind, app.travel]));
     scene.add(m.root);
     const box = new THREE.Box3().setFromObject(m.root);
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());

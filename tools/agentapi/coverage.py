@@ -209,7 +209,7 @@ ROWS: tuple[Row, ...] = (
     R("pn-watch", "5 Cut", "Watch it cut", "studio_plan_details", "studio_job_path", added=True),
     R("pn-details", "5 Cut", "Plan details", "studio_plan_details", "studio_job_path", added=True),
     R("pn-search", "5 Cut", "How this plan was chosen", "studio_plan_details", added=True),
-    R("pn-removal", "5 Cut", "Show stock removal", "studio_plan_details", added=True),
+    R("pn-removal", "5 Cut", "The cut in 3D", "studio_plan_details", added=True),
     R("pn-again", "5 Cut", "Plan again", "studio_plan_job", added=True),
     R("pn-setup", "5 Cut", "Set it up", "studio_next_step", "studio_write_program", added=True),
     R("su", "5 Cut", "The job setup pages (blank, holding, tool, homing, zero, job)", *SETUP, "studio_write_program",

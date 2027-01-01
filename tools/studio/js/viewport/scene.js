@@ -11,6 +11,7 @@ import { machineDims } from '/twin/js/machine3d.js';
 import { vmcDims } from '/twin/js/vmc3d.js';
 import { studioEnvironment, floor, stockModel, ghostTool, clampModels } from '/twin/js/fixtures3d.js';
 import { drawTravel, drawPath, drawJobPath, nearestSegment, drawFixtures } from '/twin/js/overlay.js';
+import { createCarve, carveSupported } from './carve3d.js';
 import { drawToolpath, drawStockBox, drawKeepouts, drawZones, drawStopMark } from './draw.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -139,6 +140,11 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     solid.group.visible = st.layers.stock;
     st.dirty = true;
   }
+
+  // the plan's stock, carved on the graphics card with its toolpath in the scene (viewport/carve3d.js); null where
+  // the card cannot (the page then carves the coarse heightmap above)
+  const carve = carveSupported(renderer) ? createCarve(renderer) : null;
+  if (carve) work.add(carve.group);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   Object.assign(controls, { enableDamping: true, dampingFactor: 0.17, minDistance: 60, maxDistance: 9000, zoomToCursor: true });
@@ -436,6 +442,8 @@ export function createScene({ host, overlay, labels }, travel, kind = 'router', 
     /** hide the Control job's stock plate (Manufacture shows its setup's own stock) */
     hideJobStock(on) { stockHidden = !!on; stock.group.visible = stockOn && st.layers.stock && !stockHidden; st.dirty = true; },
     setSolidStock,
+    /** the plan's carved stock: {set, carveTo, show, clear, heights} or null (no float targets) */
+    carve,
     setTool(tool) { machine.setTool(tool); st.dirty = true; },
     setLayers(l) {
       st.layers = { ...st.layers, ...l };

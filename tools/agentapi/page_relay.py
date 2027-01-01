@@ -8,7 +8,7 @@ OtterCNC window, which runs the same functions its Part step runs on a dropped f
 the route the page itself uses (POST /api/jobs/<job>/draft), so one path turns geometry into features.
 
   agent:
-    POST /api/page/import {name, data_b64, thickness_mm?, units?}   -> {draft, notes, units_question?}
+    POST /api/page/import {name, data_b64, thickness_mm?, units?, artwork?}   -> {draft, notes, units_question?}
   page (the person's window, no agent header; agents are refused):
     GET  /api/page/work[?wait=s]                                   the next piece of work (long poll)
     POST /api/page/result {id, ok, result | error}
@@ -117,7 +117,8 @@ def import_work(b: dict) -> dict:
     if units is not None and kind == "svg":
         raise ValueError("units: only for an STL or a DXF that does not say its own (an SVG has its size)")
     return {"kind": "import", "format": kind, "name": name, "data_b64": data,
-            "thickness": float(th) if th is not None else None, "units": units}
+            "thickness": float(th) if th is not None else None, "units": units,
+            "artwork": b.get("artwork") is True and kind != "stl"}
 
 
 def handle_get(relay: PageRelay, h, path: str, q: dict, agent: str | None) -> bool:

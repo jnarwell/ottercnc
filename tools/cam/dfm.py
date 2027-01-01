@@ -127,6 +127,32 @@ def gouges(op, sample: float = 0.25) -> int:
     raise ValueError(f"{op.name}: unknown op kind {kind!r}: cannot gouge-check")
 
 
+EDGE_PAST_MIN_MM = 6.35
+LEFT_EDGE_MM = 0.2    # the heightmap's own blur at a wall (0.1 mm cells)
+LEFT_DEEP_MM = 0.05
+
+
+def left_standing(op, hm) -> float:
+    """mm2 of a pocket or hole the cutter fits into that is still higher than its floor once the whole
+    program has run: the check that the program makes the shape, not only that it stays inside it."""
+    if hm is None or op.meta.get("kind") not in ("pocket", "bore") or op.tool.kind != "flat":
+        return 0.0
+    r = op.tool.r
+    fits = op.area.buffer(-r).buffer(r - LEFT_EDGE_MM)
+    if fits.is_empty:
+        return 0.0
+    x0, y0, x1, y1 = fits.bounds
+    i = np.flatnonzero((hm.cx >= x0) & (hm.cx <= x1))
+    j = np.flatnonzero((hm.cy >= y0) & (hm.cy <= y1))
+    if not len(i) or not len(j):
+        return 0.0
+    X, Y = np.meshgrid(hm.cx[i], hm.cy[j], indexing="ij")
+    shapely.prepare(fits)
+    high = hm.h[np.ix_(i, j)] > max(-op.depth, hm.floor) + LEFT_DEEP_MM
+    n = int((high & shapely.contains_xy(fits, X, Y)).sum())
+    return n * float(hm.cx[1] - hm.cx[0]) * float(hm.cy[1] - hm.cy[0])
+
+
 def _rapid_in_material(op) -> int:
     """Moves at a rapid feed that go sideways or down while below the top face."""
     n = 0
@@ -149,14 +175,19 @@ def check(job, progress=None, below_mm: float = 0.3, under: str = "the spoilboar
             continue
         zmin = min(m[2] for m in op.moves)
         kind = op.meta.get("kind")
-        if kind != "profile" and not out.buffer(1e-6).contains(op.area):
+        # an open edge (a rabbet, a dado, facing) runs the cutter past the stock by up to its own width; further out
+        # is a mistyped position. What stands beside the stock is checked on its own (intent.stack.check).
+        past = max(op.tool.dia, EDGE_PAST_MIN_MM)
+        if kind != "profile" and not out.buffer(past).contains(op.area):
             r.err(f"{op.name}: cut area runs off the stock")
         cut = _samples(op.moves)
         if len(cut) and kind != "profile":
             # tool envelope at the top face: vee = radius at that depth, flat = full radius
             rr = -cut[:, 2] * op.tool.vee_k() if op.tool.kind == "vee" else np.full(len(cut), op.tool.r)
-            off = ((cut[:, 0] - rr < -1e-3) | (cut[:, 1] - rr < -1e-3)
-                   | (cut[:, 0] + rr > st.x + 1e-3) | (cut[:, 1] + rr > st.y + 1e-3)).sum()
+            over = np.max([rr - cut[:, 0], rr - cut[:, 1], cut[:, 0] + rr - st.x, cut[:, 1] + rr - st.y], axis=0)
+            off = (over > past + op.tool.r + 1e-3).sum()
+            if not off and (over > 1e-3).any():
+                r.warnings.append(f"{op.name}: the cutter runs {over.max():.1f} mm past the stock edge: keep clamps clear of it")
             if off:
                 r.err(f"{op.name}: {off} cutting samples reach past the stock edge")
         if kind == "profile" and not out.buffer(1e-6).contains(op.meta["part"].buffer(op.tool.dia)):
@@ -194,6 +225,9 @@ def check(job, progress=None, below_mm: float = 0.3, under: str = "the spoilboar
         r.info.append(f"ramp check (heightmap): every entry into material <= {stocksim.RAMP_DEG:g} deg; "
                       f"steepest descent below Z0 {stocksim.raw_max_descent_deg(job.moves()):.0f} deg, "
                       f"in air")
+    for op in job.ops:
+        if op.moves and (left := left_standing(op, r.heightmap)) > 0.5:
+            r.err(f"{op.name}: {left:.1f} mm2 of it is left uncut above the floor")
     t = sum(cycle_time(op.moves) for op in job.ops)
     r.cycle_s = t
     r.predictions["cycle time"] = f"{t / 60:.1f} min (feeds + a stop at each sharp corner)"

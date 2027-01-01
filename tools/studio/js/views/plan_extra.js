@@ -1,10 +1,7 @@
 // Plan step additions: "how it was chosen" (the planner's search: combinations, strategies, the
-// time-vs-error Pareto front and the rule that picked the winner) and the stock-removal preview
-// (the plan carved into a heightfield of the stock, shown on the twin).
+// time-vs-error Pareto front and the rule that picked the winner).
 import { h, icon } from '../core/dom.js';
 import { searchSummary, whyChosen, frontierChart, speedLine } from './search_logic.js';
-import { removalFromPlan } from '../ws/removal.js';
-import { TOOLS } from '../ws/doc.js';
 import { fmtTol } from '../ws/units.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -52,32 +49,4 @@ export function searchView(res, doc) {
     speedLine(f) ? h('small', { class: 'axes', 'data-speed': f.speed.capped_by, 'data-tip': speedLine(f) }, speedLine(f).match(/^Spindle [\d,]+ rpm/)[0]) : null))));
   d.append(body);
   return d;
-}
-
-const diaOf = k => (TOOLS.find(t => t.value === String(k)) || {}).dia || 3.175;
-/** a V-bit's half-width per mm of depth (0 = flat), read from the angle in its name */
-export const veeOf = k => { const m = /(\d+)° (V|engraver)/.exec((TOOLS.find(t => t.value === String(k)) || {}).label || ''); return m ? Math.tan(+m[1] * Math.PI / 360) : 0; };
-
-/** the plan's stock removal on the twin (machine mm: the stock's top-front-left sits at `zero`), or off */
-export function showRemoval(app, res, setup, zero, on) {
-  if (!on || !res) { app.scene.setSolidStock(null); return null; }
-  const r = removalFromPlan(res, setup, diaOf, veeOf);
-  if (!r) { app.scene.setSolidStock(null); return null; }
-  const lo = [zero[0], zero[1], zero[2] - r.size[2]];
-  app.scene.setSolidStock({ lo, size: r.size, hm: r.hm });
-  lookAtStock(app.scene, lo, r.size);
-  return r;
-}
-
-/** bring the camera to the carved stock: same viewing direction, about three stock-widths away */
-export function lookAtStock(scene, lo, size, away = 2.2) {
-  const { camera, controls } = scene;
-  if (!camera || !controls) return;
-  const c = [lo[0] + size[0] / 2, lo[1] + size[1] / 2, lo[2] + size[2]];
-  const dir = camera.position.clone().sub(controls.target).normalize();
-  const dist = Math.max(size[0], size[1]) * away;
-  controls.target.set(c[0], c[1], c[2]);
-  camera.position.set(c[0] + dir.x * dist, c[1] + dir.y * dist, c[2] + dir.z * dist);
-  controls.update && controls.update();
-  scene.invalidate();
 }

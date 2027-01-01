@@ -31,9 +31,9 @@ class WaitError(ValueError):
 
 
 def _job(app) -> dict:
+    running = bool(app.jobs.running())   # before the status: a run that ends between the two said done and "running"
     st = app.job_status() if hasattr(app, "job_status") else app.jobs.status()
     p = st.get("progress") or {}
-    running = bool(app.jobs.running())
     link = app.svc.link
     held = bool(link and link.status and str(link.status.state).startswith("Hold"))
     waiting = None

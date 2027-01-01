@@ -11,6 +11,7 @@ def summary(plan: dict) -> dict:
     for fid, c in (plan.get("choices") or {}).items():
         f, spec, c = feats.get(fid) or {}, names.get(fid) or {}, c or {}   # no choice: the feature has no plan (see errors)
         rows.append({"id": fid, "kind": spec.get("kind"), "depth_mm": spec.get("depth"), "tool": c.get("tool"),
+                     **({"cleared_first_with": c["clearing"]["tool"]} if c.get("clearing") else {}),
                      "dial": c.get("dial"), "rpm": c.get("rpm"), "step_down_mm": c.get("ap_mm"), "strategy": c.get("strategy"),
                      "feed_mm_min": c.get("feed_clear"), "limited_by": c.get("binding"), "time_s": c.get("time_s"),
                      "predicted_error_mm": c.get("pred_error_mm"), "tolerance_mm": f.get("tolerance_mm"),

@@ -183,7 +183,7 @@ def page_spec(setup: dict, tools: list[str], machine: str | None = None) -> tupl
         if ko:
             intent["keep_out"] = ko
         geometry = _shift(f.get("geometry"), -fr["x0"], -fr["y0"])
-        if f["kind"] == "face" and not (f.get("geometry") or {}).get("rect"):
+        if f["kind"] == "face" and not ((f.get("geometry") or {}).get("rect") or (f.get("geometry") or {}).get("polygon")):
             geometry = {**(geometry or {}), "rect": [0, 0, fr["x"], fr["y"]]}
         fh, fl = f.get("heights") or {}, f.get("linking") or {}
         g = {"id": f["id"], "kind": kind, "geometry": geometry,

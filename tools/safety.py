@@ -125,6 +125,8 @@ def controller_state(link: GrblLink) -> list:
 
 
 SEGMENT_STEP_MM = 0.025  # one X/Y step: Grbl rounds every target to the step grid
+STALL_TICK_S = 0.1  # a 20 ms wait that took longer than this was this computer stalling, not the controller
+STALL_MAX_S = 8.0   # but never wait longer than this for one reply, stalled or not
 SETTLE_WAIT_S = 2.0  # a relative move waits this long for the machine to be still before it starts
 
 
@@ -298,15 +300,21 @@ class Watchdog(threading.Thread):
     def _await_reply(self, sent: float):
         """The status reply to the query sent at `sent`. If it is overdue, ask once more
         before giving up: one late reply (a stall on our side, a dropped byte) must not
-        stop a run, while a silent controller still trips within 2 x stale_s."""
+        stop a run, while a silent controller still trips within 2 x stale_s. Time in which this
+        computer did not run us is not the controller's silence (2026-12-31: a Mac that stalled for
+        5 s stopped two good cuts), up to STALL_MAX_S per query."""
         for attempt in range(2):
+            waited, last = 0.0, time.time()
             while True:
-                s = self.link.status
+                overdue = waited > self.stale_s or last - sent > STALL_MAX_S
+                s = self.link.status  # read after the clock: a reply that came during a stall counts
                 if s is not None and s.t >= sent:
                     return s
-                if time.time() - sent > self.stale_s:
+                if overdue:
                     break
                 time.sleep(0.02)
+                now = time.time()
+                waited, last = waited + min(now - last, STALL_TICK_S), now
             if attempt == 0:
                 self.link._record("note", "watchdog: status overdue, asking again")
                 sent = time.time()

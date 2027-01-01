@@ -18,8 +18,8 @@ from cam.tools import RAPID_Z
 
 ARC_CHORD = 0.005  # mm
 # (?!\d): M3 must not match inside M30 (program end); M1x-M9x stay refused, except M30
-REFUSED = re.compile(r"\b(M0?[345678](?!\d)|M(?!30(?!\d))[1-9]\d|S\d|T\d|G10|G92|G28|G30|G38|G43|G5[4-9]|G20"
-                     r"|G91\.1|G18|G19|G0?4(?![\d.]))")
+REFUSED = re.compile(r"\b(M0?[345678](?!\d)|M(?!30(?!\d))[1-9]\d|S\d|T\d|(?:G10|G92|G28|G30|G38|G43|G5[4-9]|G20)(?!\d)"
+                     r"|G91\.1|G1[89](?!\d)|G0?4(?![\d.]))")
 END = re.compile(r"\bM0*(2|30)(?![\d.])")  # program end: nothing after it is part of the program
 WORD = re.compile(r"([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")  # "Z15." and "X+5" too: Fusion and Mastercam write them
 
@@ -200,6 +200,41 @@ def _arc(p0, p1, i, j, cw, f, n) -> list[Seg]:
 
 
 SIMPLIFY_TOL = 0.003  # mm: below the step size (0.025) and the 0.005 arc chord
+
+
+THIN_TOL = 0.002   # mm: a point dropped by thin() lay this close to the line that replaces it
+THIN_LEN = 0.4     # mm: only steps shorter than this are merged
+THIN_RUN = 24      # points at most in one merged move
+
+
+def thin(moves):
+    """Merge runs of tiny steps at one feed (a ramp round a small hole came out as 0.02 mm steps: 325,000
+    lines for a 34 mm plate, more than a router can be sent at the planned feed). In 3D, so ramps merge
+    too. Every dropped point is within THIN_TOL of its new line; ends, corners and longer moves stay."""
+    out, i, n = [], 0, len(moves)
+    if not n:
+        return out
+    out.append(moves[0])
+    while i < n - 1:
+        ax, ay, az, _ = moves[i]
+        f, best, j = moves[i + 1][3], i + 1, i + 2
+        while (j < n and j - i <= THIN_RUN and moves[j][3] == f and math.dist(moves[j - 2][:3], moves[j - 1][:3]) < THIN_LEN
+               and math.dist(moves[j - 1][:3], moves[j][:3]) < THIN_LEN):
+            dx, dy, dz = moves[j][0] - ax, moves[j][1] - ay, moves[j][2] - az
+            ll = dx * dx + dy * dy + dz * dz
+            for k in range(i + 1, j):
+                px, py, pz = moves[k][0] - ax, moves[k][1] - ay, moves[k][2] - az
+                t = (px * dx + py * dy + pz * dz) / ll if ll else 0.0
+                t = min(1.0, max(0.0, t))
+                if (px - t * dx) ** 2 + (py - t * dy) ** 2 + (pz - t * dz) ** 2 > THIN_TOL ** 2:
+                    break
+            else:
+                best, j = j, j + 1
+                continue
+            break
+        out.append(moves[best])
+        i = best
+    return out
 
 
 def simplify(moves, tol: float = SIMPLIFY_TOL):

@@ -10,7 +10,7 @@ import { TOL_UNITS, RA_UNITS, tolUnit, deadlineWords, fmtTol, LEN_SCALE, lenDigi
 import { MATTERS, mattersIntent, recognisedText } from './part_import.js';
 import { positionDefault } from '../ws/setups.js';
 
-const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraved text', vcarve: 'V-carved text', face: 'Face', chamfer: 'Chamfer' };
+const KIND_WORD = { hole: 'Hole', pocket: 'Pocket', slot: 'Slot', profile: 'Profile', engrave: 'Engraving', vcarve: 'V-carve', face: 'Face', chamfer: 'Chamfer' };
 const FINISH_RA = { any: 6.3, machined: 3.2, smooth: 1.6, fine: 0.8 };
 const unitScale = u => (TOL_UNITS.find(x => x[0] === u) || [0, 1])[1];
 // one arrow press, in the unit shown (an inch is not a tolerance step)
@@ -52,6 +52,9 @@ export function addMenu(job, anchor, onAdded) {
     { label: 'Slot', icon: 'slot', run: () => { const [cx, cy] = at(w, 6); add({ kind: 'slot', a: [cx - w / 2, cy], b: [cx + w / 2, cy], depth: Math.min(2, thick) }, 'added a slot'); } },
     { label: 'Profile (cut-out)', icon: 'profile', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'profile', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], side: 'inside', depth: thick }, 'added a profile'); } },
     { label: 'Text…', icon: 'text', run: () => askText(job, add) },
+    { label: 'V-carved shape', icon: 'vcarve', run: () => { const [cx, cy] = at(w, hh); add({ kind: 'vcarve', rect: [cx - w / 2, cy - hh / 2, cx + w / 2, cy + hh / 2], depth: Math.min(2, thick) }, 'added a V-carved shape'); } },
+    { label: 'Chamfer the edge', icon: 'chamfer', run: () => { const o = outlineBox(job.doc()), of = o && featureOf(job.doc(), o.id).geometry; add({ kind: 'chamfer', width: 1, ...(of ? (of.rect ? { rect: of.rect } : { polygon: of.polygon }) : { rect: [fr.x0, fr.y0, fr.x0 + fr.x, fr.y0 + fr.y] }) }, 'added a chamfer'); } },
+    { label: 'Face the top', icon: 'face', run: () => add({ kind: 'face', depth: Math.min(0.5, thick / 2) }, 'added facing') },
   ], anchor);
 }
 
@@ -115,6 +118,7 @@ function featBox(g) {
   if (g.a && g.b) { const r = (g.width || 0) / 2; return { x0: Math.min(g.a[0], g.b[0]) - r, y0: Math.min(g.a[1], g.b[1]) - r, x1: Math.max(g.a[0], g.b[0]) + r, y1: Math.max(g.a[1], g.b[1]) + r }; }
   if (g.polygon) { const xs = g.polygon.map(p => p[0]), ys = g.polygon.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; }
   // text: about 0.72 of the letter height per character (the same estimate doc.js outline() draws)
+  if (g.paths) { const q = g.paths.flat(), xs = q.map(p => p[0]), ys = q.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; }
   if (g.text != null) return { x0: g.x, y0: g.y, x1: g.x + String(g.text).length * g.cap_height * fontOf(g).adv / fontOf(g).cap, y1: g.y + g.cap_height };
   return null;
 }
@@ -164,6 +168,10 @@ export function featureInspector(app, job, f, { onClose }) {
   if (ob && fb && ob.id !== f.id && (fb.x1 <= ob.x0 || fb.x0 >= ob.x1 || fb.y1 <= ob.y0 || fb.y0 >= ob.y1)) {
     rows.push(h('div', { class: 'card warn' }, `Off the part: the outline spans X ${fmtLen(ob.x0, u, 1)} to ${fmtLen(ob.x1, u, 1)}, Y ${fmtLen(ob.y0, u, 1)} to ${fmtLen(ob.y1, u, 1)} ${u}. The blank grows to reach this feature.`));
   }
+  if ((f.kind === 'pocket' || f.kind === 'vcarve') && g.text == null) {
+    rows.push(field('Cut with', segmented([{ value: 'pocket', label: 'Flat cutter', tip: 'A flat floor and straight walls; inside corners as round as the cutter' }, { value: 'vcarve', label: 'V-bit', tip: 'Sloped walls and sharp corners: logos and signs. Depth is the deepest it may go' }], f.kind, v => upd({ as: v }, `${f.name}: ${v === 'vcarve' ? 'V-bit' : 'flat cutter'}`), { label: 'Cut with' })));
+  }
+  if (f.kind === 'chamfer') rows.push(h('div', { class: 'row wrap' }, mm('Bevel', g.width, v => upd({ width: v }, `${f.name}: ${lenText(v, u, 2)} bevel`), { min: 0.05, max: 10, step: 0.1 })));
   if (f.kind === 'profile') {
     rows.push(field('Cut on the', segmented([{ value: 'outside', label: 'Outside', tip: 'The part is inside the line (cut it out)' }, { value: 'inside', label: 'Inside', tip: 'A hole through the part' }], g.side || 'outside', v => upd({ side: v }, `${f.name}: ${v}`), { label: 'Side' })));
   }
@@ -171,7 +179,7 @@ export function featureInspector(app, job, f, { onClose }) {
   const depthF = field(f.depth >= fr.z - 1e-6 ? 'Depth (through)' : `Depth of ${+fmtLen(fr.z, u, 2)}`, lenStepper(app, { value: f.depth, step: 0.1, min: 0.01, max: +(fr.z + 0.3).toFixed(3), label: 'Depth', width: '120px', onChange: v => upd({ depth: v }, `${f.name}: depth ${lenText(v, u, 2)}`) }));
   // beside a number that stands alone on its row (a hole's diameter, a text's height), else on its own
   const lastRow = [...rows].reverse().find(r => r.classList.contains('wrap'));
-  if (lastRow && lastRow === rows[rows.length - 1] && lastRow.children.length % 2) lastRow.append(depthF); else rows.push(depthF);
+  if (f.kind === 'chamfer') { /* its depth follows from the bevel and the V-bit's angle */ } else if (lastRow && lastRow === rows[rows.length - 1] && lastRow.children.length % 2) lastRow.append(depthF); else rows.push(depthF);
 
   const name = h('input', { class: 'tin fname', type: 'text', value: f.name, maxlength: '80', 'aria-label': 'Feature name' });
   name.addEventListener('change', () => { const v = name.value.trim(); if (v && v !== f.name) upd({ name: v }, `renamed ${f.name}`); });
@@ -184,7 +192,7 @@ export function featureInspector(app, job, f, { onClose }) {
     toast(`Removed ${f.name}.`, 'info', { title: 'Part', actions: [undoB] });
   };
   return h('div', { class: 'card finsp' },
-    h('div', { class: 'row between' }, h('span', { class: 'row grow', style: { gap: '6px' }, 'data-tip': KIND_WORD[f.kind] || f.kind }, icon(f.kind === 'engrave' || f.kind === 'vcarve' ? 'text' : f.kind, 16), name),
+    h('div', { class: 'row between' }, h('span', { class: 'row grow', style: { gap: '6px' }, 'data-tip': KIND_WORD[f.kind] || f.kind }, icon(g.text != null ? 'text' : f.kind, 16), name),
       h('span', { class: 'row', style: { gap: '2px' } },
         iconButton({ icon: 'trash', label: 'Remove this feature', onClick: remove }),
         iconButton({ icon: 'close', label: 'Close', onClick: onClose }))),

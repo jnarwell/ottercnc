@@ -211,8 +211,13 @@ export async function start({ mock }) {
     // every new job has its own name: Job 1, Job 2 ... (B12), never a row of "New job" tabs
     if (!title) title = T.nextTitle([...T.jobs(getState().tabs).map(t => t.title), ...(getState().settings.recent_jobs || []).map(r => r.title)]);
     if (T.full(getState().tabs, '')) { tooMany(); return; }
-    const name = T.freeName(getState().tabs, `job-${T.localMonthDay()}`, (getState().settings.recent_jobs || []).map(r => r.name));
-    const ok = await views.job.create(name, title);
+    const used = (getState().settings.recent_jobs || []).map(r => r.name);
+    let name, ok = null;
+    for (let i = 0; ok === null && i < 50; i++) {   // null: that name is a job already on disk
+      name = T.freeName(getState().tabs, `job-${T.localMonthDay()}`, used);
+      ok = await views.job.create(name, title);
+      used.push(name);
+    }
     if (!ok) return;
     set({ tabs: T.openJob(getState().tabs, { name, title }) });
     app.track('job_new');

@@ -46,14 +46,16 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, ToolError) -> No
                            job: Annotated[str | None, Field(pattern=S.DOC_NAME)] = None,
                            thickness_mm: Annotated[float | None, Field(ge=0.5, le=100)] = None,
                            units: Literal["mm", "in"] | None = None,
-                           material: S.DraftMaterial | None = None, new: bool = False,
+                           material: S.DraftMaterial | None = None, new: bool = False, artwork: bool = False,
                            base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
         """Use it to bring in a part drawn as an SVG or DXF drawing, or an STL mesh (the Part step's Choose a file):
         path is the file on this computer, its full path (use this whenever the person names a file); else name (its
         extension says the format) and data_b64 (base64). A drawing has no thickness, so
         give thickness_mm (the plate it is cut from), as the Part step asks. An STL has no units: it is read as mm,
         and when every side is under an inch the answer has units_question; import it again with units='in' if it
-        was drawn in inches. A DXF that does not say its units has units_question too: ask the person. The open OtterCNC window reads the file with the Part step's own readers. With job,
+        was drawn in inches. A DXF that does not say its units has units_question too: ask the person.
+        artwork=true for lettering, a logo or a sign with no plate edge drawn: every shape is V-carved, openings kept,
+        into a board around it; when shapes fall outside the biggest one, artwork_question says so. The open OtterCNC window reads the file with the Part step's own readers. With job,
         the result becomes that job's part through the route the Part step uses (new=true starts that job, as +
         does; material sets the stock), replacing the part: a planned part's plan goes stale. Without job, returns
         the draft and notes for studio_draft_part. No motion. STEP files: studio_step_import."""
@@ -66,6 +68,8 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, ToolError) -> No
             body["thickness_mm"] = thickness_mm
         if units is not None:
             body["units"] = units
+        if artwork:
+            body["artwork"] = True
         got = call(client.post, "/api/page/import", body, timeout=45)
         if not job:
             return got
@@ -78,6 +82,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, ToolError) -> No
         saved = call(client.post, f"/api/jobs/{job}/draft", req)
         return {"imported": name, "format": got.get("format"), "notes": got.get("notes") or [],
                 **({"units_question": got["units_question"]} if got.get("units_question") else {}),
+                **({"artwork_question": got["artwork_question"]} if got.get("artwork_question") else {}),
                 "job": job, **{k: saved.get(k) for k in ("rev", "features", "setups", "stale") if k in saved}}
 
     @mcp.tool(annotations=READ)

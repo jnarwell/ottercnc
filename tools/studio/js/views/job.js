@@ -8,7 +8,7 @@ import { h, icon, $ } from '../core/dom.js';
 import { iconButton } from '../ui/components.js';
 import { toast, menu } from '../ui/overlay.js';
 import { newDoc, normalizeDoc, MATERIALS } from '../ws/doc.js';
-import { mergeDocs } from '../ws/docmerge.js';
+import { adopt } from '../ws/docmerge.js';
 import { runSetup } from '../ui/setup.js';
 import { partStep } from './job_part.js';
 import { planStep } from './job_plan.js';
@@ -79,7 +79,8 @@ export function jobView(app) {
     const mat = defaultMaterial(app.settings(), intake, MATERIALS);
     if (mat) doc = Object.freeze({ ...doc, setups: doc.setups.map(s => ({ ...s, stock: { ...s.stock, material: mat } })), job: { ...doc.job, material: mat } });
     if (!app.mock) {
-      const r = await app.put(`/api/cam/docs/${name}`, { doc });
+      const r = await app.put(`/api/cam/docs/${name}`, { doc, base_rev: 0 });
+      if (r.status === 409) return null;   // a job of that name is already on disk: never written over
       if (!r.ok) { toast(r.error, 'bad', { title: 'New job' }); return false; }
       cache.set(name, { rev: r.data.rev, saved: doc, doc, step: 'part' });
     } else cache.set(name, { rev: 0, saved: doc, doc, step: 'part' });
@@ -122,7 +123,9 @@ export function jobView(app) {
     if (!doc) return true;
     if (doc === c.saved && c.rev != null) { app.markDirty(name, false); return true; }
     if (app.mock) { c.saved = doc; app.markDirty(name, false); return true; }
-    const r = await app.put(`/api/cam/docs/${name}`, c.rev != null ? { doc, base_rev: c.rev } : { doc });
+    // 0 = "nothing was there when I looked": a tab opened before its job was drafted once saved its
+    // empty page over the assistant's part (2026-12-31), because no revision meant overwrite
+    const r = await app.put(`/api/cam/docs/${name}`, { doc, base_rev: c.rev ?? 0 });
     if (r.status === 409 && tries < 3) return (await rebase(name)) ? saveNow(name, tries + 1) : false;
     if (!r.ok) { toast(r.error, 'bad', { title: `Save · ${doc.name}` }); return false; }
     c.rev = r.data.rev; c.saved = doc; c.doc = doc; c.missing = null;
@@ -145,7 +148,7 @@ export function jobView(app) {
     if (!c || !doc || doc === c.saved) return;
     try {
       fetch(`/api/cam/docs/${cur}`, { method: 'PUT', keepalive: true, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(c.rev != null ? { doc, base_rev: c.rev } : { doc }) });
+        body: JSON.stringify({ doc, base_rev: c.rev ?? 0 }) });
     } catch { /* the page is closing: nothing left to tell */ }
   }
   window.addEventListener('pagehide', flushNow);
@@ -235,9 +238,9 @@ export function jobView(app) {
   }
   function rebaseOn(name, data) {
     const c = cache.get(name), server = normalizeDoc(data.doc);
-    const { doc, clash } = mergeDocs(c.saved || server, localDoc(name), server);
+    const { doc, clash } = adopt(c.saved, localDoc(name), server);
     const merged = Object.freeze(normalizeDoc(doc) || doc);
-    Object.assign(c, { rev: data.rev, saved: server, doc: merged });
+    Object.assign(c, { rev: data.rev, saved: server, doc: merged, missing: null });
     if (name === cur) { app.undo.reset(); app.set({ doc: merged }); paint(); }
     if (clash.length) toast(`You and your assistant both changed ${clash.slice(0, 3).join(', ')}. Yours was kept.`, 'info', { title: merged.name });
   }

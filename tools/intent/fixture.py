@@ -793,7 +793,8 @@ def _shape(fx: dict) -> str:
 # studio/test/fixture.test.mjs.
 _FINISH = {"any": "rough", "machined": "standard", "smooth": {"ra_um": 1.6}, "fine": {"ra_um": 0.8}}
 _PRI = {"fastest": "time", "balanced": "balanced", "accurate": "accuracy"}
-_SOLVER = {"hole": "bore", "pocket": "pocket", "profile": "profile", "slot": "slot"}
+_SOLVER = {"hole": "bore", "pocket": "pocket", "profile": "profile", "slot": "slot", "face": "face", "engrave": "engrave",
+           "vcarve": "vcarve", "chamfer": "chamfer"}
 
 
 def _shift(g: dict, dx: float, dy: float) -> dict:
@@ -803,7 +804,12 @@ def _shift(g: dict, dx: float, dy: float) -> dict:
     if "polygon" in g:
         o["polygon"] = [[p[0] + dx, p[1] + dy] for p in g["polygon"]]
     if "islands" in g:
-        o["islands"] = [[[p[0] + dx, p[1] + dy] for p in r] for r in g["islands"]]
+        o["islands"] = [[r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy] if len(r) == 4 and isinstance(r[0], (int, float))
+                        else [[p[0] + dx, p[1] + dy] for p in r] for r in g["islands"]]
+    if "paths" in g:
+        o["paths"] = [[[p[0] + dx, p[1] + dy] for p in q] for q in g["paths"]]
+    if "text" in g:
+        o["x"], o["y"] = g.get("x", 0.0) + dx, g.get("y", 0.0) + dy
     if "cx" in g:
         o["cx"], o["cy"] = g["cx"] + dx, g["cy"] + dy
     if "a" in g:
@@ -848,8 +854,11 @@ def setup_spec(setup: dict, tools: list[str], machine: str | None = None) -> dic
         intent = {"tolerance_mm": it.get("tolerance_mm", 0.05),
                   "finish": {"ra_um": it["ra_um"]} if it.get("ra_um") else _FINISH.get(it.get("finish"), "standard"),
                   "priority": _PRI.get(it.get("priority"), "balanced")}
-        feats.append({"id": f["id"], "kind": _SOLVER[f["kind"]], "geometry": _shift(f["geometry"], -fr["x0"], -fr["y0"]),
-                      "depth": round(f["depth"] + fr["top"], 4), "intent": intent,
+        geo = _shift(f["geometry"], -fr["x0"], -fr["y0"])
+        if f["kind"] == "face" and not (geo.get("rect") or geo.get("polygon")):
+            geo = {**geo, "rect": [0, 0, fr["x"], fr["y"]]}
+        feats.append({"id": f["id"], "kind": _SOLVER[f["kind"]], "geometry": geo,
+                      "depth": round(f["depth"] + (0 if f["kind"] == "face" else fr["top"]), 4), "intent": intent,
                       "heights": {"clearance_mm": hs.get("clearance", 5), "retract_mm": hs.get("retract", 2)},
                       "linking": {"ramp": "helix", "lead": "arc", "retract": "minimum"}})
     out = {"name": setup["name"], "machine": machine or setup.get("machine"),

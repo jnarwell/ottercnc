@@ -38,6 +38,13 @@ function closedShapes(entities, extra = []) {
   for (const pts of extra) out.push({ pts });
   return out;
 }
+/** a shape's points for cutting: a circle within 0.005 mm of round (the 24 points above are only for nesting) */
+const cutPts = sh => {
+  const c = sh.circle;
+  if (!c) return sh.pts;
+  const r = c.dia / 2, n = Math.min(720, Math.max(24, Math.ceil(Math.PI / Math.acos(Math.max(0, 1 - 0.005 / r)))));
+  return Array.from({ length: n }, (_, k) => [c.cx + r * Math.cos((k * 2 * Math.PI) / n), c.cy + r * Math.sin((k * 2 * Math.PI) / n)]);
+};
 const near = (p, q, tol) => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
 const dropRepeat = pts => (pts.length > 3 && near(pts[0], pts[pts.length - 1], 1e-9) ? pts.slice(0, -1) : pts);
 
@@ -121,8 +128,10 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  *  inside the outline is cut (a circle is a hole, anything else a pocket cut through), a shape
  *  inside that is an island left standing (its pocket is then cut half the thickness so the island
  *  stays joined to the part), a shape inside an island is cut again. Coordinates move so the
- *  outline's front-left corner is 0, 0. */
-export function draftFromPolys(parsed, thickness) {
+ *  outline's front-left corner is 0, 0.
+ *  artwork: lettering or a logo with no plate edge drawn. Every shape is V-carved, openings and all,
+ *  into a board 10 mm bigger than the drawing on each side. */
+export function draftFromPolys(parsed, thickness, { artwork = false } = {}) {
   const ents = parsed.entities || [];
   const joined = joinOpen(ents);
   // a closed shape with no width (a line drawn there and back) is not a part
@@ -155,6 +164,7 @@ export function draftFromPolys(parsed, thickness) {
     for (let j = i - 1; j >= 0; j--) if (within(sh, order[j])) { sh.parent = order[j]; break; }
   }
   const roots = shapes.filter(sh => !sh.parent);
+  if (artwork) return { ...carved(shapes, thickness, notes), outside: 0 };
   const outer = roots.reduce((p, q) => (q.area > p.area ? q : p));
   const depthIn = sh => { let d = 0; for (let x = sh; x && x !== outer; x = x.parent) d++; return sh === outer || inTree(sh) ? d : -1; };
   const inTree = sh => { for (let x = sh.parent; x; x = x.parent) if (x === outer) return true; return false; };
@@ -167,7 +177,7 @@ export function draftFromPolys(parsed, thickness) {
   const x0 = Math.min(...outer.pts.map(p => p[0])), y0 = Math.min(...outer.pts.map(p => p[1]));
   const mv = p => [r4(p[0] - x0), r4(p[1] - y0)];
   const draft = { thickness, holes: [], pockets: [], slots: [], text: [] };
-  draft.outline = outer.rect ? { rect: [r4(Math.max(...outer.pts.map(p => p[0])) - x0), r4(Math.max(...outer.pts.map(p => p[1])) - y0)] } : { polygon: outer.pts.map(mv) };
+  draft.outline = outer.rect ? { rect: [r4(Math.max(...outer.pts.map(p => p[0])) - x0), r4(Math.max(...outer.pts.map(p => p[1])) - y0)] } : { polygon: cutPts(outer).map(mv) };
   let through = 0, withIslands = 0;
   const half = r4(Math.round((thickness / 2) * 10) / 10 || thickness / 2);
   for (const sh of shapes) {
@@ -176,8 +186,8 @@ export function draftFromPolys(parsed, thickness) {
     const islands = shapes.filter(x => x.parent === sh);
     const c = sh.circle || asCircle(sh.pts);
     if (c && !islands.length) { draft.holes.push({ x: r4(c.cx - x0), y: r4(c.cy - y0), dia: r4(c.dia) }); continue; }
-    const pk = { polygon: sh.pts.map(mv), depth: islands.length ? half : thickness };
-    if (islands.length) { pk.islands = islands.map(x => x.pts.map(mv)); withIslands++; } else through++;
+    const pk = { polygon: cutPts(sh).map(mv), depth: islands.length ? half : thickness };
+    if (islands.length) { pk.islands = islands.map(x => cutPts(x).map(mv)); withIslands++; } else through++;
     draft.pockets.push(pk);
   }
   if (through) notes.push(`${plural(through, 'inner shape', 'inner shapes')} cut through: change the depth on the Part step`);
@@ -190,7 +200,22 @@ export function draftFromPolys(parsed, thickness) {
   }
   if (overlap) notes.push(`${plural(overlap, 'pair of holes overlaps', 'pairs of holes overlap')}: check the drawing`);
   if (parsed.note) notes.push(parsed.note);
-  return { draft, notes };
+  return { draft, notes, outside };
+}
+
+const BOARD_EDGE = 10;
+function carved(shapes, thickness, notes) {
+  const lo = [0, 1].map(k => Math.min(...shapes.map(s => s.box[k])) - BOARD_EDGE), hi = [2, 3].map(k => Math.max(...shapes.map(s => s.box[k])) + BOARD_EDGE);
+  const mv = p => [r4(p[0] - lo[0]), r4(p[1] - lo[1])];
+  const level = sh => { let d = 0; for (let x = sh.parent; x; x = x.parent) d++; return d; };
+  const depth = r4(Math.min(1.5, thickness / 3));
+  const carves = shapes.filter(sh => level(sh) % 2 === 0).map(sh => {
+    const islands = shapes.filter(x => x.parent === sh).map(x => cutPts(x).map(mv));
+    return { kind: 'vcarve', polygon: cutPts(sh).map(mv), ...(islands.length ? { islands } : {}), depth };
+  });
+  const size = [r4(hi[0] - lo[0]), r4(hi[1] - lo[1])];
+  notes.push(`carved ${depth} mm deep with a V-bit into a ${+size[0].toFixed(1)} x ${+size[1].toFixed(1)} mm board (${BOARD_EDGE} mm around the drawing): remove Outline to leave the board whole`);
+  return { draft: { thickness, holes: [], pockets: [], slots: [], text: [], outline: { rect: size }, carves }, notes };
 }
 
 /** binary or ASCII STL -> {verts: Float32Array, 9 numbers (three xyz corners) per triangle} */

@@ -6,7 +6,7 @@ import { h, icon } from '../core/dom.js';
 import { button, field } from '../ui/components.js';
 import { toast, menu, modal } from '../ui/overlay.js';
 import { MATTERS, jobNameFrom } from './part_import.js';
-import { draftFromDrawing, draftFromSTL, looksInches, meshSize, notAPart } from './file_draft.js';
+import { draftFromDrawing, draftFromSTL, artworkQuestion, looksInches, meshSize, notAPart } from './file_draft.js';
 import { MATERIALS, outline, fontOf } from '../ws/doc.js';
 import { addMenu, featureInspector, lenStepper } from './part_edit.js';
 import { lenText, sizeText, PLATE_DEFAULT } from '../ws/units.js';
@@ -58,13 +58,18 @@ export function partStep(app, job) {
             field('Thickness', lenStepper(app, { value: t, step: 0.5, min: 0.5, max: 100, digits: 2, label: 'Thickness', onChange: v => { t = v; } }))) });
         if (!ok) return;
         fm.thickness = t; fm.touched = true;
-        let unitless;
-        ({ draft, notes, unitless } = draftFromDrawing(ext, text, t));
+        let unitless, outside, units = null;
+        ({ draft, notes, unitless, outside } = draftFromDrawing(ext, text, t));
         if (unitless) {
           const xy = k => sizeText(meshSize(draft).slice(0, 2).map(v => v * k), 'mm', 1);
           const inch = await modal({ title: `${f.name}: inches or mm?`, ok: 'Inches', cancel: 'Millimetres', icon: 'import',
             body: h('p', {}, `This drawing does not say its units. In mm the part is ${xy(1)}; in inches it is ${xy(25.4)}.`) });
-          ({ draft, notes } = draftFromDrawing(ext, text, t, { units: inch ? 'in' : 'mm' }));
+          units = inch ? 'in' : 'mm';
+          ({ draft, notes } = draftFromDrawing(ext, text, t, { units }));
+        }
+        if (outside) {
+          const carve = await modal({ title: `${f.name}: carve it or cut it out?`, ok: 'Carve it', cancel: 'One part', icon: 'import', body: h('p', {}, artworkQuestion(outside)) });
+          if (carve) ({ draft, notes } = draftFromDrawing(ext, text, t, { units, artwork: true }));
         }
       } else if (ext === 'stl') {
         const buf = await f.arrayBuffer(), step = !!(app.getState().caps || {}).step_import;
@@ -152,6 +157,7 @@ export function partStep(app, job) {
       else if (g.a && g.width > 0) el = svg('polygon', { points: outline(f)[0].map(p => `${tx(p[0])},${ty(p[1])}`).join(' ') }); // a slot of a drawn width
       else if (g.a) el = svg('line', { x1: tx(g.a[0]), y1: ty(g.a[1]), x2: tx(g.b[0]), y2: ty(g.b[1]) });
       else if (g.text) { el = svg('text', { x: tx(g.x || 0), y: ty(g.y || 0), 'font-size': (g.cap_height || 6) / fontOf(g).cap, style: `font-family: "cut-${fontOf(g).value}"${fontOf(g).value === 'condensed' ? '; font-weight: 600' : ''}` }); el.textContent = g.text; }
+      else if (g.paths) el = svg('path', { d: g.paths.map(q => `M${q.map(p => `${tx(p[0])},${ty(p[1])}`).join('L')}`).join(''), style: 'fill: none' });
       if (!el) continue;
       el.setAttribute('class', cls);
       el.dataset.feature = f.id;
@@ -227,6 +233,7 @@ function bounds(fs, st) {
     const g = f.geometry || {};
     if (g.rect) { xs.push(g.rect[0], g.rect[2]); ys.push(g.rect[1], g.rect[3]); }
     if (g.polygon) g.polygon.forEach(p => { xs.push(p[0]); ys.push(p[1]); });
+    if (g.paths) g.paths.flat().forEach(p => { xs.push(p[0]); ys.push(p[1]); });
     if (g.cx != null) { xs.push(g.cx - g.dia / 2, g.cx + g.dia / 2); ys.push(g.cy - g.dia / 2, g.cy + g.dia / 2); }
     if (g.a) { xs.push(g.a[0], g.b[0]); ys.push(g.a[1], g.b[1]); }
   }

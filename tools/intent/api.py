@@ -13,6 +13,7 @@ Each takes progress(fraction, stage) for background tasks (see agentapi.tasks).
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import sys
@@ -166,6 +167,8 @@ def _plan_dict(plan: S.Plan, job_spec: dict, reads: list | None = None) -> dict:
         "cut_order": list(dict.fromkeys([q.feature.id for tj in plan.jobs for q in tj.ops]
                                         + [f.id for f in plan.spec.features])),
         "jobs": [{"name": tj.name, "tool": tj.tool.key, "dials": tj.dials, "moves": len(tj.moves()),
+                  # the cutter's shape, so the page carves the stock with what will really cut it
+                  "cutter": {"kind": tj.tool.kind, "dia_mm": tj.tool.dia, "angle_deg": tj.tool.angle},
                   "segments": tj.segments,
                   # tool-centre moves in work mm, aligned with segments (Studio draws and plays them)
                   "path": [[round(m[0], 3), round(m[1], 3), round(m[2], 3), round(m[3] or 0)] for m in tj.moves()],
@@ -255,17 +258,18 @@ def plans_dir(app) -> Path:
 def keep_plan(app, plan: dict) -> None:
     d = plans_dir(app)
     d.mkdir(parents=True, exist_ok=True)
-    tmp = d / f"{plan['plan_id']}.json.tmp"
-    tmp.write_text(json.dumps(plan))
-    tmp.replace(d / f"{plan['plan_id']}.json")
+    tmp = d / f"{plan['plan_id']}.json.gz.tmp"
+    tmp.write_bytes(gzip.compress(json.dumps(plan).encode(), 3))   # a carved sign's plan is 45 MB as text
+    tmp.replace(d / f"{plan['plan_id']}.json.gz")
 
 
 def kept_plan(app, plan_id: str) -> dict:
     if not PLAN_ID.match(plan_id or ""):
         raise KeyError("no plan with that id")
     try:
-        return json.loads((plans_dir(app) / f"{plan_id}.json").read_text())
-    except (OSError, ValueError) as exc:
+        z = plans_dir(app) / f"{plan_id}.json.gz"
+        return json.loads(gzip.decompress(z.read_bytes()) if z.exists() else (plans_dir(app) / f"{plan_id}.json").read_text())
+    except (OSError, EOFError, ValueError) as exc:
         raise KeyError("no plan with that id") from exc
 
 
@@ -363,7 +367,7 @@ def _library(app, machine: str | None = None) -> list[dict] | None:
 def handle(app, method: str, path: str, query: dict, body, agent: str | None):
     """GET  /api/intent/profile[?machine=id]
        POST /api/intent/optimize {job_spec, async?}   /api/intent/solve {job_spec, async?}
-       POST /api/intent/emit {plan, name, overwrite?, async?} -> jobs/<today>/<name>/ (sim:
+       POST /api/intent/emit {plan_id | plan, name, overwrite?, async?} -> jobs/<today>/<name>/ (sim:
             sim-runs/jobs/sim-<today>/<name>/); an existing <name> becomes <name>-2, -3 ...
             unless overwrite is true
        async: true -> 202 {"task": id}; GET /api/intent/tasks[/<id>]; POST /api/intent/tasks/<id>/cancel
@@ -416,6 +420,11 @@ def handle(app, method: str, path: str, query: dict, body, agent: str | None):
                 return 400, {"error": "name must be lowercase letters, digits and dashes"}
             # the plan's tools must be the planner's tools again: after a restart, a Haas plan kept on
             # disk names the control's T1..Tn, which nothing has synced in yet (haas-path)
+            if "plan" not in b and b.get("plan_id"):   # the kept plan by its id: a carved sign's plan is over 10 MB to send back
+                try:
+                    b = {**b, "plan": kept_plan(app, str(b["plan_id"]))}
+                except KeyError:
+                    return 400, {"error": "no plan with that id on this server (solve the job again)"}
             pl = b.get("plan") if isinstance(b.get("plan"), dict) else {}
             js = pl.get("job_spec") if isinstance(pl.get("job_spec"), dict) else {}
             _library(app, js.get("machine") or _default_machine(app))

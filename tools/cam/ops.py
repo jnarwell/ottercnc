@@ -207,15 +207,49 @@ def pocket(name: str, area, tool: Tool, depth: float) -> Op:
 
 # ---------------------------------------------------------------- V-carve
 
+def swept(op: Op):
+    """The floor a flat cutter's program really cuts at the op's full depth, as an area."""
+    runs, cur = [], []
+    for m in op.moves:
+        if m[2] <= -op.depth + 1e-6:
+            cur.append(m[:2])
+        else:
+            if len(cur) > 1:
+                runs.append(LineString(cur))
+            cur = []
+    if len(cur) > 1:
+        runs.append(LineString(cur))
+    return unary_union([r.buffer(op.tool.r) for r in runs])
+
+
 def vee_rings(area, tool: Tool, max_depth: float, step: float = 0.05,
-              floor_scallop: float = 0.05) -> list[tuple[float, _Ring]]:
+              floor_scallop: float = 0.05, cleared=None) -> list[tuple[float, _Ring]]:
     """(target depth, ring) for a V-carve: rings inset by d at depth d / tan(half angle)
-    up to max_depth, then flat-floor rings at max_depth spaced for `floor_scallop`."""
+    up to max_depth, then flat-floor rings at max_depth spaced for `floor_scallop`.
+    cleared: floor a flat cutter has cut (swept()): the V-bit then does the walls and only the floor left."""
     k = tool.vee_k()
     wall_end = max_depth * k
     floor_step = 2 * k * floor_scallop
     out, d = [], step
+    if cleared is not None:
+        floor = area.buffer(-wall_end)
+        # what is narrower than one step beside a wall, the wall's own ring leaves too; opened, so the thin edges
+        # of a wider spot are not followed for metres, and smoothed: arcs of the flat cutter's sweep are thousands of points
+        rest = floor.difference(cleared).buffer(-floor_step / 2, quad_segs=2)
+        rest = unary_union([q for q in polys(rest) if q.area > 1e-4]).buffer(floor_step, quad_segs=2)
+        rest = rest.simplify(0.01).intersection(floor)
+        while not rest.is_empty and rest.area >= 1e-5:
+            for r in _rings(rest, climb_outside=False):
+                pts = LineString(r).simplify(GOUGE_TOL / 3).coords   # points a micron apart were 97 % of a logo's program
+                if len(pts) < 4:
+                    continue
+                ring = _Ring(list(pts))
+                if ring.L >= 0.3:
+                    out.append((max_depth, ring))
+            rest = rest.buffer(-floor_step)
     while True:
+        if cleared is not None and d > wall_end + 1e-9:
+            break
         g = area.buffer(-d)
         if g.is_empty or g.area < 1e-5:
             break
@@ -248,7 +282,7 @@ class _Allowed:
 
 
 def vcarve(name: str, area, tool: Tool, max_depth: float, step: float = 0.1,
-           lines: list = ()) -> Op:
+           lines: list = (), cleared=None) -> Op:
     """V-carve `area`: walls sharp at the surface, flat floor at max_depth where the
     feature is wider than 2 * max_depth * tan(half angle). `lines`: closed centrelines cut
     as single grooves max_depth deep (their band must be part of `area`, see groove()).
@@ -263,7 +297,7 @@ def vcarve(name: str, area, tool: Tool, max_depth: float, step: float = 0.1,
     grooves = [_Ring(c) for c in lines]
     band = unary_union([g.line.buffer(max_depth * k, join_style="mitre") for g in grooves])
     rest = area.difference(band.buffer(1e-3)) if grooves else area
-    rings = vee_rings(rest, tool, max_depth, step) + [(max_depth, g) for g in grooves]
+    rings = vee_rings(rest, tool, max_depth, step, cleared=cleared) + [(max_depth, g) for g in grooves]
     if not rings:
         op.notes.append("nothing to carve")
         return op
@@ -535,10 +569,20 @@ def _gaps(p: _Path, ring: _Ring, s: float, centres, half, zprev, z, z_tab) -> fl
 
 # ---------------------------------------------------------------- bore
 
+def leaves_core(dia: float, tool: Tool) -> bool:
+    """One turn of the helix clears a hole up to twice the tool's diameter; a wider one keeps a core in
+    the middle. Such a hole is cleared as a round pocket."""
+    return dia > 2 * tool.dia - 0.02
+
+
 def bore(name: str, cx: float, cy: float, dia: float, tool: Tool, depth: float) -> Op:
     """Helical bore: tool centre on a circle of (dia - tool.dia)/2, descending at SLOPE
     (and no more than tool.doc per turn), then a full circle at the bottom."""
     op = Op(name, tool, Point(cx, cy).buffer(dia / 2, quad_segs=64), depth, meta={"kind": "bore"})
+    if leaves_core(dia, tool):
+        # it left the core standing in a blind hole, and drove sideways through it at full depth to get off
+        # the wall (every build to 42): never made again, by any caller
+        raise ValueError(f"{name}: a {dia:.3f} mm hole is wider than twice the {tool.dia:.3f} mm tool: clear it as a pocket")
     R = (dia - tool.dia) / 2
     if R < 0.1 * tool.dia:
         op.notes.append(f"{dia:.3f} mm hole too small for a helix with the {tool.dia:.3f} mm tool")

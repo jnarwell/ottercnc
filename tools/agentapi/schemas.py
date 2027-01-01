@@ -232,7 +232,7 @@ class DraftPocket(_Strict):
     rect: tuple[float, float, float, float] | None = Field(None, description="[x0, y0, x1, y1] mm")
     polygon: list[XY] | None = Field(None, min_length=3, max_length=2000)
     depth: float = Field(gt=0, le=300)
-    islands: list[list[XY]] | None = Field(None, max_length=50, description="outlines left standing inside")
+    islands: list[list[XY]] | None = Field(None, max_length=2000, description="outlines left standing inside")
 
 
 class DraftSlot(_Strict):
@@ -250,6 +250,19 @@ class DraftText(_Strict):
     depth: float = Field(0.3, gt=0, le=50)
 
 
+class DraftCarve(_Strict):
+    kind: Literal["vcarve", "engrave", "face", "chamfer"] = Field(
+        description="vcarve: a closed shape carved with a V-bit, sharp corners (logos, lettering drawn as shapes). engrave: lines "
+                    "followed at one depth. face: skims the top flat (no shape: all of it). chamfer: bevels edges with a V-bit")
+    rect: tuple[float, float, float, float] | None = Field(None, description="[x0, y0, x1, y1] mm")
+    polygon: list[XY] | None = Field(None, min_length=3, max_length=2000)
+    islands: list[list[XY]] | None = Field(None, max_length=2000, description="vcarve: openings left standing inside the shape")
+    paths: list[list[XY]] | None = Field(None, max_length=2000, description="engrave, chamfer: lines, each [[x, y], ...]")
+    depth: float | None = Field(None, gt=0, le=300, description="vcarve: the deepest it may go (wide parts get a flat floor)")
+    width: float | None = Field(None, ge=0.05, le=10, description="chamfer: the size of the bevel, mm")
+    name: str | None = Field(None, max_length=80)
+
+
 FeatureOp = Literal["add", "update", "mark", "remove", "job", "outline", "hold", "machine"]
 ToolAction = Literal["list", "add", "edit", "measure", "remove", "check", "shelf"]
 
@@ -265,6 +278,7 @@ class DraftPart(_Strict):
     pockets: list[DraftPocket] = Field(default_factory=list, max_length=200)
     slots: list[DraftSlot] = Field(default_factory=list, max_length=200)
     text: list[DraftText] = Field(default_factory=list, max_length=200)
+    carves: list[DraftCarve] = Field(default_factory=list, max_length=200)
     replace: bool = Field(True, description="replace the job's part (default) or add to it")
     up: Literal["+Z", "-Z", "+X", "-X", "+Y", "-Y"] | None = Field(
         None, description="the model face that is up in setup 1 (studio_step_import gives it; pass it through)")

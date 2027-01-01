@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cam.ops import LINK_CLEAR, SLOPE, slot_step_max, tab_step_max
+from cam.ops import LINK_CLEAR, SLOPE, leaves_core, slot_step_max, tab_step_max
 from cam.tools import SAFE_Z, TOOLS
 from intent import model as M
 from intent.profile import Profile, learn_test
@@ -59,7 +59,7 @@ def geometry(f: Feature, tool, allowance: float) -> Geo:
             return Geo(False, "slot: width is the tool, no finish allowance", 0, 0, 0, 0, 1.0)
         L = f.area().length
         return Geo(L > 0, "slot of zero length" if L <= 0 else "", 2 * L, 2 * L, 1, 0.0, 1.0)
-    if f.kind == "bore":
+    if f.kind == "bore" and not leaves_core(f.geometry["dia"] - 2 * allowance, tool):
         d = f.geometry["dia"]
         dr = d - 2 * allowance
         if dr - tool.dia < 0.2 * tool.dia:
@@ -75,8 +75,12 @@ def geometry(f: Feature, tool, allowance: float) -> Geo:
         return Geo(False, f"{tool.key}: every part of the pocket is narrower than the "
                           f"{tool.dia:.3f} mm tool{hint}", 0, 0, 0, 0, None)
     lost = area.difference(area.buffer(-r).buffer(r)).area / max(area.area, 1e-9)
-    if lost > LOST_AREA_MAX:
+    if lost > LOST_AREA_MAX and not (f.options or {}).get("clears"):
         return Geo(False, f"{tool.key}: leaves {100 * lost:.0f}% of the pocket uncut", 0, 0, 0, 0, None)
+    if f.kind == "pocket":
+        from intent import kinds
+        if why := kinds.gap_refusal(f, tool):
+            return Geo(False, why, 0, 0, 0, 0, None)
     perim = reach.length
     inr = 2 * reach.area / max(perim, 1e-9)
     fin = area.buffer(-r).length if allowance else 0.0
@@ -191,7 +195,7 @@ def _feature_grid(f: Feature, spec: JobSpec, m: M.Machine, swap: dict | None = N
             # time
             levels = np.ceil(f.depth / AP - 1e-9)
             accel = m.accel_xy
-            if f.kind in ("pocket", "face"):
+            if f.kind in ("pocket", "face") or f.kind == "bore" and g.x_fixed is None:  # a wide hole is a round pocket
                 clear_len = g.clear_len / (X * tool.dia) + g.wall_len
                 rings = np.maximum(1.0, np.ceil(g.rings / (X * tool.dia)))
             elif f.kind == "bore":
@@ -332,26 +336,35 @@ def choose(g: dict, priority: str, mask: np.ndarray | None = None, tol: float | 
         calm = roomy[risk[roomy] <= BALANCED_RISK + 1e-9]
         for pool in (calm, roomy):
             if len(pool):
-                return int(idx[pool[np.lexsort((e[pool], np.round(t[pool], 1)))[0]]])
-        return int(idx[near[np.lexsort((t[near], np.round(e[near] * 1e6)))[0]]])
+                return int(idx[pool[np.lexsort((w[pool], t[pool], e[pool], np.round(t[pool], 1)))[0]]])
+        return int(idx[near[np.lexsort((w[near], e[near], t[near], np.round(e[near] * 1e6)))[0]]])
     if priority == "accuracy" and tol is not None:
         # the most margin, but errors a few microns apart are the same to the person (and inside the
         # model's own uncertainty): within SAFEST_BAND of the tolerance of the best, the gentlest cut
         band = np.flatnonzero(e <= e.min() + max(SAFEST_BAND * tol, 1e-3) + 1e-12)
         calm = band[risk[band] <= SAFEST_RISK + 1e-9]
         if len(calm):
-            return int(idx[calm[np.lexsort((e[calm], np.round(t[calm], 1)))[0]]])
+            return int(idx[calm[np.lexsort((w[calm], t[calm], e[calm], np.round(t[calm], 1)))[0]]])
         return int(idx[band[np.lexsort((np.round(t[band], 1), np.round(risk[band], 3)))[0]]])
     if priority == "accuracy" or priority == "balanced":
         key = np.lexsort((t, np.round(e * 1e6)))  # best error to the micron, then fastest
     elif priority == "tool_life":
         key = np.lexsort((t, w / w.min() // 0.01 if w.min() > 0 else w))  # least wear to 1 %, then fastest
     else:
-        key = np.lexsort((e, np.round(t, 1)))
+        key = np.lexsort((w, t, e, np.round(t, 1)))
     return int(idx[key[0]])
 
 
 FIXED_AE = ("slot", "bore", "profile", "engrave", "vcarve", "chamfer")
+
+
+def _undominated(g: dict, i: int, mask, job_tool: str | None) -> bool:
+    """Nothing the choice was free to take is at least as good on time, error and wear and better on one.
+    With one tool for the whole job, a plan with another tool was not free to take."""
+    free = np.flatnonzero(g["ok"] & mask & ((g["tool"] == job_tool) if job_tool else True))
+    obj = np.stack([g["time"][free], g["err"][free], g["wear"][free]], 1)
+    me = np.array([g["time"][i], g["err"][i], g["wear"][i]])
+    return not ((obj <= me + 1e-9).all(1) & (obj < me - 1e-9).any(1)).any()
 
 
 def pin_mask(f: Feature, g: dict) -> tuple[np.ndarray, str | None]:
@@ -511,7 +524,7 @@ def sweep(spec: JobSpec, profile: Profile, frontier_max: int = 200, progress=Non
         fx = {"tried": int(len(g["ok"])), "feasible": int(g["ok"].sum()),
               "frontier": [_public(row(g, j)) for j in front],
               "chosen": _public(ch) if ch else None,
-              "chosen_on_frontier": bool(i is not None and i in set(front.tolist())),
+              "chosen_on_frontier": bool(i is not None and _undominated(g, i, masks[f.id], job_tool)),
               "rejected": dict(sorted(reasons.items(), key=lambda kv: -kv[1])),
               "priority": f.intent.priority, "tolerance_mm": f.intent.tolerance_mm,
               "searched": _searched(g)}

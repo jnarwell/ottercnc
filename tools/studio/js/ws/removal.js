@@ -2,7 +2,16 @@
 // front-left-top 0,0,0, Z down negative) carved into a heightfield of the stock top, every job
 // with its own tool radius. Flat tools and V-bits; a ball's shape is not modelled.
 import { createHeightmap, carveTo } from './stocksim.js';
-import { stockFrame } from './doc.js';
+import { stockFrame, TOOLS } from './doc.js';
+
+/** a V-bit's half-width per mm of depth (0 = flat), read from the angle in its name */
+export const veeOf = k => { const m = /(\d+)° (V|engraver)/.exec((TOOLS.find(t => t.value === String(k)) || {}).label || ''); return m ? Math.tan(+m[1] * Math.PI / 360) : 0; };
+/** the cutter a program was planned with: its own record, or for a plan kept from before there was one, the list's */
+export function cutterOf(job) {
+  if (job.cutter) return job.cutter;
+  const vee = veeOf(job.tool);
+  return { kind: vee ? 'vee' : 'flat', dia_mm: (TOOLS.find(t => t.value === String(job.tool)) || {}).dia || 3.175, angle_deg: vee ? Math.atan(vee) * 360 / Math.PI : 0 };
+}
 
 /** {hm, size [x, y, z], removed_mm3} or null when the plan has no path */
 export function removalFromPlan(plan, setup, diaOf, veeOf = () => 0) {
@@ -38,7 +47,7 @@ export function mergedJob(plan) {
     const at = path.length;
     j.path.forEach((p, i) => { path.push(p); segments.push((j.segments || [])[i] || {}); });
     for (const [k, v] of Object.entries(j.pauses || {})) pauses[at + +k] = v;
-    parts.push({ tool: String(j.tool), from: at, to: path.length - 1 });
+    parts.push({ tool: String(j.tool), from: at, to: path.length - 1, cutter: cutterOf(j) });
   }
   return { job: { ...jobs[0], name: jobs.length > 1 ? 'All tools' : jobs[0].name, path, segments, pauses }, parts };
 }

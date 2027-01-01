@@ -234,3 +234,52 @@ def test_a_simulator_is_not_told_to_cut_power_but_a_real_controller_always_is(tm
     with pytest.raises(SafetyAbort, match="CUT POWER"):
         connect_gate(g, fake, mode="reset")
     g.close()
+
+
+class _Clock:
+    """time for the watchdog's reply wait: each sleep takes what the script says (a stalled computer)."""
+    def __init__(self, stalls):
+        self.t, self.stalls, self.slept = 1000.0, list(stalls), 0
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept += 1
+        self.t += self.stalls.pop(0) if self.stalls else s
+
+
+def _wait_reply(monkeypatch, stalls, reply_after):
+    """_await_reply on a scripted clock; the controller's reply is read by our side after `reply_after` waits."""
+    from types import SimpleNamespace as NS
+    import safety
+    clock = _Clock(stalls)
+    monkeypatch.setattr(safety, "time", clock)
+
+    class Link:
+        asked = 0
+        @property
+        def status(self):
+            return NS(t=clock.t) if reply_after is not None and clock.slept >= reply_after else None
+        def realtime(self, b):
+            self.asked += 1
+        def _record(self, *a):
+            pass
+    link = Link()
+    wd = NS(link=link, stale_s=1.0)
+    return safety.Watchdog._await_reply(wd, clock.time()), clock.t - 1000.0, link.asked
+
+
+def test_a_stalled_computer_is_not_a_silent_controller(monkeypatch):
+    s, took, asked = _wait_reply(monkeypatch, [2.4, 2.7, 0.9], 5)   # the 2026-12-31 stall: reply waiting to be read
+    assert s is not None and took > 5
+
+
+def test_a_silent_controller_still_trips_in_two_seconds(monkeypatch):
+    s, took, asked = _wait_reply(monkeypatch, [], None)
+    assert s is None and asked == 1 and took <= 2.1
+
+
+def test_a_silent_controller_trips_on_a_stalling_computer_too(monkeypatch):
+    s, took, asked = _wait_reply(monkeypatch, [5.0] * 50, None)
+    assert s is None and took <= 2 * 13.1

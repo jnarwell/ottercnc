@@ -265,7 +265,7 @@ export function toJobSpec(setup, only = null, { tools: libTools = null } = {}) {
     if (f.intent.limits && f.intent.limits.max_tool_wear) intent.max_tool_wear = f.intent.limits.max_tool_wear;
     if (setup.keepouts && setup.keepouts.length) intent.keep_out = setup.keepouts.map(k2 => [k2.x0 - fr.x0, k2.y0 - fr.y0, k2.x1 - fr.x0, k2.y1 - fr.y0]);
     let geometry = shiftGeometry(f.geometry, -fr.x0, -fr.y0);
-    if (f.kind === 'face' && !(f.geometry && f.geometry.rect)) geometry = { ...geometry, rect: [0, 0, fr.x, fr.y] };
+    if (f.kind === 'face' && !(f.geometry && (f.geometry.rect || f.geometry.polygon))) geometry = { ...geometry, rect: [0, 0, fr.x, fr.y] };
     const fh = f.heights || {}, fl = f.linking || {};
     const out = { id: f.id, kind: k.solver, geometry, depth: +(f.depth + (f.kind === 'face' ? 0 : fr.top)).toFixed(4), intent,
       heights: { clearance_mm: fh.clearance ?? hs.clearance, retract_mm: fh.retract ?? hs.retract },
@@ -339,11 +339,11 @@ export const docSlug = name => String(name || 'untitled').toLowerCase().replace(
  *    two-point line      slot | engrave                                                [slot]
  *    open polyline       engrave | vcarve                                              [engrave]  */
 export const MAKE_AS = {
-  closed: [['pocket', 'Pocket'], ['profile-outside', 'Cut out'], ['profile-inside', 'Inside profile'], ['engrave', 'Engrave'], ['chamfer', 'Chamfer']],
-  circle: [['hole', 'Hole'], ['pocket', 'Pocket'], ['profile-outside', 'Cut out'], ['profile-inside', 'Inside profile'], ['engrave', 'Engrave']],
+  closed: [['pocket', 'Pocket'], ['profile-outside', 'Cut out'], ['profile-inside', 'Inside profile'], ['engrave', 'Engrave'], ['vcarve', 'V-carve'], ['chamfer', 'Chamfer']],
+  circle: [['hole', 'Hole'], ['pocket', 'Pocket'], ['profile-outside', 'Cut out'], ['profile-inside', 'Inside profile'], ['engrave', 'Engrave'], ['vcarve', 'V-carve']],
   text: [['engrave', 'Engrave'], ['vcarve', 'V-carve']],
   line: [['slot', 'Slot'], ['engrave', 'Engrave']],
-  open: [['engrave', 'Engrave'], ['vcarve', 'V-carve']],
+  open: [['engrave', 'Engrave']],   // a V-carve needs a closed shape
 };
 export const shapeClass = e => (e.kind === 'text' ? 'text' : e.kind === 'circle' ? 'circle' : e.kind === 'rect' || (e.kind === 'poly' && e.closed) ? 'closed' : e.kind === 'poly' && e.pts.length === 2 ? 'line' : 'open');
 export const makeAs = e => { const opts = MAKE_AS[shapeClass(e)]; return opts.some(([v]) => v === e.as) ? e.as : opts[0][0]; };
@@ -366,12 +366,12 @@ export function sketchToFeature(e, n, depth = 1) {
   }
   if (cls === 'line' && as === 'slot') return newFeature('slot', n, { ...base, geometry: { a: e.pts[0], b: e.pts[1] } });
   if (cls === 'line' || cls === 'open') {
-    const paths = [e.pts];
-    return as === 'vcarve' ? newFeature('vcarve', n, { ...base, depth: e.depth || 1, geometry: { paths, angle: 90 } }) : newFeature('engrave', n, { ...base, depth: e.depth || 0.3, geometry: { paths } });
+    return newFeature('engrave', n, { ...base, depth: e.depth || 0.3, geometry: { paths: [e.pts] } });
   }
   // closed shapes
   if (as === 'hole') return newFeature('hole', n, { ...base, geometry: closedGeom(e) });
   if (as === 'engrave') return newFeature('engrave', n, { ...base, depth: e.depth || 0.3, geometry: { paths: [e.kind === 'circle' ? [...circlePoly(e), circlePoly(e)[0]] : outlineOf(e)] } });
+  if (as === 'vcarve') return newFeature('vcarve', n, { ...base, depth: e.depth || 2, geometry: e.kind === 'circle' ? { polygon: circlePoly(e) } : closedGeom(e) });
   if (as === 'chamfer') return newFeature('chamfer', n, { ...base, depth: e.depth || 0.5, geometry: { ...closedGeom(e), width: 0.5, edge: 'outside' } });
   if (as.startsWith('profile')) return newFeature('profile', n, { ...base, geometry: { ...closedGeom(e), side: as === 'profile-inside' ? 'inside' : 'outside', tabs: { count: as === 'profile-inside' ? 0 : 4, width: 6, height: 1.5 } } });
   if (e.kind === 'circle') return newFeature('pocket', n, { ...base, geometry: { polygon: circlePoly(e) } });

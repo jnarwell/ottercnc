@@ -70,6 +70,8 @@ def geometry(f: Feature, tool: Tool, allowance: float):
         if g.is_empty or g.area < 1e-6:
             return Geo(False, f"{tool.key}: the hole to cut out is narrower than the {tool.dia:.3f} mm tool",
                        0, 0, 0, 0, 1.0)
+        if why := gap_refusal(f, tool):
+            return Geo(False, why, 0, 0, 0, 0, 1.0)
         L = g.exterior.length if g.geom_type == "Polygon" else sum(q.exterior.length for q in g.geoms)
         return Geo(True, "", L, L, 1.0, 0.0, 1.0)
     if f.kind == "face":
@@ -245,11 +247,89 @@ def ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec, release=None) -> lis
     raise ValueError(f"{f.id}: no toolpath for kind {f.kind!r}")
 
 
+CLEAR_MIN_MM2 = 300.0   # less floor than this is not worth a second cutter and its tool change
+CLEAR_REACH = 0.85      # of the floor the best-reaching flat cutter gets to
+
+
+def clearing(f: Feature, vee: Tool, spec: JobSpec):
+    """(area, feature, tools): the flat floor of a V-carve for a flat cutter to clear first, or None. A V-bit
+    alone goes over a wide floor a tenth of a millimetre at a time (a logo: 4 hours in aluminium)."""
+    floor = f.region().buffer(-f.depth * vee.vee_k())
+    if floor.is_empty or floor.area < CLEAR_MIN_MM2:
+        return None
+    reach = {t: floor.buffer(-TOOLS[t].r).buffer(TOOLS[t].r).area for t in spec.tools if TOOLS[t].kind == "flat"}
+    best = max(reach.values(), default=0.0)
+    if best < CLEAR_MIN_MM2:
+        return None
+    tools = tuple(t for t, a in reach.items() if a >= CLEAR_REACH * best)
+    big = max(camops.polys(floor), key=lambda q: q.buffer(-min(TOOLS[t].r for t in tools)).area)
+    geo = {"polygon": [list(p) for p in big.exterior.coords[:-1]], "islands": [[list(p) for p in r.coords[:-1]] for r in big.interiors]}
+    pocket = replace(f, kind="pocket", geometry=geo, options={"clears": True}, pin={"strategy": "single"})
+    return floor, pocket, tools
+
+
 def tools_for(f: Feature, spec: JobSpec) -> list[str]:
     """The job's tools that can cut this kind at all."""
     flat = f.kind not in ("vcarve", "chamfer")
     vee = f.kind in VEE_KINDS
     drill = f.kind == "bore"  # a twist drill is one more way to make a hole (intent.drilling)
+    fits = _can_cut(f, spec, flat, vee, drill)
+    if (f.pin or {}).get("tool"):
+        return fits   # a forced cutter is the person's choice: geometry() still refuses a gap it cannot enter
+    # the fastest cutter is not the one that skips a gap a smaller one here gets into (box-joint fingers came out
+    # uncut with a 1/4 in cutter, no warning, while a 1/8 in was in the drawer)
+    poor = {t for t in fits if TOOLS[t].kind == "flat" and gaps_left(f, TOOLS[t])}
+    if poor and any(TOOLS[t].kind == "flat" and t not in poor for t in fits):
+        return [t for t in fits if t not in poor]
+    return fits
+
+
+NARROW = 0.35      # of the cutter's radius: wider than what it leaves in a corner of 58 degrees or more
+GAP_AREA_R2 = 3.0  # times radius squared: more than what it leaves in any corner down to about 25 degrees
+
+
+def gaps_left(f: Feature, tool: Tool) -> list[tuple[float, float, float]]:
+    """[(mm2, x, y)] of places the feature's shape asks to be cut and this flat cutter cannot enter, biggest first:
+    slots and arms narrower than the cutter. The rounding it leaves in a corner is not one."""
+    r = tool.r
+    if (f.options or {}).get("clears"):   # a V-carve's floor: the V-bit cuts what this cutter leaves
+        return []
+    if f.kind == "pocket":
+        want = f.area()
+        left = want.difference(want.buffer(-r).buffer(r + 1e-3))
+    elif f.kind == "profile":
+        part = f.region()
+        if f.options.get("side") == "inside":
+            left = part.difference(part.buffer(-r).buffer(r + 1e-3))
+        else:
+            left = part.buffer(r).buffer(-r - 1e-3).difference(part)
+    elif f.kind == "engrave" and "paths" in f.geometry:
+        # lines closer together than the groove is wide would run into each other
+        lines = [LineString(p) for p in f.paths()]
+        near = [(a.distance(b), a) for i, a in enumerate(lines[:300]) for b in lines[i + 1:300]]
+        return [(0.0, *a.coords[0][:2]) for d, a in near if 1e-6 < d < tool.dia][:1]
+    else:
+        return []
+    out = []
+    for g in getattr(left, "geoms", [left]):
+        core = g.buffer(-NARROW * r)
+        if not core.is_empty:
+            q = core.representative_point()
+            out.append((g.area, q.x, q.y))
+    return sorted(out, reverse=True)
+
+
+def gap_refusal(f: Feature, tool: Tool) -> str | None:
+    """Why this cutter does not make the shape, or None."""
+    gaps = gaps_left(f, tool)
+    if f.kind == "engrave" or not gaps or gaps[0][0] <= GAP_AREA_R2 * tool.r ** 2:
+        return None
+    a, x, y = gaps[0]
+    return (f"{tool.key}: a gap near X{x:.1f} Y{y:.1f} is narrower than the {tool.dia:.3f} mm tool, "
+            f"so {a:.0f} mm2 would be left uncut: use a smaller end mill")
+
+
+def _can_cut(f: Feature, spec: JobSpec, flat: bool, vee: bool, drill: bool) -> list[str]:
     return [t for t in spec.tools if (TOOLS[t].kind == "vee" and vee) or (TOOLS[t].kind == "flat" and flat)
             or (TOOLS[t].kind == "drill" and drill)]
 

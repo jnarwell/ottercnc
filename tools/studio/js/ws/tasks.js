@@ -7,6 +7,7 @@ import { h } from '../core/dom.js';
 import { button } from '../ui/components.js';
 
 const POLL_MS = 400;
+const LOST_MS = 20000;   // no answer for this long: the app is gone. Less is a network change or a busy moment
 const DONE = ['done', 'ok', 'finished', 'succeeded'];
 const FAILED = ['error', 'failed', 'cancelled', 'canceled'];
 
@@ -16,7 +17,7 @@ export const fmtSecs = s => { if (s == null || !Number.isFinite(+s)) return '-';
  * Start a task and follow it. onUpdate(t) gets {state, progress, stage, eta_s, elapsed_s, msg}.
  * Resolves to {ok, data, error, cancelled}. ctl.cancel() asks the server to stop.
  */
-export function runTask(app, path, body, { poll = '/api/intent/tasks', onUpdate = () => {} } = {}) {
+export function runTask(app, path, body, { poll = '/api/intent/tasks', onUpdate = () => {}, lostMs = LOST_MS } = {}) {
   const t0 = performance.now();
   const ctl = { id: null, cancelled: false, state: 'starting', cancel: null };
   const elapsed = () => (performance.now() - t0) / 1000;
@@ -33,13 +34,16 @@ export function runTask(app, path, body, { poll = '/api/intent/tasks', onUpdate 
     ctl.id = typeof r.data.task === 'object' ? r.data.task.id : r.data.task;
     // Cancel pressed while the start request was still in flight: stop it now that it has an id
     if (ctl.cancelled) await app.post(`${poll}/${ctl.id}/cancel`, {});
+    let heard = performance.now();
     for (;;) {
       await new Promise(res => setTimeout(res, POLL_MS));
       const q = await app.get(`${poll}/${ctl.id}`);
       if (!q.ok) {
         if (q.status === 404 && ctl.cancelled) return { ok: false, cancelled: true, error: 'cancelled' };
+        if (!q.status && performance.now() - heard < lostMs) continue;   // the task goes on in the app: ask again
         return { ok: false, error: q.error || 'lost the task', status: q.status };
       }
+      heard = performance.now();
       const t = q.data || {};
       const state = String(t.state || 'running').toLowerCase();
       ctl.state = state;

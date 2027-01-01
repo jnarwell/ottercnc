@@ -6,9 +6,11 @@ import { draftFromPolys, draftFromMesh, parseSTL } from './part_import.js';
 
 /** SVG or DXF text and the plate thickness -> {draft, notes, unitless}. unitless: a DXF that does not say
  *  what it is drawn in; units ('mm' or 'in') is then the person's answer. */
-export function draftFromDrawing(format, text, thickness, { units = null } = {}) {
+/** the question when shapes were left outside the biggest one */
+export const artworkQuestion = n => `${n === 1 ? 'One shape sits' : `${n} shapes sit`} outside the biggest shape in this drawing. Is it lettering or a logo to carve into a board, or one part to cut out?`;
+export function draftFromDrawing(format, text, thickness, { units = null, artwork = false } = {}) {
   const polys = format === 'dxf' ? parseDXF(text, { units }) : parseSVG(text);
-  return { ...draftFromPolys(polys, thickness), unitless: !!polys.unitless };
+  return { ...draftFromPolys(polys, thickness, { artwork }), unitless: !!polys.unitless };
 }
 
 /** the STL's size read as mm: [x, y, thickness] */

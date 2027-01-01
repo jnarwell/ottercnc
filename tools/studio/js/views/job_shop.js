@@ -66,7 +66,8 @@ export function setupStep(app, job) {
     // onUpdate runs once inside runTask before it returns, so ctl is filled in afterwards
     const box = { ctl: null, t: null };
     emitting = box;
-    box.ctl = runTask(app, '/api/intent/emit', { plan: res, name: job.name() }, { onUpdate: t => { box.t = t; } });
+    // by its id: the server keeps every plan, and a carved sign's is over 10 MB to send back
+    box.ctl = runTask(app, '/api/intent/emit', { ...(res.plan_id ? { plan_id: res.plan_id } : { plan: res }), name: job.name() }, { onUpdate: t => { box.t = t; } });
     const r = await box.ctl.promise;
     emitting = null;
     if (!r.ok) { postErr = r.error; job.paint(); return false; }

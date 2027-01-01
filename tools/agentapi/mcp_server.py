@@ -378,7 +378,7 @@ def build(client: Client) -> MCPServer:
     def studio_draft_part(job: Annotated[str, Field(pattern=S.DOC_NAME)], draft: S.DraftPart,
                           base_rev: Annotated[int | None, Field(ge=0)] = None, new: bool = False) -> dict:
         """Use it to make or replace the job's part from a description or a STEP import: 2.5D outline, holes,
-        pockets, slots and text with depths, and the stock material (ask when the person has not said it). new=true starts a new job of that
+        pockets, slots, text and carves (V-carved shapes, engraved lines, facing, chamfers) with depths, and the stock material (ask when the person has not said it). new=true starts a new job of that
         name (as + in the tab row does; it opens as a tab for the person). It becomes the job's design and features, marks the plan stale and is noted in the
         guide pane. A hole with no `matters` gets the tightest class this machine holds; the person decides what matters per feature. No motion, but
         replacing a planned part discards what was planned for it."""
@@ -395,10 +395,13 @@ def build(client: Client) -> MCPServer:
                             base_rev: Annotated[int | None, Field(ge=0)] = None) -> dict:
         """Use it to change one feature as the person does in the Part step (mm, front-left corner 0,0, Z down from
         the top face). op=add with params.kind: hole {x, y, dia, depth} | pocket {rect [x0,y0,x1,y1] or
-        polygon, depth} | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
+        polygon, depth, islands? [outlines left standing]} | vcarve {rect|polygon, islands?, depth?} (a shape or logo carved with a
+        V-bit, sharp corners) | engrave {paths [[[x,y],...],...] or rect|polygon, depth?} (lines) | face {rect?, depth?} (skims the top
+        flat) | chamfer {rect|polygon|paths, width} (bevels an edge) | slot {a, b, depth} | profile {rect|polygon, side outside|inside, depth} | text
         {text, x, y, height, depth, center? (x, y is the middle of the text), style engrave|vcarve,
         font sans|serif|typewriter|condensed|handwritten}. op=update {id,
-        depth|name|x|y|center|dia|rect|polygon|a|b|text|height|side}. The answer's layout says where everything is. op=mark {id, matters
+        depth|name|x|y|center|dia|rect|polygon|a|b|text|height|side|width|islands|paths|
+        as (pocket|vcarve: cut the same shape the other way)}. The answer's layout says where everything is. op=mark {id, matters
         fit|tolerance|cosmetic|dontcare, tolerance_mm?, finish?, ra_um?}. op=remove {id}. op=job
         {quantity?, deadline YYYY-MM-DD?, priority?, material?}. op=outline {hold softjaws|vise|mine|blank} answers how
         a part cut out through is held (the Plan step asks it). op=hold {setup, pick} picks how a later

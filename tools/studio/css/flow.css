@@ -400,3 +400,11 @@ textarea.setup-in { resize: vertical; min-height: 96px; }
 .search .sbody .sfeat { display: flex; flex-direction: column; gap: var(--sp-1); border: 0; padding: 0; margin: 0; }
 .search .sbody .sfeat .fchart { width: 100%; height: auto; }
 .search .sbody .sfeat h4 { margin: 0; }
+/* the toolpath's pass types under the plan: each a switch for its lines in the 3D view */
+.passes { gap: 6px; margin-top: var(--sp-2); }
+.passchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.passchip.on { color: var(--text); background: var(--bg-1); }
+.passchip .swatch { width: 14px; height: 3px; border-radius: 2px; opacity: .35; }
+.passchip.on .swatch { opacity: 1; }
+.planrows li[data-feature] { cursor: pointer; }
+.planrows li.on { background: var(--accent-bg); }

@@ -177,8 +177,7 @@ def register(mcp, client, call: Callable[..., Any], READ, PLAN, GATED, ToolError
         if not pid:
             raise ToolError("this setup has no plan recorded: call studio_plan_job first" + (f" with setup={sid!r}" if setup else ""))
         haas = _is_haas(s0.get("machine") or doc.get("machine"))
-        plan = call(client.get, f"/api/intent/plans/{pid}")
-        res = task("emit", {"plan": plan, "name": job}, wait_s)
+        res = task("emit", {"plan_id": pid, "name": job}, wait_s)
         if res.get("state") != "done":
             return {"written": False, "task": res}
         out = res.get("result") or {}

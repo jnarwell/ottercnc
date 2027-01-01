@@ -38,6 +38,13 @@ function merge3(base, mine, theirs, path, clash) {
 }
 
 /** {doc, clash: [what both changed]}: base is the copy both sides started from */
+/** mergeDocs for a job this page may never have loaded (saved null): its empty stand-in gives way to the
+ *  server's job, and only something drawn here is worth merging */
+export function adopt(saved, mine, theirs) {
+  if (!saved && !(mine.setups || []).some(s => (s.features || []).length)) return { doc: theirs, clash: [] };
+  return mergeDocs(saved || theirs, mine, theirs);
+}
+
 export function mergeDocs(base, mine, theirs) {
   const clash = [];
   const doc = merge3(base, mine, theirs, [], clash);

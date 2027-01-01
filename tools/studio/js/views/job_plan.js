@@ -15,7 +15,7 @@ import { createWatch } from './plan_watch.js';
 import { bindWord } from '../ws/bindings.js';
 import { fmtTol, sizeText, lenUnit } from '../ws/units.js';
 import { forMaterial, missingTools } from '../ws/toollib.js';
-import { searchView, showRemoval } from './plan_extra.js';
+import { searchView } from './plan_extra.js';
 import { runSetup } from '../ui/setup.js';
 
 
@@ -152,7 +152,6 @@ export function planStep(app, job) {
   function choose(alt, { quiet = false } = {}) {
     const res = mine().results[alt];
     if (!res) return;
-    watch.stop();
     job.setJob(`plan: ${alt}`, j => ({ ...j, priority: alt, plan: { alt, ok: !!res.ok, plan_id: res.plan_id, time_s: res.predicted_time_s, errors: res.errors || [], at: new Date().toISOString() },
       stale: (j.stale || []).filter(x => x !== 'plan') }));
     if (!quiet) job.log('plan', `chose ${alt}: about ${fmtSecs(res.predicted_time_s)}`);
@@ -194,6 +193,13 @@ export function planStep(app, job) {
     }
   }
 
+  /** the chosen plan's cut in the 3D view: true while there is one to show */
+  function sync() {
+    const doc = job.doc(), ch = doc.job.plan, res = ch && ownResults()[ch.alt];
+    if (res && plannedChoices(res).length && watch.show(res, doc)) return true;
+    watch.stop();
+    return false;
+  }
   function openTools() { app.setTab('machines'); setTimeout(() => app.views.machines.showTools(), 300); }
 
   function render() {
@@ -266,10 +272,11 @@ export function planStep(app, job) {
             h('small', { class: 'muted' }, `${matName}, a blank of at least ${sizeText([st.x, st.y, st.z], app.units(), 1)}`)),
           typ ? h('span', { class: 'badge warn chipwarn', 'data-tip': plainError(typ) }, 'Typical values: wide margins') : null,
           h('span', { class: 'grow' }),
-          watch.on ? null : button('Watch it cut', { icon: 'simulate', tip: 'Plays the whole cut on the 3D machine; your machine does not move', onClick: () => { if (watch.start(res, doc)) { removalOff(); job.paint(); watch.look(); } } }),
+          !watch.on || watch.playing ? null : button('Watch it cut', { icon: 'simulate', tip: 'Plays the whole cut on the 3D machine; your machine does not move', onClick: () => { if (watch.play()) job.paint(); } }),
           button('Set it up', { icon: 'setup', kind: 'primary', disabled: job.lock() || (res.ok ? '' : 'The plan cannot hold everything yet'), onClick: () => job.openSetup() })),
         watch.el(),
-        h('ol', { class: 'planrows' }, rows.map((w, i) => h('li', { class: w.ok ? '' : 'bad', 'data-tip': w.detail || null },
+        watch.legend(),
+        h('ol', { class: 'planrows' }, rows.map((w, i) => h('li', { class: `${w.ok ? '' : 'bad'}${watch.only === w.fid ? ' on' : ''}`, 'data-feature': w.fid, 'data-tip': w.detail || null, onclick: () => { watch.pick(w.fid); job.paint(); } },
           h('span', { class: 'n' }, String(i + 1)), h('span', { class: 'nm' }, h('b', {}, w.name), h('small', {}, [w.tool, w.how].filter(Boolean).join(' · ')), w.bottomText ? h('small', {}, w.bottomText) : null),
           h('span', { class: 'mono tm' }, w.time || ''), h('span', { class: `holds${w.ok ? '' : ' bad'}` }, w.tol ? [icon(w.ok ? 'fl-checkmark' : 'warning', 14), w.ok ? `holds ${w.tol}` : `misses ${w.tol}`] : ''))),
           refusalGroups(res, doc).filter(g => g.fids.length).map(g => h('li', { class: 'bad' }, h('span', { class: 'n' }, '!'), h('span', { class: 'nm' }, refusalText(g)))))));
@@ -312,35 +319,21 @@ export function planStep(app, job) {
     d.append(h('table', { class: 'kvt' }, h('tr', {}, ...['Feature', 'Tool', 'Dial', 'Depth/pass', 'Stepover', 'Feed', 'Time', 'Error', 'Chatter risk', 'Bound by'].map(x => h('th', {}, x))),
       plannedChoices(res).map(([fid, c]) => h('tr', {}, h('td', {}, (doc.setups[0].features.find(f => f.id === fid) || {}).name || fid), h('td', {}, /^\d+$/.test(String(c.tool)) ? `T${c.tool}` : c.tool), h('td', { class: 'n' }, c.dial),
         h('td', { class: 'n' }, fmt(c.ap_mm, 2)), h('td', { class: 'n' }, `${Math.round(c.ae_frac * 100)} %`), h('td', { class: 'n' }, `${c.feed_clear}/${c.feed_wall}`), h('td', { class: 'n' }, fmtSecs(c.path_s ?? c.time_s)),
-        h('td', { class: 'n' }, fmtTol(c.pred_error_mm)), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))),
-      h('div', { class: 'row' },
-        button(removal ? 'Hide stock removal' : 'Show stock removal', { icon: 'stock', kind: removal ? 'primary' : '', tip: 'The stock after this plan, as a heightfield on the twin (2.5D: flat-bottom tool shape)', onClick: () => toggleRemoval(res, doc) }),
-        removal ? h('small', { class: 'muted' }, `${fmt(removal.removed_mm3 / 1000, 2)} cm³ removed`) : null));
+        h('td', { class: 'n' }, fmtTol(c.pred_error_mm)), h('td', { class: 'n' }, fmt(c.chatter_risk, 2)), h('td', {}, bindWord(c.binding).split(' (')[0])))));
     const sv = searchView(res, doc);
     if (sv) d.append(sv);
     return d;
   }
-  let removal = null;
-  const watch = createWatch(app, { onStop: () => job.paint() });
-  const removalOff = () => { if (removal) { removal = null; showRemoval(app, null, null, null, false); } };
-  function zeroOf() {
-    const wz = (app.getState().twin || {}).work_zero;
-    return wz && wz.every(v => v != null) ? wz : [-app.travel.X / 2, -app.travel.Y / 2, -app.travel.Z + 20];
-  }
-  function toggleRemoval(res, doc) {
-    removal = removal ? showRemoval(app, null, null, null, false) : showRemoval(app, res, doc.setups[0], zeroOf(), true);
-    if (removal) { watch.stop(); app.scene.setLayers({ stock: true }); }
-    job.paint();
-  }
+  const watch = createWatch(app, { onStop: () => job.paint(), material: () => job.doc().job.material });
 
   return {
-    get view() { return watch.on || removal ? 'split' : 'center'; },
+    get view() { return sync() ? 'split' : 'center'; },
     render() { reload(); autoPlan(); return render(); },
     /** plan it now (Part's "Plan it", Setup's "plan again"): resolves when the three plans are in */
     run: () => plan(),
     /** why the last plan did not come out (one sentence), '' when it did */
     why: () => lastWhy,
-    leave() { watch.stop(); removalOff(); for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
+    leave() { watch.stop(); for (const v of Object.values(mine().tasks)) if (v.ctl) v.ctl.cancel(); },
     pose: () => watch.pose(),
     drawing: () => watch.drawing(),
     results: () => ownResults(),

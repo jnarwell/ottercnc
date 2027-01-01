@@ -471,20 +471,25 @@ def check(st: Stack | None, spec, jobs) -> tuple[list[str], list[str]]:
                     continue
                 break
     if st.around:
-        from shapely.geometry import LineString, Point, box
+        import numpy as np
+        import shapely
+        from shapely.geometry import box
         boxes = [(k, box(*r)) for k, r in st.around]
         for tj in jobs:
-            mv = tj.moves()
-            done = set()
-            for a, b in zip(mv, mv[1:]):
-                seg = LineString([a[:2], b[:2]]) if math.dist(a[:2], b[:2]) > 1e-9 else Point(b[:2])
-                env = seg.buffer(tj.tool.r)
-                for i, (k, bx) in enumerate(boxes):
-                    if i not in done and env.intersects(bx):
-                        done.add(i)
-                        nth = sum(1 for kk, _ in boxes[:i + 1] if kk == k)  # clamp 1, clamp 2, screw 1: as Setup names them
-                        errs.append(f"{tj.name}: the toolpath runs over {k} {nth} near X{b[0]:.1f} Y{b[1]:.1f}: "
-                                    f"move the {k} or the part")
+            xy = np.array([m[:2] for m in tj.moves()], float)
+            if len(xy) < 2:
+                continue
+            # every move at once: one at a time was 40 % of the planning time of a V-carved logo
+            legs = shapely.linestrings(np.stack([xy[:-1], xy[1:]], 1))
+            hits = []
+            for i, (k, bx) in enumerate(boxes):
+                over = np.flatnonzero(shapely.distance(legs, bx) <= tj.tool.r)
+                if len(over):
+                    hits.append((int(over[0]), i, k))
+            for n, i, k in sorted(hits):
+                nth = sum(1 for kk, _ in boxes[:i + 1] if kk == k)  # clamp 1, clamp 2, screw 1: as Setup names them
+                errs.append(f"{tj.name}: the toolpath runs over {k} {nth} near X{xy[n + 1][0]:.1f} Y{xy[n + 1][1]:.1f}: "
+                            f"move the {k} or the part")
     return errs, []
 
 

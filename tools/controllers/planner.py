@@ -150,6 +150,29 @@ def _speeds(blks: Sequence[_Blk], exit_last: float = 0.0, v_start: float = 0.0) 
     return out
 
 
+def _first_speeds(blks: Sequence[_Blk], i: int, end: int, v_start: float) -> tuple[float, float]:
+    """_speeds(blks[i:end], v_start=v_start)[0], without working out the rest of the window: block i must
+    leave slowly enough to meet each later block's cap, so stop looking once the distance already seen
+    is enough to brake for anything (a 120,000 line program took 18 s to estimate; test_planner compares)."""
+    out2, room, prev = None, 0.0, blks[i].v_nom   # out2: the exit speed squared
+    for k in range(i + 1, end):
+        b = blks[k]
+        cap = min(b.v_nom, prev, b.v_junction)
+        lim = cap * cap + room
+        if out2 is None or lim < out2:
+            out2 = lim
+        room += 2 * b.accel * b.length
+        prev = b.v_nom
+        if room >= out2:
+            break
+    else:
+        out2 = room if out2 is None else min(out2, room)   # the window ends at a stop
+    b = blks[i]
+    reach = 2 * b.accel * b.length
+    v_in = min(b.v_nom, v_start, math.sqrt(out2 + reach))
+    return v_in, min(math.sqrt(out2), math.sqrt(v_in * v_in + reach))
+
+
 def _profile(b: _Blk, v0: float, v1: float) -> Profile:
     a, L = b.accel, b.length
     vc = b.v_nom
@@ -181,9 +204,9 @@ def plan(start: Point, moves: Sequence[Move], axes: Sequence[AxisLimits], deviat
     v_prev = v_start
     for i, b in enumerate(blks):
         v_in = min(v_prev, b.v_junction, b.v_nom) if i else min(v_start, b.v_nom)
-        sp = _speeds(blks[i:i + lookahead], v_start=v_in)
-        out.append(_profile(b, *sp[0]))
-        v_prev = sp[0][1]
+        sp = _first_speeds(blks, i, min(i + lookahead, len(blks)), v_in)
+        out.append(_profile(b, *sp))
+        v_prev = sp[1]
     return out
 
 

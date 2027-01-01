@@ -180,7 +180,7 @@ def emit(plan: Plan, out_dir: Path, progress=None) -> list[dict]:
         if plan.spec.lost_motion_comp:
             meta["comp_um"] = compensate.lost_motion_amount(plan.profile)
         (d / "job.json").write_text(json.dumps(meta, indent=1))
-        (d / "explain.json").write_text(json.dumps(explain_doc(plan, tj, rep.cycle_s, segs_ex), indent=1, default=_json))
+        (d / "explain.json").write_text(json.dumps(explain_doc(plan, tj, rep.cycle_s, segs_ex), separators=(",", ":"), default=_json))
         metas.append({**meta, "dir": str(d), "dfm_text": rep.text()})
     return metas
 

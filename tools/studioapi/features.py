@@ -3,13 +3,19 @@ implementation behind POST /api/jobs/<job>/features, the agent CLI (`feature`) a
 (studio_edit_feature), so a person and an agent make the same edits.
 
     {"op": "add", "kind": "hole",    "x", "y", "dia", "depth"}
-    {"op": "add", "kind": "pocket",  "rect": [x0, y0, x1, y1] | "polygon": [[x, y], ...], "depth"}
+    {"op": "add", "kind": "pocket",  "rect": [x0, y0, x1, y1] | "polygon": [[x, y], ...], "depth", "islands"?}
+    {"op": "add", "kind": "vcarve",  "rect" | "polygon", "islands"?, "depth"?}: a shape carved with a V-bit
+    {"op": "add", "kind": "engrave", "paths": [[[x, y], ...], ...] | "rect" | "polygon", "depth"?}: lines
+    {"op": "add", "kind": "face",    "rect"? | "polygon"?, "depth"?}: skims the top flat (no shape: all of it)
+    {"op": "add", "kind": "chamfer", "rect" | "polygon" | "paths", "width"}: a bevel along edges, V-bit
+    ("islands": [[[x, y], ...], ...] outlines left standing inside a pocket or a V-carved shape)
     {"op": "add", "kind": "slot",    "a": [x, y], "b": [x, y], "depth", "width"?} (no width: the tool's)
     {"op": "add", "kind": "profile", "rect" | "polygon", "side": "outside"|"inside", "depth"?}
     {"op": "add", "kind": "text",    "text", "x", "y", "height", "depth"?, "style": "engrave"|"vcarve"}
     (any add: "matters"? fit|tolerance|cosmetic|dontcare; without it a hole is a fit, a pocket, slot or
      profile a tolerance, text cosmetic)
-    {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, width, text, height, side}
+    {"op": "update", "id", any of: depth, name, x, y, dia, rect, polygon, a, b, width, text, height, side, islands, paths,
+                     as (pocket | vcarve: the same shape cut the other way)}
     {"op": "mark",   "id", "matters": fit|tolerance|cosmetic|dontcare, "tolerance_mm"?, "position_mm"?, "finish"?, "ra_um"?}
     {"op": "remove", "id"}
     {"op": "job",    "quantity"?, "deadline"? (YYYY-MM-DD), "priority"?}
@@ -32,7 +38,8 @@ import datetime as dt
 
 from .draft import DraftError, _num, _poly, _pt, centred, feature, off_part, plannable
 
-KINDS = ("hole", "pocket", "slot", "profile", "text")
+KINDS = ("hole", "pocket", "slot", "profile", "text", "vcarve", "engrave", "face", "chamfer")
+MAX_PATHS, MAX_PATH_POINTS = 2000, 100_000
 MATTERS = {"fit": (0.02, "machined"), "tolerance": (0.05, "machined"), "cosmetic": (0.2, "smooth"),
            "dontcare": (0.2, "any")}
 FINISHES = ("any", "machined", "smooth", "fine")
@@ -71,6 +78,28 @@ def _region(b: dict, kind: str) -> dict:
     raise DraftError(f"{kind}: give rect [x0, y0, x1, y1] or polygon [[x, y], ...]")
 
 
+def _islands(v, kind: str) -> list:
+    """Outlines left standing; [x0, y0, x1, y1] is a rectangle."""
+    if not isinstance(v, list) or len(v) > MAX_PATHS:
+        raise DraftError(f"{kind}.islands: a list of at most {MAX_PATHS:,} outlines")
+    return [_rect(r, f"{kind}.islands[{i}]") if isinstance(r, (list, tuple)) and len(r) == 4
+            and not any(isinstance(c, (list, tuple)) for c in r) else _poly(r, f"{kind}.islands[{i}]") for i, r in enumerate(v)]
+
+
+def _paths(v, kind: str) -> list:
+    if not isinstance(v, list) or not 0 < len(v) <= MAX_PATHS:
+        raise DraftError(f"{kind}.paths: 1 to {MAX_PATHS:,} lines, each [[x, y], ...]")
+    if any(not isinstance(p, list) or len(p) < 2 for p in v):
+        raise DraftError(f"{kind}.paths: each line needs at least 2 points")
+    if sum(len(p) for p in v) > MAX_PATH_POINTS:
+        raise DraftError(f"{kind}.paths: more than {MAX_PATH_POINTS:,} points: simplify the drawing")
+    return [[_pt(q, f"{kind}.paths[{i}][{k}]") for k, q in enumerate(p)] for i, p in enumerate(v)]
+
+
+def _stood(b: dict, kind: str) -> dict:
+    return {"islands": _islands(b["islands"], kind)} if b.get("islands") else {}
+
+
 def _next_name(doc: dict, stem: str) -> str:
     names = {f.get("name") for f in doc.get("_setup", doc["setups"][0])["features"]}
     n = 1
@@ -101,7 +130,7 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         return feature("hole", name or _next_name(doc, "Hole"), g, _depth(doc, b.get("depth", _stock_depth(doc))),
                        plannable("fit", floor_mm), by, floor_mm)
     if kind == "pocket":
-        return feature("pocket", name or _next_name(doc, "Pocket"), _region(b, "pocket"), _depth(doc, b.get("depth")),
+        return feature("pocket", name or _next_name(doc, "Pocket"), {**_region(b, "pocket"), **_stood(b, "pocket")}, _depth(doc, b.get("depth")),
                        plannable("tolerance", floor_mm), by, floor_mm)
     if kind == "slot":
         g = {"a": _pt(b.get("a"), "slot.a"), "b": _pt(b.get("b"), "slot.b")}
@@ -119,12 +148,28 @@ def _new_kind(doc: dict, b: dict, by: str, floor_mm: float | None = None) -> dic
         g = {**_region(b, "profile"), "side": side,
              "tabs": {"count": 4 if side == "outside" else 0, "width": 6, "height": min(1.5, dep / 2)}}
         return feature("profile", name or _next_name(doc, "Profile"), g, dep, plannable("tolerance", floor_mm), by, floor_mm)
+    if kind == "vcarve" and "text" not in b:
+        g = {**_region(b, "vcarve"), **_stood(b, "vcarve")}
+        return feature("vcarve", name or _next_name(doc, "V-carve"), g, _depth(doc, b.get("depth", min(2.0, _stock_depth(doc)))),
+                       "cosmetic", by)
+    if kind == "engrave" and "text" not in b:
+        g = {"paths": _paths(b["paths"], "engrave")} if "paths" in b else _region(b, "engrave")
+        return feature("engrave", name or _next_name(doc, "Engrave"), g, _depth(doc, b.get("depth", 0.3)), "cosmetic", by)
+    if kind == "face":
+        # no shape: the whole top of the blank, worked out when it is planned (kept as a rectangle it would
+        # count as part of the part, and the blank would grow around it)
+        g = _region(b, "face") if "rect" in b or "polygon" in b else {}
+        return feature("face", name or _next_name(doc, "Face"), g, _depth(doc, b.get("depth", 0.5)), "cosmetic", by)
+    if kind == "chamfer":
+        g = {"paths": _paths(b["paths"], "chamfer")} if "paths" in b else _region(b, "chamfer")
+        g["width"] = _num(b.get("width"), "chamfer width", 0.05, 10)
+        return feature("chamfer", name or _next_name(doc, "Chamfer"), g, _depth(doc, g["width"]), "cosmetic", by)
     s = b.get("text")
     if not isinstance(s, str) or not 0 < len(s) <= 200:
         raise DraftError("text: 1 to 200 characters")
     x, y = _pt([b.get("x"), b.get("y")], "text (x, y)")
     hh = _num(b.get("height"), "text height", 0.5, 500, True)
-    style = b.get("style", "engrave")
+    style = b.get("style", kind if kind in ("engrave", "vcarve") else "engrave")
     if style not in ("engrave", "vcarve"):
         raise DraftError("text.style: engrave or vcarve")
     g = {"text": s, "cap_height": hh, "x": x, "y": y, "font": _font(b.get("font", "sans")),
@@ -193,7 +238,26 @@ def _updated(doc: dict, f: dict, b: dict) -> dict:
         g["b"] = _pt(b.get("b", g["b"]), "b")
         if g["a"] == g["b"]:
             raise DraftError(f"{f['name']}: the start and end must differ: a slot needs a length")
-    if "width" in b:
+    if "paths" in b:
+        if f["kind"] not in ("engrave", "chamfer") or "text" in g:
+            raise DraftError("paths: on engraved lines or a chamfer")
+        g.pop("rect", None), g.pop("polygon", None)
+        g["paths"] = _paths(b["paths"], f["kind"])
+    if "islands" in b:
+        if f["kind"] not in ("pocket", "vcarve") or "text" in g:
+            raise DraftError("islands: on a pocket or a V-carved shape")
+        g.pop("islands", None)
+        g.update(_stood(b, f["kind"]))
+    if "as" in b:
+        if f["kind"] not in ("pocket", "vcarve") or "text" in g or b["as"] not in ("pocket", "vcarve"):
+            raise DraftError("as: pocket or vcarve, on a pocket or a V-carved shape")
+        if b["as"] != f["kind"]:
+            out = {**feature(b["as"], out["name"], g, out["depth"], "cosmetic" if b["as"] == "vcarve" else "tolerance", f.get("source", "studio")),
+                   "id": f["id"]}
+    if "width" in b and f["kind"] == "chamfer":
+        g["width"] = _num(b["width"], "chamfer width", 0.05, 10)
+        out["depth"] = round(_depth(doc, g["width"]), 4)
+    elif "width" in b:
         if "a" not in g:
             raise DraftError(f"{f['name']} is not a slot")
         if b["width"] is None:
@@ -276,6 +340,29 @@ def _job(doc: dict, b: dict) -> dict:
     return j
 
 
+ADD_KEYS = {"hole": {"x", "y", "dia", "depth"}, "pocket": {"rect", "polygon", "islands", "depth"},
+            "slot": {"a", "b", "width", "depth"}, "profile": {"rect", "polygon", "side", "depth"},
+            "text": {"text", "x", "y", "height", "depth", "style", "font", "center"},
+            "face": {"rect", "polygon", "depth"}, "chamfer": {"rect", "polygon", "paths", "width"}}
+ADD_KEYS["vcarve"] = ADD_KEYS["text"] | {"rect", "polygon", "islands"}
+ADD_KEYS["engrave"] = ADD_KEYS["text"] | {"rect", "polygon", "paths"}
+UPDATE_KEYS = {"id", "name", "depth", "x", "y", "dia", "rect", "polygon", "a", "b", "width", "text", "height", "font", "side",
+               "center", "islands", "paths", "as"}
+
+
+def _known(b: dict, op: str) -> None:
+    """Refuse what this edit would not use: tabs, a thread or a counterbore sent here was accepted and never cut."""
+    if op == "add" and b.get("kind") in KINDS:
+        ok, what = ADD_KEYS[b["kind"]] | {"kind", "name", "matters"}, f"a new {b['kind']}"
+    elif op == "update":
+        ok, what = UPDATE_KEYS, "an update"
+    else:
+        return
+    bad = sorted(k for k in b if k not in ok | {"op", "setup", "base_rev", "by", "label"} and b[k] is not None)
+    if bad:
+        raise DraftError(f"{what} does not take {', '.join(bad)}: it would not be cut. It takes {', '.join(sorted(ok - {'kind'}))}")
+
+
 def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None) -> tuple[dict, dict]:
     """floor_mm: the job machine's floor (step grid + lost motion), so a new feature's default
     "what matters" is one this machine can plan (draft.plannable)."""
@@ -299,6 +386,7 @@ def apply(doc: dict, b: dict, by: str = "studio", floor_mm: float | None = None)
         raise FeatureError(f"{s0.get('name')} is a fixture OtterCNC designs from the part: change the part, not the fixture")
     fs = list(s0.get("features") or [])
     try:
+        _known(b, op)
         if op == "job":
             out["job"] = _job(out, b)
             return out, out["job"]

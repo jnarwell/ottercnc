@@ -27,7 +27,7 @@ Geometry kinds (work mm, stock lower-left at 0,0, top face Z 0):
     face    {"rect": ...} (default: the whole stock top); a flat end mill skims `depth`.
     engrave {"text", "cap_height", "x", "y"} (glyph outlines as centrelines) or
             {"paths": [[[x, y], ...], ...]} (open or closed polylines); V-bit or small flat.
-    vcarve  {"text", ...} | {"polygon"} | {"rect"}: a V-bit carves the region, its depth set
+    vcarve  {"text", ...} | {"polygon"} | {"rect"}, optional "islands": a V-bit carves the region, its depth set
             by the local width (sharp walls); depth = the deepest it may go (flat floor there).
     chamfer {"paths": ...} | {"rect"} | {"polygon"} (the edges); options.width = chamfer leg
             in mm; a V-bit along the edge at depth = width / tan(half angle).
@@ -381,12 +381,13 @@ class Feature:
         return out
 
     def region(self):
-        """The closed region of rect / polygon / text geometry (no islands)."""
+        """The closed region of rect / polygon / text geometry, its islands left standing. (A V-carve
+        read this without the islands and planned to cut a logo's openings away: 2026-12-31.)"""
         g = self.geometry
         if "rect" in g:
-            return box(*g["rect"])
+            return self._standing(box(*g["rect"]))
         if "polygon" in g:
-            return Polygon(g["polygon"]).buffer(0)
+            return self._standing(Polygon(g["polygon"]).buffer(0))
         if "text" in g:
             from cam import geom
             from shapely import affinity
@@ -418,7 +419,11 @@ class Feature:
             a = affinity.translate(t, float(g.get("x", 0.0)), float(g.get("y", 0.0)))
         else:
             raise SpecError(f"{self.id}: pocket needs rect, polygon or text")
-        islands = [_island(r) for r in g.get("islands", [])]
+        return self._standing(a)
+
+    def _standing(self, a):
+        """`a` less the geometry's islands."""
+        islands = [_island(r) for r in self.geometry.get("islands") or []]
         return a.difference(unary_union(islands)) if islands else a
 
 
@@ -630,6 +635,13 @@ def from_dict(d: dict) -> JobSpec:
         if kind == "slot" and geo.get("width"):
             kind, geo = "pocket", _slot_outline(fid, geo)
         opts = f.get("options")
+        if kind in ("profile", "face") and geo.get("islands"):
+            raise SpecError(f"{fid}: a {kind} has no islands: use a pocket or a vcarve")
+        if kind == "chamfer" and "width" in geo:
+            # the Studio document keeps the leg on the geometry: read only from options, every chamfer
+            # added on the page was refused for having no width
+            opts = {"width": geo["width"], **(opts or {})}
+            geo = {k: v for k, v in geo.items() if k not in ("width", "edge")}
         if kind == "profile":
             # the Studio document keeps a profile's side and tabs on its geometry; they were read
             # only from options, so a drawn cut-out (inside) was planned as an outside profile and

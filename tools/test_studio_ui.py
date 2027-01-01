@@ -1287,3 +1287,54 @@ def test_control_is_not_drawn_again_under_the_persons_hand(live):
     live.ev("document.querySelector(\"[data-sec='c-jog']\").dataset.same = '1'")
     live.pg.wait_for_timeout(3000)
     assert live.ev("document.querySelector(\"[data-sec='c-jog']\").dataset.same") == "1"
+
+
+# ---------------------------------------------------------------- a job drafted while its tab is opening
+def _agent_draft(server: str, job: str) -> dict:
+    return _json_req(server, "POST", f"/api/jobs/{job}/draft", {"new": True, "draft": {
+        "thickness": 3, "material": "6061", "outline": {"rect": [40, 40]}, "holes": [{"x": 20, "y": 20, "dia": 8}]}})
+
+
+def _json_req(server: str, method: str, path: str, body=None) -> dict:
+    """The server's own answer, past the page (whose saves are what is under test)."""
+    import urllib.request
+    name, _, value = _ui_cookie(server).partition("=")
+    r = urllib.request.Request(server + path, None if body is None else json.dumps(body).encode(), method=method,
+                               headers={"Content-Type": "application/json", "Origin": server, "Cookie": f"{name}={value}"})
+    with urllib.request.urlopen(r, timeout=20) as f:
+        return json.loads(f.read())
+
+
+def _kinds(server: str, job: str) -> list[str]:
+    d = _json_req(server, "GET", f"/api/cam/docs/{job}")["doc"]
+    return [f["kind"] for s in d["setups"] for f in s["features"]]
+
+
+def test_a_tab_opened_before_its_job_exists_never_saves_over_the_assistants_part(live, server):
+    live.ev("__studio.app.openJob('late-part', 'late-part')")   # the page follows the assistant's call, before the job is saved
+    live.pg.wait_for_function("__studio.getState().ws === 'job:late-part'", timeout=8000)
+    live.pg.wait_for_timeout(500)
+    _agent_draft(server, "late-part")
+    assert _kinds(server, "late-part") == ["profile", "hole"]
+    live.ev("__studio.app.editDoc('note', d => Object.freeze({ ...d, job: { ...d.job, quantity: 2 } }))")
+    live.pg.wait_for_timeout(2500)   # past the autosave
+    live.ev("__studio.app.views.job.save()")
+    live.pg.wait_for_timeout(800)
+    assert _kinds(server, "late-part") == ["profile", "hole"]
+    n = live.ev("__studio.getState().doc.setups.flatMap(s => s.features).length")
+    assert n == 2, "and the page shows the part"
+
+
+def test_a_new_job_never_takes_a_saved_jobs_name(live, server):
+    live.ev("__studio.app.newJob('Mine')")
+    live.pg.wait_for_timeout(900)
+    first = live.ev("__studio.getState().ws").split(":", 1)[1]
+    live.ev("__studio.app.closeTab(__studio.getState().ws)")
+    live.pg.wait_for_timeout(500)
+    _json_req(server, "POST", f"/api/jobs/{first}/draft", {"draft": {"thickness": 3, "material": "6061", "outline": {"rect": [40, 40]}}})
+    live.ev("__studio.app.saveSettings({ recent_jobs: [] })")   # long enough ago to have left File > Recent
+    live.pg.wait_for_timeout(500)
+    live.ev("__studio.app.newJob('Another')")
+    live.pg.wait_for_timeout(900)
+    assert live.ev("__studio.getState().ws") != f"job:{first}"
+    assert _kinds(server, first) == ["profile"]

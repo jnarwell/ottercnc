@@ -285,7 +285,8 @@ def _pockets(bd, fr: Frame, holes: list[dict]) -> list[dict]:
         face_up = bd.extrude(f, amount=fr.th - z)
         p = {"key": key, "kind": "pocket", "polygon": _pts(f.outer_wire()), "depth": round(fr.th - z, 4),
              "removal": face_up}
-        if c:  # a round floor that no hole claims: a round pocket (a blind hole)
+        if c and not islands:  # a round floor that no hole claims: a blind hole (with a boss standing in it, an O-ring
+            # groove, it stays a pocket: as a hole it was imported without the boss and cut it away)
             p = {"key": key, "kind": "hole", "x": c[0], "y": c[1], "dia": c[2], "depth": round(fr.th - z, 4),
                  "through": False, "z0": z, "removal": face_up}
         elif islands:

@@ -162,6 +162,7 @@ def feature(kind: str, name: str, geometry: dict, depth: float, matters: str = "
             "intent": {"tolerance_mm": tol, "finish": finish, "priority": "balanced", "tools": "auto", "limits": {}}}
 
 
+OPEN_EDGE_MM = 13.0     # how far a pocket or slot may run past the part to leave its edge open
 OUTLINE_SIDES_MM = 15   # a 6.35 mm groove and 8 mm of stock beyond it
 
 
@@ -175,6 +176,9 @@ def bounds(f: dict) -> tuple[float, float, float, float] | None:
         return tuple(float(v) for v in g["rect"])
     if "polygon" in g:
         xs, ys = [p[0] for p in g["polygon"]], [p[1] for p in g["polygon"]]
+        return (min(xs), min(ys), max(xs), max(ys))
+    if "paths" in g:
+        xs, ys = [p[0] for q in g["paths"] for p in q], [p[1] for q in g["paths"] for p in q]
         return (min(xs), min(ys), max(xs), max(ys))
     if "a" in g:
         return (min(g["a"][0], g["b"][0]), min(g["a"][1], g["b"][1]), max(g["a"][0], g["b"][0]), max(g["a"][1], g["b"][1]))
@@ -222,11 +226,16 @@ def off_part(features: list[dict], f: dict) -> str | None:
             and (o.get("geometry") or {}).get("side", "outside") == "outside"]
     outs = [b for b in outs if b]
     b = bounds(f)
-    if not outs or b is None or (f.get("kind") == "profile" and (f.get("geometry") or {}).get("side", "outside") == "outside"):
+    if not outs or b is None or f.get("kind") == "face" or (f.get("kind") == "profile" and (f.get("geometry") or {}).get("side", "outside") == "outside"):
         return None
     x0, y0 = min(o[0] for o in outs), min(o[1] for o in outs)
     x1, y1 = max(o[2] for o in outs), max(o[3] for o in outs)
     tol = 1e-6
+    if f.get("kind") in ("pocket", "slot"):
+        # an open edge (a rabbet, a dado, a slot in from the side): most of it on the part, a little past the edge
+        ix, iy = min(b[2], x1) - max(b[0], x0), min(b[3], y1) - max(b[1], y0)
+        if min(ix, iy) >= 0 and ix >= 0.5 * (b[2] - b[0]) and iy >= 0.5 * (b[3] - b[1]):
+            tol = OPEN_EDGE_MM
     if b[0] < x0 - tol or b[1] < y0 - tol or b[2] > x1 + tol or b[3] > y1 + tol:
         r = lambda v: f"{round(v, 1):g}"  # noqa: E731 - tenths read plainly ("-2.4", not "-2.44754")
         if f.get("kind") in ("engrave", "vcarve") and b[2] - b[0] > x1 - x0 + tol:
@@ -322,6 +331,12 @@ def build(spec, floor_mm: float | None = None) -> tuple[list[dict], list[dict], 
             x, y = g["x"], g["y"]
         sk.append({"id": _uid("e"), "kind": "text", "x": x, "y": y, "text": s, "cap": hh, "as": "engrave", "depth": dep, "name": f"Text {s[:20]}"})
         fs.append(feature("engrave", f"Text {s[:20]}", g, dep, "cosmetic"))
+    from . import features as FT   # carves are made by the same code as an edit on the Part step
+    for i, cv in enumerate(_list(spec, "carves"), 1):
+        if not isinstance(cv, dict) or cv.get("kind") not in ("vcarve", "engrave", "face", "chamfer"):
+            raise DraftError(f"carves[{i - 1}].kind: vcarve, engrave, face or chamfer")
+        doc = {"setups": [{"stock": {"z": th}, "features": fs}]}
+        fs.append(FT._new({**doc, "_setup": doc["setups"][0]}, cv, "agent", floor_mm))
     for f in fs:
         why = off_part(fs, f)
         if why:

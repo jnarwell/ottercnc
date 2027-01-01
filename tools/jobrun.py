@@ -593,6 +593,11 @@ def job_setup(meta: dict) -> tuple[dict | None, dict | None]:
     return stock, tool
 
 
+LONG_PROGRAM = 20_000  # moves: above this a status poll does not wait for the program's check
+CHECK_WAIT_S = 1.0
+NOT_CHECKED = object()
+
+
 class JobRunner:
     def __init__(self, svc: MachineService, root: Path, comp_path: Path = lostmotion.COMP_PATH) -> None:
         self.svc, self.root, self.comp_path = svc, root, Path(comp_path)
@@ -616,6 +621,8 @@ class JobRunner:
         self.feed_req = 100
         self.feed_operator = 100  # the operator's own setting: the acoustic governor's ceiling
         self._feed_lock = threading.Lock()
+        self._check_lock = threading.RLock()
+        self._check_thread: threading.Thread | None = None
         self.governor = None  # governor.GovernorLoop when the app has audio; opt-in per run
         self.run_targets: tuple = ()  # (start, target 1, ...) of the run in progress, for the twin
         self.run_srcs: tuple = ()  # job.nc line of each target (0 = lead-in / retract / generated)
@@ -939,7 +946,29 @@ class JobRunner:
         except resume_mod.ResumeRefused:
             return None
 
-    def check_summary(self) -> dict | None:
+    def check_soon(self, wait_s: float = CHECK_WAIT_S) -> dict | None:
+        """check_summary for a status poll. A long program takes seconds to check, so that runs on its own
+        thread and the poll answers after wait_s with "still checking": not ok, so nothing may cut yet."""
+        if self.job is None or len(self.job.segs) < LONG_PROGRAM:
+            return self.check_summary()
+        job, t = self.job, self._check_thread
+        if t is None or not t.is_alive():
+            if (now := self.check_cached()) is not NOT_CHECKED:
+                return now
+            t = self._check_thread = threading.Thread(target=self.check_summary, name="job-check", daemon=True)
+            t.start()
+        t.join(wait_s)
+        if self.job is job and (now := self.check_cached()) is not NOT_CHECKED:
+            return now
+        busy = {"ok": False, "checking": True,
+                "error": f"still checking this program ({len(job.segs):,} moves): ready in a few seconds"}
+        return {m: dict(busy) for m in ("real", "air", "real_comp")}
+
+    def check_cached(self):
+        """The finished check for the job as it stands (None: no zero yet), or NOT_CHECKED."""
+        return self.check_summary(cached_only=True)
+
+    def check_summary(self, cached_only: bool = False) -> dict | None:
         """Bounding box / time / verdict for the page; cached until zero, box or air change."""
         if self.job is None or any(v is None for v in self.svc.work_zero.values()):
             return None
@@ -959,6 +988,16 @@ class JobRunner:
                rates)
         if self._check_cache and self._check_cache[0] == key:
             return self._check_cache[1]
+        if cached_only:
+            return NOT_CHECKED
+        with self._check_lock:  # one caller works it out, the rest wait for it: each doing it froze the app on a long job
+            if self._check_cache and self._check_cache[0] == key:
+                return self._check_cache[1]
+            if self._zero_key() != key[1]:  # the zero moved while we waited: this key is no longer the job's
+                return self.check_summary()
+            return self._check_now(key, region, cmm, rates)
+
+    def _check_now(self, key, region, cmm, rates) -> dict:
         out: dict = {}
         try:
             segs = self._job_segs()
@@ -1506,7 +1545,7 @@ class JobRunner:
             p.pop("t0", None)
         link = self.svc.link
         zero = dict(self.svc.work_zero)
-        chk = self.check_summary()
+        chk = self.check_soon()
         return {"loaded": True, "id": j.id, "segments": len(j.segs), "pauses": len(j.pauses),
                 "not_calibrated": self.not_calibrated(), "dfm_ok": j.dfm_ok, "dfm_text": j.dfm_text,
                 **({} if j.dfm_ok else {"dfm_errors": dfm_errors(j.dir)}), "work_zero": zero, "air_mm": self.air_mm,

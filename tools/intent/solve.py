@@ -28,7 +28,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point, box
 
-from cam import ops as camops
+from cam import gcode, ops as camops
 from cam.tools import RAPID_XY, RAPID_Z, SAFE_Z, TOOLS, Tool
 from intent import compensate, model as M, optimize
 from intent.engage import Heightmap
@@ -183,7 +183,7 @@ def _ops_for(f: Feature, c: dict, tool: Tool, spec: JobSpec | None = None,
         g = f.geometry
         op = camops.slot(f.id, tuple(g["a"]), tuple(g["b"]), tool, f.depth)
         return [(op, "slot", area)]
-    if f.kind == "bore":
+    if f.kind == "bore" and not camops.leaves_core(f.geometry["dia"] - 2 * A, tool):
         g = f.geometry
         if not A:
             return [(camops.bore(f.id, g["cx"], g["cy"], g["dia"], tool, f.depth), "clear", area)]
@@ -556,6 +556,44 @@ class Cancelled(Exception):
     """The caller's progress callback asked to stop (a cancelled background task)."""
 
 
+def _faced_first(spec: JobSpec) -> list[str]:
+    """Depths count from the stock top: facing takes that much off every V-cut under it, so it comes out narrower."""
+    faces = [f for f in spec.features if f.kind == "face"]
+    out = []
+    for f in spec.features:
+        if f.kind not in ("vcarve", "chamfer", "engrave"):
+            continue
+        t = max((q.depth for q in faces if q.region().intersects(f.area())), default=0.0)
+        if t > 1e-6:
+            out.append(f"{f.id}: its {f.depth:g} mm depth counts from the stock top before facing, so {max(0.0, f.depth - t):.2f} mm "
+                       f"of it is left in the faced surface: add {t:g} mm to its depth, or face in a job of its own first")
+    return out
+
+
+def _clear_floor(f: Feature, vee: Tool, spec: JobSpec, profile: Profile, m: M.Machine, in_use=()):
+    """The flat cutter's pass over a V-carve's wide floor (kinds.clearing), planned by the same sweep and gates as
+    any pocket, or None when there is little floor or no flat cutter here can cut it."""
+    from intent import kinds
+    got = kinds.clearing(f, vee, spec)
+    if got is None:
+        return None
+    floor, pocket, tools = got
+    if not m.continuous:   # a tool change by hand costs more than a slower cutter: use one already in the job
+        tools = tuple(t for t in tools if t in in_use) or tools
+    c = optimize.sweep(replace(spec, features=(pocket,), tools=tools), profile)["_chosen"][f.id]
+    if c is None:
+        return None
+    rpm = m.dial_rpm[str(int(c["dial"]))]
+    tool = replace(TOOLS[c["tool"]], feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
+                   router_dial=f"S{rpm:.0f}" if m.continuous else f"{int(c['dial'])} (~{rpm:.0f} rpm)")
+    op = camops.pocket(f"{f.id} floor", floor, tool, f.depth)
+    if not op.moves:
+        return None
+    op.notes = [n for n in op.notes if "left uncut" not in n]   # the V-bit cuts it next
+    op.moves = gcode.thin(lift_exits(op.moves))
+    return OpPlan(op, pocket, "clear", int(c["dial"]), rpm, c, floor, 0.0, 1.0)
+
+
 def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     """progress(fraction 0..1, stage) is called as the work proceeds (sweep, then the
     per-move engagement solve, which is most of the time); it may raise Cancelled."""
@@ -575,6 +613,7 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     chosen = rep.pop("_chosen")
     m = M.Machine.of(profile)
     errors, warnings, no_plan = [], [], []
+    v_only = []
     feats = {}
     by_tool: dict[str, list[OpPlan]] = {}
     for f in spec.features:
@@ -607,8 +646,20 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
             continue
         tool = replace(base, feed=float(round(c["f_clear"])), doc=float(c["ap"]), stepover=float(c["x"]),
                        router_dial=f"S{rpm:.0f}" if m.continuous else f"{dial} (~{rpm:.0f} rpm)")
+        first = _clear_floor(f, tool, spec, profile, m, by_tool) if f.kind == "vcarve" else None
+        if f.kind == "vcarve" and first is None and not any(TOOLS[t].kind == "flat" for t in spec.tools):
+            from intent import kinds as KD
+            wide = f.region().buffer(-f.depth * tool.vee_k()).area
+            if wide >= KD.CLEAR_MIN_MM2:
+                v_only.append((f.id, wide))
         try:
-            built = _ops_for(f, c, tool, spec, prep.release.get(f.id))
+            if first is not None:
+                from intent import kinds
+                by_tool.setdefault(first.cand["tool"], []).append(first)
+                built = [(camops.vcarve(f.id, f.region(), tool, f.depth, kinds.VEE_STEP, cleared=camops.swept(first.op)),
+                          "groove", f.region())]
+            else:
+                built = _ops_for(f, c, tool, spec, prep.release.get(f.id))
         except ValueError as exc:  # cam.ops refusals (too small for its tabs, too short to ramp ...)
             errors.append(f"{f.id}: {exc}")
             no_plan.append({"feature": f.id, "reason": "toolpath", "message": f"{f.id}: {exc}",
@@ -621,9 +672,16 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
                 continue
             if tool.kind != "vee":  # a V-bit lifts out of its own V: cam.ops.vcarve's exits stand
                 op.moves = lift_exits(op.moves)
+            op.moves = gcode.thin(op.moves)
             scale = prep.release[f.id].feed_scale if role == "release" else 1.0
             by_tool.setdefault(c["tool"], []).append(OpPlan(op, f, role, dial, rpm, c, area, float(c["allow"]), scale))
         feats[f.id] = _feature_explain(f, c, fr, m, spec)
+        if first is not None:
+            k = first.cand
+            feats[f.id]["clearing"] = {"tool": k["tool"], "dial": int(k["dial"]), "ap_mm": round(float(k["ap"]), 4),
+                                       "feed_mm_min": round(float(k["f_clear"]))}
+            if feats[f.id].get("chosen"):
+                feats[f.id]["chosen"]["clearing"] = feats[f.id]["clearing"]
     jobs = []
     multi = len(by_tool) > 1
     total = sum(len(q.op.moves) for plans in by_tool.values() for q in plans) or 1
@@ -673,7 +731,10 @@ def solve(spec: JobSpec, profile: Profile, progress=None) -> Plan:
     errors += _travel_errors(spec, profile, jobs)
     s_err, s_warn = STK.check(prep.stack, spec, jobs)
     errors += s_err
-    warnings += prep.warnings + s_warn
+    warnings += prep.warnings + s_warn + _faced_first(spec)
+    if v_only:
+        warnings.append(f"the V-bit clears {sum(a for _, a in v_only):.0f} mm2 of flat floor by itself ({', '.join(i for i, _ in v_only)}), "
+                        "which is slow: with a flat end mill in the job too, that clears the floor first and the V-bit only does the edges")
     if jobs:
         with not_reading():   # words only: a measurement landing later does not make the program stale
             warnings += _default_warnings(profile, m.continuous)

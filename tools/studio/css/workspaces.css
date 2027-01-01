@@ -83,6 +83,8 @@
 .cutplayer .player .prow { flex-wrap: wrap; height: auto; min-height: 40px; }
 .cutplayer .player .ptitle { order: -1; flex: 1 0 100%; margin: var(--sp-1) 0 2px 2px; white-space: normal; }
 .player .ptime { font-size: var(--fs-label); color: var(--text-2); min-width: 120px; text-align: right; }
+.watchbar .player .prow { flex-wrap: wrap; height: auto; min-height: 40px; }
+.watchbar .player .ptime { min-width: 0; margin-left: auto; }
 .player .tlwrap { position: relative; flex: none; height: 48px; margin: var(--sp-2) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .player .tl { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .player .tltip { position: absolute; pointer-events: none; background: var(--float); border: 1px solid var(--line); border-radius: var(--r); padding: 2px var(--sp-2); font-size: var(--fs-label); box-shadow: var(--shadow); white-space: nowrap; }

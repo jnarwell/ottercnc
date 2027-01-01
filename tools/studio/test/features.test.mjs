@@ -104,6 +104,14 @@ test('stock removal: a heightfield of the stock after the plan', () => {
   assert.equal(removalFromPlan({ jobs: [] }, setup, () => 3), null);
 });
 
+test('planWords: a V-carve cleared by a flat cutter first names both', async () => {
+  const { planWords } = await import('../js/views/flow_logic.js');
+  const doc = { setups: [{ features: [{ id: 'v', name: 'Globe', depth: 1, intent: {} }] }] };
+  const [r] = planWords({ choices: { v: { tool: '301', ap_mm: 0.5, clearing: { tool: '102' } } } }, doc, undefined, k => `T(${k})`);
+  assert.equal(r.tool, 'T(102) clears, then T(301)');
+  assert.match(r.text, /^Globe: T\(102\) clears, then T\(301\)/);
+});
+
 test('planWords: a feature no plan can hold reads as a miss, not a crash', async () => {
   const { planWords } = await import('../js/views/flow_logic.js');
   const doc = { setups: [{ features: [{ id: 'h1', name: 'Hole1', intent: { tolerance_mm: 0.013 } }] }] };

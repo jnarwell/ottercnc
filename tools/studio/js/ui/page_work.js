@@ -3,7 +3,7 @@
 // assistant's file comes here, is read by the same functions the Part step's drop zone uses
 // (views/file_draft.js), and the draft goes back. Nothing here changes a job: the assistant's tool
 // posts the draft through the route the page uses (POST /api/jobs/<job>/draft).
-import { draftFromDrawing, draftFromSTL, looksInches, meshSize } from '../views/file_draft.js';
+import { draftFromDrawing, draftFromSTL, artworkQuestion, looksInches, meshSize } from '../views/file_draft.js';
 
 const POLL_WAIT_S = 20;
 
@@ -19,8 +19,9 @@ export function doWork(w, { step = false } = {}) {
   if (w.kind !== 'import') throw new Error(`the page has no work of kind ${w.kind}`);
   const raw = bytes(w.data_b64);
   if (w.format === 'svg' || w.format === 'dxf') {
-    const { draft, notes, unitless } = draftFromDrawing(w.format, new TextDecoder().decode(raw), w.thickness, { units: w.units });
+    const { draft, notes, unitless, outside } = draftFromDrawing(w.format, new TextDecoder().decode(raw), w.thickness, { units: w.units, artwork: !!w.artwork });
     const out = { format: w.format, draft, notes };
+    if (outside) out.artwork_question = `${artworkQuestion(outside)} It was read as one part, so ${outside === 1 ? 'that shape is' : 'those shapes are'} missing; to carve everything, import it again with artwork=true.`;
     if (unitless) {
       const [x, y] = meshSize(draft);
       out.units_question = `This DXF does not say its units. Read as mm the part is ${+x.toFixed(2)} x ${+y.toFixed(2)} mm; in inches it would be ${+(x * 25.4).toFixed(1)} x ${+(y * 25.4).toFixed(1)} mm. Ask the person which, and import it again with units.`;
